@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS.
@@ -9,9 +9,98 @@ info:
     identifier. POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB and reject unknown fields. Account IDs never select a different owner.
-    Password reset, additional Merchant management, QRIS images,
+    Additional Merchant management, QRIS images,
     provider credential testing, webhook delivery and payment creation are later tickets.
 paths:
+  /api/v1/auth/forgot-password:
+    post:
+      security: []
+      summary: Request a one-hour, one-use password recovery email via Resend
+      description: |
+        Public, same-origin JSON operation; no session required. Email normalization
+        matches registration. Unknown addresses get the same 200 acknowledgement
+        without sending mail or creating an identity. Google identities return
+        login_method_mismatch (409), never gain a password. Frozen accounts are rejected.
+        Password identities issue at most one link per minute, persisted across restart,
+        including failed deliveries. Token SHA-256 only is stored; no recoverable
+        plaintext/outbox. Delivery occurs after commit; email_send_failed (503) means
+        request another link after one minute, not that a password changed.
+        Email URL uses APP_ORIGIN + /reset-password?token=... . Do not log or capture it.
+        The acknowledgement is not proof of inbox delivery. No session is created.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '200':
+          description: Request acknowledged; check inbox if registered with password
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      reset_requested: { const: true }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/reset-password:
+    post:
+      security: []
+      summary: Atomically replace a password, consume recovery links and revoke all old sessions
+      description: |
+        No session required. Only the reset token selects the target password account,
+        never a cookie or caller-supplied user ID. Same password policy as registration.
+        Invalid, expired (including exactly one hour), consumed and non-password tokens
+        all return reset_invalid (400) with a request-new-link instruction. Invalid
+        passwords do not consume valid tokens. Frozen accounts cannot reset.
+        The password hash, revocation of all existing sessions, and invalidation of all
+        outstanding reset links commit together or all roll back. Concurrent requests
+        with the same token can change the password only once. Login rechecks the
+        credential under the same account lock, so an in-flight old-password login
+        cannot restore access after reset. No session is created; login again.
+        Reset does not verify email, grant bonus, complete onboarding, or thaw an account.
+        GET is unsupported and never consumes the token; email scanners cannot reset.
+        Reset tokens cannot authenticate /auth/me or dashboard reads.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, password]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 256 }
+                password: { type: string, minLength: 12, description: Maximum 1024 UTF-8 bytes. }
+      responses:
+        '200':
+          description: Password replaced; all old sessions and reset links invalidated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      password_reset: { const: true }
+                      next_path: { const: /masuk }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/auth/google/start:
     post:
       summary: Begin a browser-bound Google authorization-code login
@@ -112,7 +201,11 @@ paths:
   /api/v1/auth/me:
     get:
       summary: Read the session owner's current identity, restrictions and credit balance
-      description: Session expiry, revocation and account freeze are checked on every use.
+      description: |
+        Source of truth for /akun email and actual login method, including before
+        verification/onboarding. Only the session owner is returned; user_id/email/token
+        query parameters do not select another identity. Reset tokens are not sessions.
+        Session expiry, revocation and account freeze are checked on every use.
       security: [{ userSession: [] }]
       responses:
         '200': { $ref: '#/components/responses/Account' }
@@ -552,7 +645,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict]
             message: { type: string }
             request_id: { type: string }
             fields:

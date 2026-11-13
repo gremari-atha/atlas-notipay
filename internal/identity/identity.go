@@ -36,13 +36,14 @@ func failure(status int, code, message string) *Error {
 	return &Error{Status: status, Code: code, Message: message}
 }
 
-type VerificationSender interface {
+type AccountSender interface {
 	SendVerification(context.Context, string, string, string) error
+	SendPasswordReset(context.Context, string, string, string) error
 }
 
 type Config struct {
 	Origin string
-	Sender VerificationSender
+	Sender AccountSender
 	Now    func() time.Time
 	Google *Google
 }
@@ -50,7 +51,7 @@ type Config struct {
 type Service struct {
 	pool          *pgxpool.Pool
 	origin        string
-	sender        VerificationSender
+	sender        AccountSender
 	now           func() time.Time
 	passwordSlots chan struct{}
 	google        *Google
@@ -266,6 +267,18 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, stri
 		return u, "", err
 	}
 	defer tx.Rollback(context.Background())
+	// A reset may have changed the password while Argon2 ran. Serialize session
+	// issuance with reset and recheck the credential before creating any session.
+	var currentHash *string
+	if err := tx.QueryRow(ctx, `SELECT password_hash,access_frozen FROM users WHERE id=$1 FOR UPDATE`, u.ID).Scan(&currentHash, &frozen); err != nil {
+		return u, "", err
+	}
+	if currentHash == nil || *currentHash != *hashed {
+		return u, "", failure(401, "invalid_credentials", "Email atau password salah.")
+	}
+	if frozen {
+		return u, "", failure(403, "account_frozen", "Akses akun dibekukan. Hubungi Atlas.")
+	}
 	token, err := s.createSession(ctx, tx, u.ID)
 	if err != nil {
 		return u, "", err

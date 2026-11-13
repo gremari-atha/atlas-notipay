@@ -68,6 +68,19 @@ async function expiredLinkFixture() {
   const messages = await mail.json()
   env.TEST_EXPIRED_EMAIL = email
   env.TEST_EXPIRED_LINK = messages[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))
+  const resetEmail = `reset.${email}`
+  const resetAccount = await fetch(`${env.TEST_ORIGIN}/api/v1/auth/register`, {
+    method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail, password: "correct horse battery staple" }),
+  })
+  if (resetAccount.status !== 201) throw new Error(`Expired-reset fixture registration failed (${resetAccount.status})`)
+  const reset = await fetch(`${env.TEST_ORIGIN}/api/v1/auth/forgot-password`, {
+    method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail }),
+  })
+  if (reset.status !== 200) throw new Error(`Expired-reset fixture request failed (${reset.status})`)
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `UPDATE password_resets SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE user_id=(SELECT id FROM users WHERE email='${resetEmail}')`)
+  const resetDelivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(resetEmail)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const resetMessages = await resetDelivery.json()
+  env.TEST_EXPIRED_RESET_LINK = resetMessages.find(message => message.subject === "Reset password Atlas Notipay").text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))
 }
 
 try {

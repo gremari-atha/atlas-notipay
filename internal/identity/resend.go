@@ -17,6 +17,14 @@ type Resend struct {
 }
 
 func (s Resend) SendVerification(ctx context.Context, email, link, operation string) error {
+	return s.send(ctx, email, "Verifikasi email Atlas Notipay", "Verifikasi email Anda melalui tautan berikut (berlaku 24 jam):\n"+link+"\n\nBonus 1.000 Kredit diberikan satu kali setelah verifikasi. Jika Anda tidak mendaftar, abaikan pesan ini.", operation)
+}
+
+func (s Resend) SendPasswordReset(ctx context.Context, email, link, operation string) error {
+	return s.send(ctx, email, "Reset password Atlas Notipay", "Ganti password Anda melalui tautan sekali pakai berikut (berlaku 1 jam):\n"+link+"\n\nReset password mengeluarkan seluruh sesi lama. Jika Anda tidak meminta reset, abaikan pesan ini; password Anda tidak berubah.", operation)
+}
+
+func (s Resend) send(ctx context.Context, email, subject, text, operation string) error {
 	if s.APIKey == "" || s.From == "" {
 		return errors.New("email is not configured")
 	}
@@ -24,7 +32,7 @@ func (s Resend) SendVerification(ctx context.Context, email, link, operation str
 	if endpoint == "" {
 		endpoint = "https://api.resend.com/emails"
 	}
-	body, err := json.Marshal(map[string]any{"from": s.From, "to": []string{email}, "subject": "Verifikasi email Atlas Notipay", "text": "Verifikasi email Anda melalui tautan berikut (berlaku 24 jam):\n" + link + "\n\nBonus 1.000 Kredit diberikan satu kali setelah verifikasi. Jika Anda tidak mendaftar, abaikan pesan ini."})
+	body, err := json.Marshal(map[string]any{"from": s.From, "to": []string{email}, "subject": subject, "text": text})
 	if err != nil {
 		return err
 	}

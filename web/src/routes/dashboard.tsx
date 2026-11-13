@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { AccountUnavailable, LogoutButton } from "@/components/account"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -25,7 +25,7 @@ function Dashboard() {
     <aside className="flex min-w-0 flex-col items-start gap-5">
       <p className="eyebrow">RUANG PENGGUNA</p>
       <nav aria-label="Dashboard" className="flex flex-wrap gap-4 lg:flex-col">
-        <a href="#ringkasan">Ringkasan</a><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a>
+        <a href="#ringkasan">Ringkasan</a><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
       </nav>
       <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
       <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>

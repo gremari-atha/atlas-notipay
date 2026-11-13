@@ -10,12 +10,15 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AkunRouteImport } from './routes/akun'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as LupaPasswordRouteImport } from './routes/lupa-password'
 import { Route as MasukRouteImport } from './routes/masuk'
 import { Route as MulaiRouteImport } from './routes/mulai'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivasiRouteImport } from './routes/privasi'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
@@ -23,6 +26,11 @@ import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AkunRoute = AkunRouteImport.update({
+  id: '/akun',
+  path: '/akun',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardRoute = DashboardRouteImport.update({
@@ -33,6 +41,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const HealthRoute = HealthRouteImport.update({
   id: '/health',
   path: '/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LupaPasswordRoute = LupaPasswordRouteImport.update({
+  id: '/lupa-password',
+  path: '/lupa-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasukRoute = MasukRouteImport.update({
@@ -55,6 +68,11 @@ const PrivasiRoute = PrivasiRouteImport.update({
   path: '/privasi',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SyaratRoute = SyaratRouteImport.update({
   id: '/syarat',
   path: '/syarat',
@@ -73,24 +91,30 @@ const VerifikasiEmailRoute = VerifikasiEmailRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
@@ -98,12 +122,15 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
@@ -112,36 +139,45 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/akun'
     | '/dashboard'
     | '/health'
+    | '/lupa-password'
     | '/masuk'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
+    | '/reset-password'
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/akun'
     | '/dashboard'
     | '/health'
+    | '/lupa-password'
     | '/masuk'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
+    | '/reset-password'
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
   id:
     | '__root__'
     | '/'
+    | '/akun'
     | '/dashboard'
     | '/health'
+    | '/lupa-password'
     | '/masuk'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
+    | '/reset-password'
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
@@ -149,12 +185,15 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AkunRoute: typeof AkunRoute
   DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
+  LupaPasswordRoute: typeof LupaPasswordRoute
   MasukRoute: typeof MasukRoute
   MulaiRoute: typeof MulaiRoute
   OnboardingRoute: typeof OnboardingRoute
   PrivasiRoute: typeof PrivasiRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SyaratRoute: typeof SyaratRoute
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
@@ -169,6 +208,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/akun': {
+      id: '/akun'
+      path: '/akun'
+      fullPath: '/akun'
+      preLoaderRoute: typeof AkunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboard': {
       id: '/dashboard'
       path: '/dashboard'
@@ -181,6 +227,13 @@ declare module '@tanstack/react-router' {
       path: '/health'
       fullPath: '/health'
       preLoaderRoute: typeof HealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lupa-password': {
+      id: '/lupa-password'
+      path: '/lupa-password'
+      fullPath: '/lupa-password'
+      preLoaderRoute: typeof LupaPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/masuk': {
@@ -211,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivasiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/syarat': {
       id: '/syarat'
       path: '/syarat'
@@ -237,12 +297,15 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AkunRoute: AkunRoute,
   DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
+  LupaPasswordRoute: LupaPasswordRoute,
   MasukRoute: MasukRoute,
   MulaiRoute: MulaiRoute,
   OnboardingRoute: OnboardingRoute,
   PrivasiRoute: PrivasiRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   SyaratRoute: SyaratRoute,
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,

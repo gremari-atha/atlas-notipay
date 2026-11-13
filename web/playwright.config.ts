@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test"
 export default defineConfig({
   testDir: "./tests",
   outputDir: `test-results/${process.env.TEST_STAGE ?? "browser"}`,
-  testMatch: process.env.TEST_OUTAGE ? "**/outage.spec.ts" : ["**/landing.spec.ts", "**/ui.spec.ts", "**/auth.spec.ts", "**/google.spec.ts"],
+  testMatch: process.env.TEST_OUTAGE ? "**/outage.spec.ts" : ["**/landing.spec.ts", "**/ui.spec.ts", "**/auth.spec.ts", "**/google.spec.ts", "**/password-reset.spec.ts"],
   fullyParallel: false,
   workers: 1,
   retries: 0,

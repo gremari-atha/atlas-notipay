@@ -59,6 +59,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		"/api/v1/auth/register": "POST", "/api/v1/auth/login": "POST", "/api/v1/auth/me": "GET", "/api/v1/auth/verify": "POST",
 		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/dashboard/transactions": "POST", "/api/v1/onboarding": "GET",
 		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
+		"/api/v1/auth/forgot-password": "POST", "/api/v1/auth/reset-password": "POST",
 		"/api/v1/auth/google/start": "POST", identity.GoogleCallbackPath: "GET",
 		"/api/v1/merchants": "GET", "/api/v1/merchants/{id}": "GET", "/api/v1/provider-connections": "GET", "/api/v1/provider-connections/{id}": "GET",
 	}
@@ -103,6 +104,27 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			var err error
 			status := 200
 			switch path {
+			case "/api/v1/auth/forgot-password":
+				var input struct {
+					Email string `json:"email"`
+				}
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim email sebagai JSON.")
+					return
+				}
+				err = accounts.RequestPasswordReset(ctx, input.Email)
+				data = map[string]bool{"reset_requested": true}
+			case "/api/v1/auth/reset-password":
+				var input struct {
+					Token    string `json:"token"`
+					Password string `json:"password"`
+				}
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim token dan password baru sebagai JSON.")
+					return
+				}
+				err = accounts.ResetPassword(ctx, input.Token, input.Password)
+				data = map[string]any{"password_reset": true, "next_path": "/masuk"}
 			case "/api/v1/auth/google/start":
 				var authorizationURL, verifier string
 				authorizationURL, verifier, err = accounts.StartGoogle(ctx)

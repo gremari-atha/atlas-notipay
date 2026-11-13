@@ -60,6 +60,7 @@ export function AuthForm({ registering = false, googleError }: { registering?: b
         {error?.fields.password && <FieldError id="password-error">{error.fields.password}</FieldError>}
       </Field>
       <Button type="submit" disabled={pending}>{pending ? "Memproses…" : registering ? "Buat akun" : "Masuk"}</Button>
+      {!registering && <Link to="/lupa-password" className="underline">Lupa password?</Link>}
       {registering ? <p className="text-sm">Sudah punya akun? <Link to="/masuk" className="underline">Masuk</Link></p> : <p className="text-sm">Belum punya akun? <Link to="/mulai" className="underline">Buat akun</Link></p>}
       {error?.code === "email_send_failed" && <Link to="/verifikasi-email" className="underline">Buka halaman kirim ulang verifikasi</Link>}
       {registering && <p className="text-sm text-muted-foreground">Dengan mendaftar Anda menyetujui <Link to="/syarat" className="underline">syarat layanan</Link> dan <Link to="/privasi" className="underline">kebijakan privasi</Link>. Bonus 1.000 Kredit diberikan satu kali setelah email terverifikasi, bukan saldo yang dapat dicairkan.</p>}
