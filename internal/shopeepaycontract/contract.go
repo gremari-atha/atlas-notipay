@@ -1,6 +1,6 @@
 // Package shopeepaycontract is an offline investigation tool, not a production
-// ShopeePay adapter. Observed response shapes and error codes are distinguished
-// from unverified payment semantics in docs/shopeepay-contract.md.
+// ShopeePay adapter. Raw captures, owner-confirmed semantics, and remaining
+// evidence limits are distinguished in docs/shopeepay-contract.md.
 package shopeepaycontract
 
 import (
@@ -72,16 +72,17 @@ type Outlet struct {
 // Transaction contains observations, not settlement candidates. Nonempty
 // Blockers must be resolved by independent evidence before production use.
 type Transaction struct {
-	Source    Source          `json:"source"`
-	ID        string          `json:"id"`
-	RawID     json.RawMessage `json:"raw_id"`
-	DisplayID string          `json:"display_id,omitempty"`
-	Amount    Amount          `json:"amount"`
-	Status    Status          `json:"status"`
-	Time      Timestamp       `json:"time"`
-	Outlet    Outlet          `json:"outlet"`
-	Evidence  Evidence        `json:"evidence"`
-	Blockers  []string        `json:"blockers"`
+	Source             Source          `json:"source"`
+	ID                 string          `json:"id"`
+	RawID              json.RawMessage `json:"raw_id"`
+	DisplayID          string          `json:"display_id,omitempty"`
+	Amount             Amount          `json:"amount"`
+	Status             Status          `json:"status"`
+	Time               Timestamp       `json:"time"`
+	Outlet             Outlet          `json:"outlet"`
+	Evidence           Evidence        `json:"evidence"`
+	SemanticsReference string          `json:"semantics_reference"`
+	Blockers           []string        `json:"blockers"`
 }
 
 type Report struct {
@@ -139,12 +140,15 @@ func InspectPage(page Page, rules Rules, namespace string) PageObservation {
 	if json.Unmarshal(envelope["data"], &data) != nil {
 		return incomplete
 	}
+	if observedTerminal(data) {
+		return PageObservation{Hypotheses: rules}
+	}
 	var items []json.RawMessage
 	if string(data["list"]) == "null" || json.Unmarshal(data["list"], &items) != nil {
 		return incomplete
 	}
 	var cursor string
-	if string(data["next_position"]) == "null" || json.Unmarshal(data["next_position"], &cursor) != nil {
+	if string(data["next_position"]) == "null" || json.Unmarshal(data["next_position"], &cursor) != nil || cursor == "" {
 		return incomplete
 	}
 	hash := sha256.Sum256(page.Body)
@@ -161,9 +165,29 @@ func InspectPage(page Page, rules Rules, namespace string) PageObservation {
 	return PageObservation{Hypotheses: rules, NextCursor: cursor, Transactions: transactions}
 }
 
+// The owner observed one extra page after the last data page: no list or forward
+// cursor, but a nonempty backward cursor and the three string aggregate fields.
+// Missing fields alone never establish completion; aggregates are not counters
+// for records on this page and are never used for payment matching.
+func observedTerminal(data map[string]json.RawMessage) bool {
+	if _, present := data["list"]; present {
+		return false
+	}
+	if _, present := data["next_position"]; present {
+		return false
+	}
+	for _, key := range []string{"last_position", "total", "totalNetSales", "totalCompletedCount"} {
+		var value string
+		if json.Unmarshal(data[key], &value) != nil || strings.TrimSpace(value) == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // Replay inspects a finite sequence of sanitized HTTP responses. Completeness
-// means only that the hypothesized cursor protocol terminated, not that the
-// actual ShopeePay search is complete or any payment has been proved.
+// means only that supplied pages follow the observed cursor/terminal protocol,
+// not that a changing provider dataset was a snapshot or a payment was proved.
 func Replay(pages []Page, rules Rules, namespace string) Report {
 	if strings.TrimSpace(namespace) == "" {
 		return Report{Failure: "invalid_source"}
@@ -256,13 +280,14 @@ func uniqueValue(decoder *json.Decoder, depth int) bool {
 
 func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, evidence Evidence) Transaction {
 	tx := Transaction{
-		Source:   Source{Provider: "shopeepay", Namespace: namespace},
-		RawID:    fields["transactionId"],
-		Amount:   Amount{Raw: fields["amount"], Currency: "IDR", Basis: "unknown"},
-		Status:   Status{Raw: fields["status"], Value: "unknown"},
-		Time:     Timestamp{Raw: fields["createTime"], Field: "createTime", Unit: rules.TimeUnit, Meaning: "unknown"},
-		Evidence: evidence,
-		Blockers: []string{"contract_unverified", "source_identity_unverified", "amount_basis_unknown", "time_meaning_unknown"},
+		Source:             Source{Provider: "shopeepay", Namespace: namespace},
+		RawID:              fields["transactionId"],
+		Amount:             Amount{Raw: fields["amount"], Currency: "IDR", Basis: "gross"},
+		Status:             Status{Raw: fields["status"], Value: "unknown"},
+		Time:               Timestamp{Raw: fields["createTime"], Field: "createTime", Unit: rules.TimeUnit, Meaning: "provider_received"},
+		Evidence:           evidence,
+		SemanticsReference: "research-docs/uji-manual-api-shopeepay-lanjutan.md#konfirmasi-pemilik",
+		Blockers:           []string{"contract_unverified", "source_identity_unverified"},
 	}
 	_ = json.Unmarshal(fields["transactionId"], &tx.ID)
 	if tx.ID == "" {
@@ -278,15 +303,11 @@ func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, e
 	}
 	switch string(tx.Status.Raw) {
 	case "1":
-		tx.Status.Value = "pending"
-	case "2":
-		tx.Status.Value = "failed"
+		tx.Status.Value = "processing"
 	case "3":
 		tx.Status.Value = "success"
-	case "4":
-		tx.Status.Value = "refunded"
 	case "5":
-		tx.Status.Value = "expired"
+		tx.Status.Value = "failed"
 	}
 	if tx.Status.Value != "success" {
 		tx.Blockers = append(tx.Blockers, "status_not_success")

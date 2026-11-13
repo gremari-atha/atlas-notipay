@@ -10,9 +10,9 @@ Status: needs-info
 
 - [x] Catat provenance respons yang digunakan: bukti mentah dari pengujian berwenang, contoh dokumentasi, dan fixture sintetis harus dapat dibedakan. Kredensial serta data sensitif disanitasi tanpa merusak bentuk nilai yang diuji.
 - [x] Sediakan pemeriksaan executable terhadap fixture untuk nominal bruto, separator/desimal, tipe nilai, status sukses/gagal/refund/unknown, unit waktu, presisi, dan makna timestamp.
-- [ ] Verifikasi apakah timestamp yang tersedia menandai pembuatan atau keberhasilan pembayaran; jangan menamai `createTime` sebagai waktu sukses tanpa bukti. Sertakan pengamatan waktu bayar dan waktu data muncul bila tersedia.
+- [x] Verifikasi apakah timestamp yang tersedia menandai pembuatan atau keberhasilan pembayaran; jangan menamai `createTime` sebagai waktu sukses tanpa bukti. Sertakan pengamatan waktu bayar dan waktu data muncul bila tersedia.
 - [ ] Teliti identitas akun/outlet, cakupan token, rotasi token, identitas transaksi, dan namespace deduplikasi. Keunikan ID global dan kestabilan nama outlet tidak boleh diasumsikan.
-- [ ] Dokumentasikan pagination, kondisi selesai, cursor yang masih ada pada halaman pendek, respons tidak lengkap, serta pola autentikasi ditolak dibanding gangguan sementara.
+- [x] Dokumentasikan pagination, kondisi selesai, cursor yang masih ada pada halaman pendek, respons tidak lengkap, serta pola autentikasi ditolak dibanding gangguan sementara.
 - [x] Parser percobaan tidak menghapus semua titik/koma tanpa aturan terbukti; kasus nominal ambigu tidak dinyatakan sebagai pembayaran valid. ID provider tetap string.
 - [x] Hasil mendefinisikan interface data ternormalisasi yang diperlukan pembayaran: sumber/namespace, ID, nominal, status, waktu dengan semantik/presisi, outlet, dan provenance. Tidak membutuhkan struktur aplikasi dari tiket 01.
 - [x] Fakta yang terbukti dan yang belum terbukti beserta implikasinya dicatat, termasuk keterkaitan QRIS dengan akun. Tidak perlu menjanjikan bukti yang memang tidak disediakan provider.
@@ -81,3 +81,27 @@ scope bukti parsial ini. Setelah perapian, 14 tes manual-capture dan suite penuh
 `make test` lulus (Go vet, TypeScript, Go/race + HTTP/PostgreSQL, browser 9+9+1).
 Hash sumber pemilik tidak berubah; tidak ada shell contoh atau request provider
 yang dijalankan agen.
+
+### 2026-11-13 — Konfirmasi semantik dan halaman setelah terakhir
+
+[Klarifikasi lanjutan](../../../research-docs/uji-manual-api-shopeepay-lanjutan.md)
+ditranskripsi dari jawaban pemilik, terpisah dari laporan awal yang tetap utuh.
+Amount adalah nominal bruto Pembayar; kode 1 processing, 3 success, 5 failed;
+2/4/kode lain unknown. createTime dikonfirmasi sebagai waktu diterima (berhasil
+untuk status 3, gagal untuk status 5), bukan waktu dibuat. Semantik ini memiliki
+referensi konfirmasi terpisah dari hash body, bukan dianggap terbukti oleh label
+fixture. Pengamatan waktu pertama data muncul belum tersedia dan tetap dicatat.
+
+Halaman terakhir yang berisi data tetap memiliki next_position. Terminal yang
+diamati ada satu request sesudahnya: tidak ada list/next_position, ada backward
+cursor last_position serta agregat string. Hipotesis terminal cursor kosong
+diganti, bukan dipertahankan demi tes lama. Respons terpotong/null/missing tanpa
+marker tidak dianggap selesai. Contoh lanjutan dengan list diganti kalimat
+diberi label dokumentasi dan ditolak sebagai fixture transaksi lengkap.
+
+Token akun ini belum berubah selama beberapa tahun, bukan API key resmi atau
+Atlas. Invalid token diuji dengan sengaja memakai token salah, bukan expired.
+Tidak ada janji permanen atau bukti rotasi yang dikarang. Status needs-info
+dipertahankan khusus untuk pengikatan identitas akun/cakupan sumber/namespace
+deduplikasi produksi yang belum terbukti. Tiket 09 tetap memakai provider uji;
+QRIS hasil Atlas, pengamatan kemunculan data, dan adapter live adalah tiket 10.

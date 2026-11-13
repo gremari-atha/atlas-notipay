@@ -45,16 +45,16 @@ func inspectRecord(t *testing.T, fields map[string]json.RawMessage, rules shopee
 	for key, value := range fields {
 		record[key] = value
 	}
-	body, err := json.Marshal(map[string]any{"code": 0, "data": map[string]any{"list": []any{record}, "next_position": ""}})
+	body, err := json.Marshal(map[string]any{"code": 0, "data": map[string]any{"list": []any{record}, "next_position": "synthetic-next"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := shopeepaycontract.Replay([]shopeepaycontract.Page{{
+	report := shopeepaycontract.InspectPage(shopeepaycontract.Page{
 		HTTPStatus: 200, Body: body,
 		Evidence: shopeepaycontract.Evidence{Kind: "synthetic", Reference: t.Name()},
-	}}, rules, "connection-synthetic-a")
-	if !report.Complete || len(report.Transactions) != 1 {
-		t.Fatalf("expected one inspected record, got complete=%v count=%d failure=%s", report.Complete, len(report.Transactions), report.Failure)
+	}, rules, "connection-synthetic-a")
+	if report.Failure != "" || len(report.Transactions) != 1 {
+		t.Fatalf("expected one inspected record, got count=%d failure=%s", len(report.Transactions), report.Failure)
 	}
 	return report.Transactions[0]
 }
@@ -105,14 +105,14 @@ func TestTimestampUnitPrecisionAndMeaningRemainSeparate(t *testing.T) {
 			} else if tx.Time.Instant == nil || tx.Time.Instant.Format(time.RFC3339Nano) != test.Want {
 				t.Fatal("timestamp did not follow explicit unit")
 			}
-			if tx.Time.Precision != test.Precision || tx.Time.Meaning != "unknown" || string(tx.Time.Raw) != string(test.Raw) {
-				t.Fatal("timestamp lost precision/raw data or invented payment semantics")
+			if tx.Time.Precision != test.Precision || tx.Time.Meaning != "provider_received" || string(tx.Time.Raw) != string(test.Raw) {
+				t.Fatal("timestamp lost precision/raw data or contradicted receipt-time semantics")
 			}
 		})
 	}
 }
 
-func TestStatusMappingIsProvisionalAndUnknownDoesNotBecomeSuccess(t *testing.T) {
+func TestStatusMappingFollowsOwnerConfirmationAndUnknownDoesNotBecomeSuccess(t *testing.T) {
 	fixture := loadFixture[struct {
 		Raw  json.RawMessage `json:"raw"`
 		Want string          `json:"want"`
@@ -121,7 +121,7 @@ func TestStatusMappingIsProvisionalAndUnknownDoesNotBecomeSuccess(t *testing.T) 
 		t.Run(strconv.Itoa(index), func(t *testing.T) {
 			tx := inspectRecord(t, map[string]json.RawMessage{"status": test.Raw}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: "seconds"})
 			if tx.Status.Value != test.Want || string(tx.Status.Raw) != string(test.Raw) {
-				t.Fatal("unexpected provisional status mapping")
+				t.Fatal("status mapping contradicted owner confirmation")
 			}
 			if test.Want != "success" && !slices.Contains(tx.Blockers, "status_not_success") {
 				t.Fatal("non-success status must block matching")
@@ -202,13 +202,13 @@ func TestProvenanceDoesNotVerifySourceOrResetNamespace(t *testing.T) {
 	for _, kind := range []string{"synthetic", "documentation", "authorized_capture"} {
 		t.Run(kind, func(t *testing.T) {
 			page := shopeepaycontract.Page{HTTPStatus: 200, Body: body, Evidence: shopeepaycontract.Evidence{Kind: kind, Reference: "sanitized-evidence-example", BodySHA256: "untrusted-input-hash"}}
-			first := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, rules, "persistent-connection-a")
+			first := shopeepaycontract.InspectPage(page, rules, "persistent-connection-a")
 			if first.Hypotheses != rules {
 				t.Fatal("inspection report lost the rules used to interpret raw fields")
 			}
 			page.Evidence.Reference = "after-credential-rotation"
-			rotated := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, rules, "persistent-connection-a")
-			other := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, rules, "persistent-connection-b")
+			rotated := shopeepaycontract.InspectPage(page, rules, "persistent-connection-a")
+			other := shopeepaycontract.InspectPage(page, rules, "persistent-connection-b")
 			if len(first.Transactions) != 1 || len(rotated.Transactions) != 1 || len(other.Transactions) != 1 {
 				t.Fatal("valid provenance was not inspectable")
 			}
@@ -239,14 +239,14 @@ func TestProvenanceDoesNotVerifySourceOrResetNamespace(t *testing.T) {
 
 func TestReplayRejectsMalformedOrUnboundedInput(t *testing.T) {
 	rules := shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: "seconds"}
-	terminal := `{"code":0,"data":{"list":[],"next_position":""}}`
+	terminal := `{"code":0,"data":{"last_position":"previous","total":"0","totalNetSales":"0","totalCompletedCount":"0"}}`
 	for _, test := range []struct{ name, body string }{
 		{"truncated", `{"code":0,"data":`},
 		{"trailing document", terminal + `{}`},
-		{"invalid UTF-8", `{"code":0,"data":{"list":[],"next_position":"","ignored":"` + string([]byte{0xff}) + `"}}`},
+		{"invalid UTF-8", `{"code":0,"data":{"last_position":"previous","total":"0","totalNetSales":"0","totalCompletedCount":"0","ignored":"` + string([]byte{0xff}) + `"}}`},
 		{"escaped duplicate key", `{"code":0,"data":{"list":[],"next_position":"more","next_\u0070osition":""}}`},
 		{"oversized", terminal + strings.Repeat(" ", 1<<20)},
-		{"deeply nested", `{"code":0,"data":{"list":[],"next_position":"","extra":` + strings.Repeat("[", 70) + "0" + strings.Repeat("]", 70) + `}}`},
+		{"deeply nested", `{"code":0,"data":{"last_position":"previous","total":"0","totalNetSales":"0","totalCompletedCount":"0","extra":` + strings.Repeat("[", 70) + "0" + strings.Repeat("]", 70) + `}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			report := shopeepaycontract.Replay([]shopeepaycontract.Page{{HTTPStatus: 200, Body: json.RawMessage(test.body), Evidence: shopeepaycontract.Evidence{Kind: "synthetic", Reference: t.Name()}}}, rules, "connection-synthetic")
@@ -262,12 +262,13 @@ func TestReplayRejectsMalformedOrUnboundedInput(t *testing.T) {
 			request = "cursor-" + strconv.Itoa(index)
 		}
 		next := "cursor-" + strconv.Itoa(index+1)
+		body := json.RawMessage(`{"code":0,"data":{"list":[],"next_position":"` + next + `"}}`)
 		if index == len(pages)-1 {
-			next = ""
+			body = json.RawMessage(terminal)
 		}
 		pages[index] = shopeepaycontract.Page{
 			RequestCursor: request, HTTPStatus: 200,
-			Body:     json.RawMessage(`{"code":0,"data":{"list":[],"next_position":"` + next + `"}}`),
+			Body:     body,
 			Evidence: shopeepaycontract.Evidence{Kind: "synthetic", Reference: t.Name()},
 		}
 	}
@@ -282,12 +283,12 @@ func TestSyntheticRecordPreservesIdentityAndUnprovedSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := shopeepaycontract.Replay([]shopeepaycontract.Page{{
+	report := shopeepaycontract.InspectPage(shopeepaycontract.Page{
 		HTTPStatus: 200, Body: body,
 		Evidence: shopeepaycontract.Evidence{Kind: "synthetic", Reference: "testdata/synthetic-list.json"},
-	}}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: "seconds"}, "connection-synthetic-a")
-	if !report.Complete || len(report.Transactions) != 1 {
-		t.Fatalf("expected one inspected record, got complete=%v count=%d failure=%s", report.Complete, len(report.Transactions), report.Failure)
+	}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: "seconds"}, "connection-synthetic-a")
+	if report.Failure != "" || len(report.Transactions) != 1 {
+		t.Fatalf("expected one inspected record, got count=%d failure=%s", len(report.Transactions), report.Failure)
 	}
 	tx := report.Transactions[0]
 	if tx.ID != "000900719925474099312345" || tx.DisplayID != "DISPLAY-SYNTHETIC-1" {
@@ -299,8 +300,8 @@ func TestSyntheticRecordPreservesIdentityAndUnprovedSemantics(t *testing.T) {
 	if tx.Status.Value != "success" || tx.Time.Instant == nil || tx.Time.Instant.Format("2006-01-02T15:04:05Z07:00") != "2026-11-11T12:26:40Z" {
 		t.Fatal("explicit provisional status/time rules were not applied")
 	}
-	if tx.Time.Field != "createTime" || tx.Time.Meaning != "unknown" || tx.Time.Precision != "1s" || tx.Amount.Basis != "unknown" {
-		t.Fatal("decoding must not infer gross amount or successful-payment time")
+	if tx.Time.Field != "createTime" || tx.Time.Meaning != "provider_received" || tx.Time.Precision != "1s" || tx.Amount.Basis != "gross" {
+		t.Fatal("decoding must follow confirmed amount/receipt-time semantics")
 	}
 	if tx.Source.Provider != "shopeepay" || tx.Source.Namespace != "connection-synthetic-a" || tx.Source.IdentityVerified || tx.Outlet.Name != "OUTLET-SYNTHETIC" || tx.Outlet.ID != "" {
 		t.Fatal("logical source/outlet must not become a verified provider identity")
@@ -308,7 +309,7 @@ func TestSyntheticRecordPreservesIdentityAndUnprovedSemantics(t *testing.T) {
 	if tx.Evidence.Kind != "synthetic" || tx.Evidence.Reference != "testdata/synthetic-list.json" || len(tx.Evidence.BodySHA256) != 64 {
 		t.Fatal("record lost fixture provenance")
 	}
-	for _, blocker := range []string{"contract_unverified", "source_identity_unverified", "amount_basis_unknown", "time_meaning_unknown"} {
+	for _, blocker := range []string{"contract_unverified", "source_identity_unverified"} {
 		if !slices.Contains(tx.Blockers, blocker) {
 			t.Fatalf("missing matching blocker %s", blocker)
 		}

@@ -1,11 +1,11 @@
 {
-  "evidence": {"kind": "synthetic", "reference": "research-docs/shopeepay-merchant-transaction.md#normalisasi-status; third-party mapping, not a verified Shopee enum"},
+  "evidence": {"kind": "synthetic", "reference": "research-docs/uji-manual-api-shopeepay-lanjutan.md#konfirmasi-pemilik; cases derived from owner confirmation, not raw captures"},
   "cases": [
-    {"raw": 1, "want": "pending"},
-    {"raw": 2, "want": "failed"},
+    {"raw": 1, "want": "processing"},
+    {"raw": 2, "want": "unknown"},
     {"raw": 3, "want": "success"},
-    {"raw": 4, "want": "refunded"},
-    {"raw": 5, "want": "expired"},
+    {"raw": 4, "want": "unknown"},
+    {"raw": 5, "want": "failed"},
     {"raw": 99, "want": "unknown"},
     {"raw": "3", "want": "unknown"},
     {"raw": 3.0, "want": "unknown"},

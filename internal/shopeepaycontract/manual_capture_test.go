@@ -23,7 +23,12 @@ func manualRules() shopeepaycontract.Rules {
 // example or manufacturing a terminal response that was never observed.
 func manualJSON(t *testing.T, block int, wantHash string) shopeepaycontract.Page {
 	t.Helper()
-	document, err := os.ReadFile("../../research-docs/uji-manual-api-shopeepay.md")
+	return reportJSON(t, "research-docs/uji-manual-api-shopeepay.md", block, wantHash)
+}
+
+func reportJSON(t *testing.T, source string, block int, wantHash string) shopeepaycontract.Page {
+	t.Helper()
+	document, err := os.ReadFile("../../" + source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +45,37 @@ func manualJSON(t *testing.T, block int, wantHash string) shopeepaycontract.Page
 		HTTPStatus: 200, Body: body,
 		Evidence: shopeepaycontract.Evidence{
 			Kind:      "authorized_capture",
-			Reference: "research-docs/uji-manual-api-shopeepay.md#json-block-" + strconv.Itoa(block+1),
+			Reference: source + "#json-block-" + strconv.Itoa(block+1),
 		},
+	}
+}
+
+func TestOwnerAfterLastPageShapeIsTerminal(t *testing.T) {
+	page := reportJSON(t, "research-docs/uji-manual-api-shopeepay-lanjutan.md", 0, "c3e78ef32bb10b62b5cb45711ad3fec7a76c13eb4d87bd0a35b8d37988f8b000")
+	observation := shopeepaycontract.InspectPage(page, manualRules(), "owner-connection")
+	if observation.Failure != "" || observation.NextCursor != "" || len(observation.Transactions) != 0 {
+		t.Fatalf("reported after-last page must terminate with no records: failure=%s count=%d", observation.Failure, len(observation.Transactions))
+	}
+}
+
+func TestOwnersAbridgedContinuationIsNotACompleteTransactionFixture(t *testing.T) {
+	page := reportJSON(t, "research-docs/uji-manual-api-shopeepay-lanjutan.md", 1, "f296b6763cf7f0860f9fb07ab86a3aa08436598b344601dde3ffa7315f3de7b8")
+	page.Evidence.Kind = "documentation"
+	observation := shopeepaycontract.InspectPage(page, manualRules(), "owner-connection")
+	if observation.Failure != "incomplete" || len(observation.Transactions) != 0 {
+		t.Fatal("a list replaced by explanatory text is not a parsable payment page")
+	}
+}
+
+func TestEmptyForwardCursorIsNotAnObservedTerminal(t *testing.T) {
+	page := shopeepaycontract.Page{
+		HTTPStatus: 200,
+		Body:       json.RawMessage(`{"code":0,"data":{"list":[],"next_position":""}}`),
+		Evidence:   shopeepaycontract.Evidence{Kind: "synthetic", Reference: t.Name()},
+	}
+	report := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, manualRules(), "owner-connection")
+	if report.Complete || report.Failure != "incomplete" {
+		t.Fatal("the retired empty-cursor hypothesis must not complete a search")
 	}
 }
 
@@ -97,10 +131,10 @@ func TestManualRecordDecodesGroupedAmount(t *testing.T) {
 	}
 }
 
-func TestManualAmountDoesNotProveGrossPayment(t *testing.T) {
+func TestManualAmountFollowsOwnersGrossPaymentConfirmation(t *testing.T) {
 	first := manualFirstRecord(t)
-	if first.Amount.Basis != "unknown" || !slices.Contains(first.Blockers, "amount_basis_unknown") {
-		t.Fatal("amount observation alone must not prove gross payment")
+	if first.Amount.Basis != "gross" || slices.Contains(first.Blockers, "amount_basis_unknown") || first.SemanticsReference != "research-docs/uji-manual-api-shopeepay-lanjutan.md#konfirmasi-pemilik" {
+		t.Fatal("gross amount semantics must follow the separately recorded owner confirmation")
 	}
 }
 
@@ -111,10 +145,10 @@ func TestManualTimestampSecondsDecodeToUTC(t *testing.T) {
 	}
 }
 
-func TestManualTimestampDoesNotProveSuccessTime(t *testing.T) {
+func TestManualTimestampMeansProviderReceiptNotCreation(t *testing.T) {
 	first := manualFirstRecord(t)
-	if first.Time.Meaning != "unknown" || !slices.Contains(first.Blockers, "time_meaning_unknown") {
-		t.Fatal("createTime must not be promoted to successful payment time")
+	if first.Time.Meaning != "provider_received" || slices.Contains(first.Blockers, "time_meaning_unknown") {
+		t.Fatal("createTime must follow the owner's receipt-time clarification, not be named creation time")
 	}
 }
 

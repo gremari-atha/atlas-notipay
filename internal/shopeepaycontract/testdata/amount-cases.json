@@ -10,6 +10,7 @@
     {"name": "decimal is not grouping", "raw": "15000.00", "type": "string", "format": "grouped-dot", "want": null},
     {"name": "no format guessing for decimal", "raw": "15000.00", "type": "string", "format": "integer", "want": null},
     {"name": "dot grouping explicit rule", "raw": "15.000", "type": "string", "format": "grouped-dot", "want": 15000},
+    {"name": "illustrative unique-code total from owner, not a live capture", "raw": "5.023", "type": "string", "format": "grouped-dot", "want": 5023},
     {"name": "comma grouping explicit rule", "raw": "15,000", "type": "string", "format": "grouped-comma", "want": 15000},
     {"name": "multiple groups", "raw": "10.000.000", "type": "string", "format": "grouped-dot", "want": 10000000},
     {"name": "ambiguous dot without rule", "raw": "15.000", "type": "string", "format": "integer", "want": null},
