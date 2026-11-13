@@ -8,10 +8,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"atlas-notipay/internal/credit"
 	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,7 +25,7 @@ type APIError struct {
 	Fields    map[string]string `json:"fields,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service) http.Handler {
+func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service, merchants *merchant.Service) http.Handler {
 	prefix := "/api"
 	state := "ready"
 	if mode == "worker" {
@@ -56,6 +58,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		"/api/v1/auth/register": "POST", "/api/v1/auth/login": "POST", "/api/v1/auth/me": "GET", "/api/v1/auth/verify": "POST",
 		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/dashboard/transactions": "POST", "/api/v1/onboarding": "GET",
 		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
+		"/api/v1/merchants": "GET", "/api/v1/merchants/{id}": "GET", "/api/v1/provider-connections": "GET", "/api/v1/provider-connections/{id}": "GET",
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := rand.Text()
@@ -67,9 +70,24 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
 		}
-		if method, found := accountMethods[r.URL.Path]; mode == "api" && accounts != nil && found {
+		path, resourceID := r.URL.Path, ""
+		for _, resource := range []string{"/api/v1/merchants/", "/api/v1/provider-connections/"} {
+			if id, ok := strings.CutPrefix(path, resource); ok && id != "" && !strings.Contains(id, "/") {
+				path = resource + "{id}"
+				resourceID = id
+				break
+			}
+		}
+		if method, found := accountMethods[path]; mode == "api" && accounts != nil && found {
+			if path == "/api/v1/onboarding" && r.Method == http.MethodPost {
+				method = http.MethodPost
+			}
 			if r.Method != method {
-				w.Header().Set("Allow", method)
+				allow := method
+				if path == "/api/v1/onboarding" {
+					allow = "GET, POST"
+				}
+				w.Header().Set("Allow", allow)
 				fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 				return
 			}
@@ -82,7 +100,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			var data any
 			var err error
 			status := 200
-			switch r.URL.Path {
+			switch path {
 			case "/api/v1/auth/logout":
 				cookie, _ := r.Cookie("atlas_session")
 				if cookie != nil {
@@ -102,7 +120,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				}
 				err = accounts.Verify(ctx, input.Token)
 				data = map[string]any{"email_verified": true, "next_path": "/onboarding"}
-			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/dashboard/transactions", "/api/v1/onboarding", "/api/v1/auth/resend-verification":
+			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/dashboard/transactions", "/api/v1/onboarding", "/api/v1/auth/resend-verification", "/api/v1/merchants", "/api/v1/merchants/{id}", "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
 				cookie, _ := r.Cookie("atlas_session")
 				token := ""
 				if cookie != nil {
@@ -112,7 +130,35 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				u, err = accounts.Authenticate(ctx, token)
 				data = u
 				if err == nil {
-					switch r.URL.Path {
+					switch path {
+					case "/api/v1/merchants", "/api/v1/merchants/{id}":
+						err = identity.RequireVerified(u)
+						if err == nil {
+							var items []merchant.Merchant
+							items, err = merchants.ReadMerchants(ctx, u.ID, resourceID)
+							data = items
+							if err == nil && resourceID != "" {
+								if len(items) == 0 {
+									err = merchant.NotFound()
+								} else {
+									data = items[0]
+								}
+							}
+						}
+					case "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
+						err = identity.RequireVerified(u)
+						if err == nil {
+							var items []merchant.Connection
+							items, err = merchants.ReadConnections(ctx, u.ID, resourceID)
+							data = items
+							if err == nil && resourceID != "" {
+								if len(items) == 0 {
+									err = merchant.NotFound()
+								} else {
+									data = items[0]
+								}
+							}
+						}
 					case "/api/v1/auth/resend-verification":
 						err = accounts.ResendVerification(ctx, u.ID)
 						data = map[string]bool{"sent": true}
@@ -120,10 +166,32 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 						data, err = credit.Read(ctx, pool, u.ID)
 					case "/api/v1/onboarding":
 						err = identity.RequireVerified(u)
+						if err == nil && method == "POST" {
+							var input merchant.Input
+							if decode(w, r, &input) != nil {
+								fail(400, "validation_error", "Kirim satu objek JSON dengan rentang Kode unik berupa bilangan bulat.")
+								return
+							}
+							data, err = merchants.CompleteOnboarding(ctx, u, input)
+							status = 201
+						}
 					case "/api/v1/dashboard", "/api/v1/dashboard/transactions":
 						err = identity.RequireDashboard(u, method == "POST")
 						if err == nil && method == "POST" {
 							err = &identity.Error{Status: 501, Code: "payments_unavailable", Message: "Pembuatan pembayaran belum tersedia."}
+						}
+						if err == nil {
+							var items []merchant.Merchant
+							var credits credit.History
+							items, err = merchants.ReadMerchants(ctx, u.ID, "")
+							if err == nil {
+								credits, err = credit.Read(ctx, pool, u.ID)
+							}
+							data = struct {
+								User      identity.User       `json:"user"`
+								Merchants []merchant.Merchant `json:"merchants"`
+								Credits   credit.History      `json:"credits"`
+							}{u, items, credits}
 						}
 					}
 				}
@@ -187,7 +255,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) error {
 	if err != nil || mediaType != "application/json" {
 		return errors.New("JSON required")
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

@@ -12,6 +12,7 @@ const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
   POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
+  SECRETS_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
   SITE_ADDRESS: ":80",
   HTTP_BIND: "127.0.0.1",
   HTTP_PORT: "0",

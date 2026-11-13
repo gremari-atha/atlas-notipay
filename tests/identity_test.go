@@ -3,6 +3,7 @@ package tests
 import (
 	"atlas-notipay/internal/httpapi"
 	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"context"
 	"encoding/json"
@@ -145,7 +146,7 @@ func TestSessionRequestsEnforceDeploymentOriginAndSecureCookies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := httpapi.Handler(f.pool, "api", "", accounts)
+	handler := httpapi.Handler(f.pool, "api", "", accounts, nil)
 	for _, origin := range []string{"", "null", "https://evil.example", "http://atlas.example.test"} {
 		r := httptest.NewRequest("POST", "https://atlas.example.test/api/v1/auth/register", strings.NewReader(`{"email":"csrf@example.test","password":"correct horse battery staple"}`))
 		r.Header.Set("Content-Type", "application/json")
@@ -341,7 +342,11 @@ func (f *identityFixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts))
+	merchants, err := merchant.New(f.pool, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants))
 }
 
 func (f *identityFixture) restart() {

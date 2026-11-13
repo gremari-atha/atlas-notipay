@@ -1,14 +1,16 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    Public settings, email/password identity, persistent user sessions and credit bonus.
+    Public settings, email/password identity, persistent user sessions, credit bonus
+    and first-Merchant onboarding with locally validated QRIS.
     All responses have Cache-Control no-store and X-Request-ID; errors repeat that
     identifier. POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
-    to 4 KiB and reject unknown fields. Account IDs never select a different owner.
-    Google OAuth, password reset, Merchant setup and payment creation are later tickets.
+    to 16 KiB and reject unknown fields. Account IDs never select a different owner.
+    Google OAuth, password reset, additional Merchant management, QRIS images,
+    provider credential testing, webhook delivery and payment creation are later tickets.
 paths:
   /api/v1/auth/register:
     post:
@@ -135,20 +137,126 @@ paths:
   /api/v1/onboarding:
     get:
       summary: Read the verified owner's onboarding state
-      description: Merchant configuration is unavailable until ticket 04. This endpoint cannot complete onboarding.
+      description: No draft is stored. After completion next_path remains /dashboard regardless of Merchant readiness.
       security: [{ userSession: [] }]
       responses:
         '200': { $ref: '#/components/responses/Account' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
+    post:
+      summary: Atomically save the first Merchant, its separate provider connection and permanent onboarding marker
+      description: |
+        Requires a verified, unfrozen session. Local validation only; no provider,
+        webhook or trial-payment request. New connection status is untested. Tokens
+        and system-generated webhook secrets are encrypted using the environment
+        key and masked even in the creation response. Range defaults are 0–999
+        inclusive; max must be >= min. WhatsApp is normalized to +country-number
+        (08 local mobile numbers become +628). QRIS TLV, required tags, duplicates,
+        nested templates and original CRC are checked; 00=01, 01=11, 53=360,
+        58=ID, account tag 26–51, 52/59/60 and final CRC 63 are required.
+        Code is case-sensitive and immutable, unique per owner including archived
+        Merchants. Concurrent saves produce one creation and onboarding_complete
+        conflicts. After a lost response read auth/me or dashboard; never create
+        another first Merchant. No cross-browser draft. Missing encryption key
+        returns secrets_unconfigured without persisting either record.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FirstMerchantInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Merchant' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/merchants:
+    get:
+      summary: Read up to 100 owned Merchants in creation order, including archived records
+      description: Verified unfrozen session; no owner selector. Secrets are masked. Does not call the provider.
+      security: [{ userSession: [] }]
+      responses:
+        '200':
+          description: Owner's Merchants, empty array before setup
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Merchant' } }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/merchants/{id}:
+    get:
+      summary: Read one owned Merchant, with the same 404 for absent and foreign records
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/Merchant' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/provider-connections:
+    get:
+      summary: Read up to 100 owned provider connections in creation order, with masked tokens
+      description: Verified unfrozen session; does not test credentials or contact the provider.
+      security: [{ userSession: [] }]
+      responses:
+        '200':
+          description: Owner's connections
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ProviderConnection' } }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/provider-connections/{id}:
+    get:
+      summary: Read one owned connection, with the same 404 for absent and foreign records
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Masked connection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ProviderConnection' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard:
     get:
-      summary: Guarded dashboard account projection
+      summary: Guarded account, Merchant and Kredit history projection
       description: Requires verified email, completed onboarding and unfrozen access. Payment blocks do not hide history.
       security: [{ userSession: [] }]
       responses:
-        '200': { $ref: '#/components/responses/Account' }
+        '200':
+          description: Persisted account, owned Merchants and current credit balance/history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [user, merchants, credits]
+                    properties:
+                      user: { $ref: '#/components/schemas/Account' }
+                      merchants: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Merchant' } }
+                      credits: { $ref: '#/components/schemas/CreditHistory' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
@@ -298,6 +406,63 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    FirstMerchantInput:
+      type: object
+      additionalProperties: false
+      required: [name, code, qris_payload, provider, provider_token, whatsapp]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        qris_payload: { type: string, description: 'Complete static Indonesian IDR QRIS with valid original CRC, at most 4096 UTF-8 bytes.' }
+        provider: { const: shopeepay }
+        provider_token: { type: string, writeOnly: true, minLength: 1, description: At most 8192 UTF-8 bytes; no control characters. }
+        outlet_filter: { type: string, maxLength: 255, default: '' }
+        unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
+        unique_code_max: { type: integer, format: int64, minimum: 0, default: 999, description: Must be greater than or equal to minimum. }
+        whatsapp: { type: string, description: 'International phone number (8–15 digits), or local 08 mobile number.' }
+        webhook_url: { type: string, maxLength: 2048, default: '', description: Empty or absolute HTTP/HTTPS URL without credentials or fragment. Not contacted on save. }
+    ProviderConnection:
+      type: object
+      required: [id, provider, status, token]
+      properties:
+        id: { type: string }
+        provider: { const: shopeepay }
+        status: { type: string, enum: [untested, healthy, temporary_failure, credentials_rejected] }
+        token: { const: '********', description: Always masked; not a reusable credential. }
+    Merchant:
+      type: object
+      required: [id, name, code, qris_payload, connection, outlet_filter, unique_code_min, unique_code_max, whatsapp, webhook_url, webhook_secret, archived]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string, description: Immutable identity within this owner. }
+        qris_payload: { type: string }
+        connection: { $ref: '#/components/schemas/ProviderConnection' }
+        outlet_filter: { type: string }
+        unique_code_min: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
+        unique_code_max: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
+        whatsapp: { type: string }
+        webhook_url: { type: string }
+        webhook_secret: { const: '********', description: System-generated and always masked; rotation/reveal belongs to Merchant management. }
+        archived: { type: boolean }
+    CreditHistory:
+      type: object
+      required: [balance, entries]
+      properties:
+        balance: { type: integer, format: int64 }
+        entries:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [id, kind, source_id, delta, balance_after, created_at]
+            properties:
+              id: { type: string }
+              kind: { type: string, enum: [registration_bonus, credit_purchase, admin_grant, service_fee, credit_adjustment] }
+              source_id: { type: string }
+              delta: { type: integer, format: int64 }
+              balance_after: { type: integer, format: int64 }
+              created_at: { type: string, format: date-time }
     Account:
       type: object
       required: [id, email, login_method, email_verified, onboarding_complete, payments_blocked, credit_balance, next_path]
@@ -320,13 +485,21 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed]
             message: { type: string }
             request_id: { type: string }
             fields:
               type: object
               additionalProperties: { type: string }
   responses:
+    Merchant:
+      description: Owned Merchant configuration with masked secrets
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Merchant' }
     Account:
       description: Current account projection; register/login also set the opaque session cookie
       headers:

@@ -1,8 +1,8 @@
 # Atlas Notipay
 
-Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md) dan identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md).
+Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md), identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md), dan onboarding Merchant tiket [04](.scratch/atlas-notipay/issues/04-onboarding-merchant-pertama.md).
 
-Landing, registrasi/login email, verifikasi, dan onboarding terkunci berjalan dengan TanStack Start SSR dan HTTP Go. Tarif **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. Bonus verifikasi 1.000 Kredit diposting tepat sekali. Form Merchant (tiket 04), Google/reset password, dan pembayaran belum tersedia; tidak ada bypass onboarding.
+Landing, registrasi/login email, verifikasi, onboarding Merchant, dan dashboard awal berjalan dengan TanStack Start SSR dan HTTP Go. Tarif, Merchant, saldo, dan riwayat **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. Bonus verifikasi 1.000 Kredit diposting tepat sekali. Google/reset password dan pembayaran belum tersedia; tidak ada bypass onboarding.
 
 ## Demo lokal
 
@@ -13,7 +13,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Isi `POSTGRES_PASSWORD` dengan hasil generator. Gunakan karakter URL-safe (hasil hex di atas aman), karena password dipakai pada `DATABASE_URL`. `SUPPORT_EMAIL` opsional; kosong berarti halaman menyatakan kontak belum dikonfigurasi, bukan memakai alamat fiktif.
+Isi `POSTGRES_PASSWORD` dengan hasil generator. Gunakan karakter URL-safe (hasil hex di atas aman), karena password dipakai pada `DATABASE_URL`. Jalankan generator sekali lagi untuk **kunci berbeda**, lalu isi `SECRETS_ENCRYPTION_KEY` (64 karakter hex) sebelum menyimpan Merchant. `SUPPORT_EMAIL` opsional; kosong berarti halaman menyatakan kontak belum dikonfigurasi, bukan memakai alamat fiktif.
 
 ```sh
 docker compose up --build --detach --wait
@@ -42,10 +42,20 @@ Isi `RESEND_API_KEY` dan `RESEND_FROM` dengan pengirim/domain yang sudah diverif
 - Verifikasi, posting `registration_bonus` dengan sumber unik, dan saldo 1.000 berjalan dalam satu transaksi PostgreSQL. Retry token terpakai mengakui hasil lama, bukan memberi bonus lagi atau membuat sesi baru. Membuka tautan di browser berbeda memerlukan login sebelum onboarding.
 - Kirim ulang memerlukan sesi akun terkait dan dibatasi satu penerbitan per menit secara persisten. Tautan lama mempertahankan expiry aslinya; dua tautan valid tidak menggandakan bonus. Invalid/expired link menyediakan jalur masuk dan kirim ulang.
 - **Tanpa konfigurasi email, pengiriman tidak dipalsukan berhasil.** Registrasi tetap menyimpan akun dan sesi, lalu melaporkan `email_send_failed` (503). Setelah konfigurasi diperbaiki, masuk dan kirim ulang. Error/timeout setelah commit dapat dipulihkan lewat login atau retry verifikasi. Pengiriman sinkron; tidak ada outbox yang menyimpan kredensial token mentah.
-- Sesudah verifikasi, `/onboarding` menampilkan saldo dan pengantar terkunci sampai tiket 04. Penanda onboarding persisten hanya akan ditetapkan atomik bersama Merchant pertama. Go menolak dashboard/pembuatan pembayaran langsung bila verifikasi/onboarding belum selesai. Endpoint pembuatan yang dicadangkan tidak membuat pembayaran bahkan untuk akun eligible (501).
+- Sesudah verifikasi, `/onboarding` menampilkan form Merchant pertama. Penanda onboarding persisten ditetapkan atomik bersama Merchant dan Koneksi provider. Go menolak dashboard/pembuatan pembayaran langsung bila verifikasi/onboarding belum selesai. Endpoint pembuatan yang dicadangkan tidak membuat pembayaran bahkan untuk akun eligible (501).
 - Logout mencabut sesi yang disajikan saja; sesi browser lain tidak ikut dicabut. Pembekuan akses diperiksa pada **setiap** autentikasi sesi dan terpisah dari blokir transaksi. Aksi Admin dan pencabutan seluruh sesi saat freeze tetap tiket 23; belum ada endpoint mutasi pembatasan publik.
 
 Lihat [OpenAPI](docs/openapi.yaml) untuk kontrak akun dan saldo/100 posting ledger terbaru. Pengujian memakai HTTP fixture kontrak Resend; ini **bukan bukti pengiriman live**. Belum ada pengiriman live yang dijalankan oleh agen. Deployment tetap memerlukan verifikasi domain/pengirim, uji inbox nyata, TLS, kebijakan anti-abuse/rate limit operasional, dan kredensial operator.
+
+## Merchant pertama dan dashboard
+
+- Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, provider ShopeePay, token tidak kosong, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.
+- Validasi QRIS berjalan lokal: parser TLV, nested template, tag wajib/duplikasi, CRC16-CCITT asli, IDR/Indonesia, dan tipe statis `01=11`. Error menunjuk field dan perbaikan; payload rusak/dinamis tidak disimpan. QRIS gambar dan konversi pembayaran belum tersedia. Validasi struktural **bukan** verifikasi kepemilikan atau status aktif QRIS.
+- Merchant dan Koneksi provider adalah record berbeda. Foreign key kepemilikan mencegah Merchant Pengguna menggunakan koneksi akun lain. Kode unik per akun, tidak berubah dan tetap dicadangkan saat diarsipkan. Model mendukung penggunaan ulang koneksi/multi-Merchant; mutasi pengelolaan tersebut tetap tiket 11.
+- Satu transaksi PostgreSQL menyimpan Merchant, koneksi `untested` (belum diuji), dan penanda onboarding permanen. Tidak ada HTTP Shopee, webhook, atau pembayaran percobaan pada jalur ini. Simpan bersamaan hanya membuat satu Merchant; retry berikutnya mengembalikan `onboarding_complete` (409). Bila respons terputus, muat ulang atau baca `/api/v1/auth/me`; UI menuju dashboard jika commit sudah berhasil.
+- Draf hanya ada pada form di browser saat ini. Browser lain sebelum selesai melihat form kosong. Setelah selesai, semua sesi mengikuti penanda persisten; token ditolak atau Merchant diarsipkan tidak mengunci dashboard lagi. Dashboard memuat Merchant, saldo, dan sampai 100 posting Kredit melalui API Go, tanpa polling provider. Pembuatan pembayaran, rotasi/reveal secret, serta pengiriman webhook tetap tahap berikutnya.
+- `GET /api/v1/merchants[/{id}]` dan `/api/v1/provider-connections[/{id}]` memerlukan sesi terverifikasi, tidak dibekukan, dan hanya menampilkan record milik sesi (maksimal 100 per daftar). Record milik orang lain memakai 404 yang sama dengan record tidak ada. Token dan secret selalu `********`, termasuk respons pembuatan; ledger juga selalu mengikuti pemilik sesi. Ini endpoint dashboard, bukan endpoint API key integrasi.
+- Token dan secret webhook acak dari sistem disimpan sebagai envelope versi 1 **AES-256-GCM**: nonce acak, authenticated data terikat pemilik/record/tujuan, kunci 32 byte dari `SECRETS_ENCRYPTION_KEY`. Kunci kosong menolak penyimpanan dengan `secrets_unconfigured` (503), **bukan** fallback plaintext; key salah format menolak startup. API dan worker mendapat key yang sama; web tidak mendapat key. Simpan key secara aman bersama strategi backup database. Jangan mengganti/menghilangkan key saat data sudah ada; re-enkripsi/key rotation operasional belum disediakan.
 
 ```sh
 docker compose ps
@@ -89,8 +99,8 @@ make test
 Jika OS belum menyediakan dependency Chromium, gunakan panduan resmi Playwright (`npx playwright install --with-deps chromium` pada OS yang didukung).
 
 - `make check`: Go vet dan TypeScript.
-- `make test-http`: seluruh tes Go dengan race detector. PostgreSQL 18 nyata, HTTP handler/binary produksi, clock dan HTTP Resend terkontrol: registrasi, normalisasi, metode login tunggal, verifikasi bersamaan melalui dua token, rollback bonus, respons hilang setelah commit, expiry/resend, sesi/logout, isolasi akun, pembatasan, serta persistensi dan outage. SQL hanya menyiapkan fixture, bukan jalur assertion persistensi.
-- `make test-browser`: stack Compose terisolasi, Chromium melalui Caddy, email fixture HTTP di proses harness terpisah (bukan service produksi), registrasi → verifikasi → onboarding, browser kedua, invalid/expired link dan kirim ulang, error form, logout, serta pengujian landing/aksesibilitas sebelumnya. Dilakukan ulang setelah restart kelima service dengan volume sama. Tahap terakhir mematikan database untuk membuktikan UI tidak mengarang tarif fallback. Volume tes dihapus hanya untuk project tes tersebut.
+- `make test-http`: seluruh tes Go dengan race detector. PostgreSQL 18 nyata, HTTP handler/binary produksi, clock dan HTTP Resend terkontrol: identitas/bonus/sesi, validasi QRIS dan konfigurasi Merchant, rentang int64 tepat, rollback sesudah insert dua record, race delapan penyimpanan, kode arsip, kepemilikan konfigurasi/ledger, penyamaran rahasia, key kosong, larangan HTTP keluar saat simpan/baca konfigurasi, persistensi onboarding walau Merchant/koneksi berubah, serta outage. SQL hanya menyiapkan fixture, bukan jalur assertion persistensi; enkripsi at-rest diperiksa lewat review kode, bukan assertion layout privat di seam HTTP.
+- `make test-browser`: stack Compose terisolasi, Chromium melalui Caddy, email fixture HTTP di proses harness terpisah (bukan service produksi), registrasi → verifikasi → onboarding → dashboard dari API, browser kedua tanpa draf kemudian mengikuti penyelesaian, QRIS dinamis/error field, bonus/riwayat, logout, serta pengujian landing/aksesibilitas sebelumnya. Dilakukan ulang setelah restart kelima service dengan volume sama. Tahap terakhir mematikan database untuk membuktikan UI tidak mengarang tarif fallback. Volume tes dihapus hanya untuk project tes tersebut.
 - Artefak browser dan trace kegagalan ada di `web/test-results/`. Pemeriksaan axe bukan jaminan bahwa seluruh persyaratan aksesibilitas telah diuji otomatis.
 
 Untuk menjalankan satu file HTTP:
@@ -112,11 +122,11 @@ Pengembangan frontend dapat memakai `API_INTERNAL_URL=http://localhost:8080 npm 
 
 Set `SITE_ADDRESS` ke domain nyata, `HTTP_BIND`/`HTTPS_BIND` ke interface publik yang dipilih, serta `HTTP_PORT=80` dan `HTTPS_PORT=443`. DNS harus menunjuk server dan port tersebut dapat dicapai agar Caddy menerbitkan TLS. Volume TLS wajib dipertahankan. Service lain hanya berada pada jaringan internal Compose. Akses internet provider/email untuk fitur berikutnya perlu dikonfigurasi tersendiri; worker fondasi ini tidak memerlukannya.
 
-Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial Google/provider, token Admin, dan kunci enkripsi tetap fitur berikutnya dan tidak disertakan. Tidak ada klaim bahwa domain, infrastruktur eksternal, atau verifikasi live Shopee telah disiapkan.
+Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, kunci enkripsi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial provider diisi Pengguna dan tidak diuji saat onboarding. Kredensial Google dan token Admin tetap fitur berikutnya dan tidak disertakan. Tidak ada klaim bahwa domain, infrastruktur eksternal, atau verifikasi live Shopee telah disiapkan.
 
 ## Kontrak dan acuan
 
 - [Kontrak executable ShopeePay tiket 02](docs/shopeepay-contract.md): `make test-provider` menjalankan fixture offline termasuk capture berurutan 10+10+4+terminal dengan cursor identik. Kontrak offline selesai; HTTP langsung dilanjutkan dengan asumsi/risiko eksplisit di [ADR 0001](docs/adr/0001-shopeepay-http-dengan-bukti-terbatas.md), bukan menunggu bukti menyeluruh. Identitas permanen belum terbukti; adapter live dan pembayaran QRIS Atlas tetap tiket 10. Parser percobaan tidak dipakai API/worker.
-- [OpenAPI](docs/openapi.yaml): konfigurasi publik, akun email/sesi, saldo/ledger, guard, dan error stabil dengan `request_id`/header `X-Request-ID`.
+- [OpenAPI](docs/openapi.yaml): konfigurasi publik, akun email/sesi, onboarding, Merchant/koneksi privat, dashboard, saldo/ledger, guard, dan error stabil dengan `request_id`/header `X-Request-ID`.
 - [Spesifikasi kanonis](.scratch/atlas-notipay/spec.md), [glosarium](GLOSSARY.md).
 - Privasi mencantumkan retensi yang disepakati; penerapan cleanup data produk berada pada tiket 27, bukan pekerjaan idle worker di tiket ini.

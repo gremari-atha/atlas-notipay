@@ -14,6 +14,7 @@ import (
 
 	"atlas-notipay/internal/httpapi"
 	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -78,6 +79,10 @@ func run() error {
 		return nil
 	}
 	var accounts *identity.Service
+	merchants, err := merchant.New(pool, os.Getenv("SECRETS_ENCRYPTION_KEY"))
+	if err != nil {
+		return err
+	}
 	if mode == "api" {
 		origin := os.Getenv("APP_ORIGIN")
 		if origin == "" {
@@ -89,7 +94,7 @@ func run() error {
 		}
 	}
 	server := &http.Server{
-		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts),
+		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts, merchants),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,

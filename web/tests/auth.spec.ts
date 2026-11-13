@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
-test("registration, email verification and login never bypass first Merchant onboarding", async ({ page, request, browser }) => {
+test("registration, verification and first Merchant unlock a real dashboard across browsers", async ({ page, request, browser }, info) => {
   test.skip(!process.env.TEST_EMAIL_URL, "Requires the isolated, explicitly labelled email fixture")
   const email = `browser.${randomBytes(8).toString("hex")}+shop@example.test`
   await page.goto("/mulai")
@@ -30,9 +30,10 @@ test("registration, email verification and login never bypass first Merchant onb
   await expect(page).toHaveURL(/\/onboarding$/)
   await expect(page.getByRole("heading", { name: "Siapkan Merchant pertama" })).toBeVisible()
   await expect(page.getByTestId("credit-balance")).toHaveText("1.000 Kredit")
-  await expect(page.getByRole("button", { name: "Konfigurasi Merchant" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Simpan Merchant & buka dashboard" })).toBeEnabled()
   await page.goto("/dashboard")
   await expect(page).toHaveURL(/\/onboarding$/)
+  await page.getByLabel("Nama Merchant", { exact: true }).fill("Draf hanya browser ini")
   // Another browser must use the persisted account state, not a local flag.
   const second = await browser.newContext()
   const secondPage = await second.newPage()
@@ -41,7 +42,53 @@ test("registration, email verification and login never bypass first Merchant onb
   await secondPage.getByLabel("Password", { exact: true }).fill("correct horse battery staple")
   await secondPage.getByRole("button", { name: "Masuk", exact: true }).click()
   await expect(secondPage).toHaveURL(/\/onboarding$/)
+  await expect(secondPage.getByLabel("Nama Merchant", { exact: true })).toHaveValue("")
+  await expect(secondPage.getByLabel("Minimum Kode unik", { exact: true })).toHaveValue("0")
+  await expect(secondPage.getByLabel("Maksimum Kode unik", { exact: true })).toHaveValue("999")
+  // Backend field errors remain actionable without losing the local form.
+  await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()
+  await expect(page.getByLabel("Kode Merchant", { exact: true })).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByLabel("QRIS statis (teks)", { exact: true })).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByLabel("Nama Merchant", { exact: true })).toHaveValue("Draf hanya browser ini")
+  await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko Browser")
+  await page.getByLabel("Kode Merchant", { exact: true }).fill("toko-browser_01")
+  await page.getByLabel("QRIS statis (teks)", { exact: true }).fill("00020101021226330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163041AB9")
+  await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-not-a-live-provider-token")
+  await page.getByLabel("WhatsApp", { exact: true }).fill("0812-3456-7890")
+  await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()
+  await expect(page.getByText("Gunakan QRIS statis (tag 01=11), bukan QRIS dinamis.", { exact: true })).toBeVisible()
+  await page.getByLabel("QRIS statis (teks)", { exact: true }).fill("00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50")
+  await page.getByLabel("Minimum Kode unik", { exact: true }).fill("9007199254740993")
+  await page.getByLabel("Maksimum Kode unik", { exact: true }).fill("9007199254740993")
+  const onboardingAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()
+  expect(onboardingAxe.violations).toEqual([])
+  await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
+  await expect(page.getByTestId("credit-balance")).toHaveText("1.000 Kredit")
+  await expect(page.getByText("Toko Browser", { exact: true })).toBeVisible()
+  await expect(page.getByText("toko-browser_01", { exact: true })).toBeVisible()
+  await expect(page.getByText("Belum diuji", { exact: true })).toBeVisible()
+  await expect(page.getByText("9.007.199.254.740.993–9.007.199.254.740.993 (inklusif)", { exact: true })).toBeVisible()
+  await expect(page.getByText("Bonus registrasi", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("credit-history")).toContainText("+1.000")
+  expect(await page.content()).not.toContain("fixture-not-a-live-provider-token")
+  const apiDashboard = await page.request.get("/api/v1/dashboard")
+  expect(apiDashboard.headers()["cache-control"]).toContain("no-store")
+  const dashboard = (await apiDashboard.json()).data
+  expect(dashboard.merchants[0].name).toBe("Toko Browser")
+  expect(dashboard.credits.entries[0].kind).toBe("registration_bonus")
+  // No browser-local completion flag: the already-open second browser follows
+  // the committed state, and the onboarding URL no longer opens a new form.
+  await secondPage.reload()
+  await expect(secondPage).toHaveURL(/\/dashboard$/)
+  await expect(secondPage.getByText("Toko Browser", { exact: true })).toBeVisible()
   await second.close()
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+  await page.screenshot({ path: info.outputPath("dashboard.png"), fullPage: true })
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()
   expect(results.violations).toEqual([])
   await page.getByRole("button", { name: "Keluar", exact: true }).click()
