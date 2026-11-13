@@ -79,7 +79,19 @@ issuer, audience, nonce, expiry, atau email verification untuk fixture.
 
 ## Bukti live Google
 
-**Belum dijalankan.** Tidak ada OAuth client/kredensial Google nyata yang dibuat
-atau dipakai oleh agen. Tes adapter/browser bukan bukti deployment consent
-screen, persetujuan Google, konfigurasi DNS/TLS, atau login akun Google nyata.
-Operator perlu melengkapi konfigurasi dan mencatat uji live sebelum peluncuran.
+### Uji manual pengguna — 2026-11-14
+
+Pengguna telah mengonfigurasi environment dan OAuth client Google Cloud, lalu
+melaporkan dua skenario berhasil dengan Google nyata:
+
+- Login Google berhasil dan diarahkan ke onboarding.
+- Registrasi email/password dengan email yang sama ditolak dengan pesan bahwa
+  akun memakai metode login Google, sesuai aturan satu metode per email.
+
+Ini bukti manual yang dilaporkan pengguna, terpisah dari fixture otomatis;
+agen tidak menjalankan login live atau mencatat email, client secret, token,
+cookie, maupun URL callback lengkap. Bonus tepat sekali, logout/login ulang,
+tujuan dashboard setelah onboarding, dan skenario negatif lain tidak termasuk
+laporan manual ini; bukti otomatisnya tetap berada pada pengujian terkontrol.
+Hasil ini bukan klaim bahwa konfigurasi produksi DNS/TLS atau persetujuan
+publikasi Google telah divalidasi.

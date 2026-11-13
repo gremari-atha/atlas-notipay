@@ -53,7 +53,7 @@ Isi `GOOGLE_CLIENT_ID` dan `GOOGLE_CLIENT_SECRET` dari OAuth client **Web applic
 
 Authorization-code flow memakai state persisten sekali pakai (10 menit), cookie browser `HttpOnly; SameSite=Lax`, PKCE S256, nonce, dan verifikasi ID token RS256/issuer/audience/expiry/iat di server. Email Google harus benar-benar terverifikasi; jika belum, tidak dibuat akun/sesi/bonus. Email/subject unik dan satu transaksi akun/bonus/sesi mencegah duplikasi. Password dan Google tidak ditautkan atau digabung; konflik metode memberi pesan yang jelas. Sesi/logout, freeze, kepemilikan, dan onboarding memakai aturan akun yang sama. Callback/replay invalid memerlukan flow baru, bukan pengulangan kode lama.
 
-[Konfigurasi dan bukti Google](docs/google-login.md) memisahkan fixture bertanda tangan dari uji live. **Belum ada login Google live yang dijalankan**; operator perlu memasok client/consent screen/domain nyata dan menguji deployment. Override issuer hanya untuk harness terkontrol dan tidak diteruskan Compose produksi. Jangan merekam query callback, cookie, atau token pada log/analytics/capture.
+[Konfigurasi dan bukti Google](docs/google-login.md) memisahkan fixture bertanda tangan dari uji live. **Uji manual pengguna pada 2026-11-14 berhasil** untuk login Google → onboarding dan penolakan registrasi password dengan email akun Google yang sama. Skenario live lain serta deployment produksi belum diklaim tervalidasi. Override issuer hanya untuk harness terkontrol dan tidak diteruskan Compose produksi. Jangan merekam query callback, cookie, atau token pada log/analytics/capture.
 
 ## Merchant pertama dan dashboard
 
@@ -130,7 +130,7 @@ Pengembangan frontend dapat memakai `API_INTERNAL_URL=http://localhost:8080 npm 
 
 Set `SITE_ADDRESS` ke domain nyata, `HTTP_BIND`/`HTTPS_BIND` ke interface publik yang dipilih, serta `HTTP_PORT=80` dan `HTTPS_PORT=443`. DNS harus menunjuk server dan port tersebut dapat dicapai agar Caddy menerbitkan TLS. Volume TLS wajib dipertahankan. Service lain hanya berada pada jaringan internal Compose. Akses internet provider/email untuk fitur berikutnya perlu dikonfigurasi tersendiri; worker fondasi ini tidak memerlukannya.
 
-Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, kunci enkripsi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial provider diisi Pengguna dan tidak diuji saat onboarding. Kredensial Google harus disediakan operator; token Admin tetap fitur berikutnya. Tidak ada klaim bahwa domain, infrastruktur eksternal, atau verifikasi live Google/Shopee telah disiapkan.
+Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, kunci enkripsi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial provider diisi Pengguna dan tidak diuji saat onboarding. Kredensial Google harus disediakan operator; token Admin tetap fitur berikutnya. Uji manual Google terbatas dicatat terpisah; domain/infrastruktur produksi dan verifikasi live Shopee belum diklaim siap.
 
 ## Kontrak dan acuan
 

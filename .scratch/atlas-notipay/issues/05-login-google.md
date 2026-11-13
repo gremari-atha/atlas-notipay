@@ -33,3 +33,11 @@ Status: ready-for-agent
 - Suite penuh awal menemukan race navigasi pada tes Google: sesudah klik logout, tes langsung membuka dashboard sementara `window.location.assign('/masuk')` belum selesai. Pengulangan terarah mereproduksi 4/8 kegagalan `ERR_ABORTED`; trace membuktikan request logout sukses diikuti dua navigasi bersaing. Tes sekarang menunggu URL login sebelum membuka dashboard lagi, tanpa sleep/retry yang menutupi masalah atau perubahan logika sesi.
 - Verifikasi perbaikan race: 8/8 perjalanan browser sebelum restart dan 8/8 sesudah restart lulus, ditambah pemeriksaan outage. Kebijakan privasi diperbarui untuk subject Google, pertukaran identitas, tidak adanya persistensi token Google, serta cookie flow sementara. Review akhir kedua sumbu atas kompatibilitas klaim, privasi, dan sinkronisasi navigasi tanpa temuan.
 - Verifikasi akhir `make test` lulus: Go vet, TypeScript, seluruh tes Go dengan race detector dan PostgreSQL nyata, serta 35 eksekusi browser (17 sebelum restart, 17 sesudah restart kelima service, 1 outage). File Google sendiri memiliki 25 tes/subtes HTTP yang lulus. Validasi OpenAPI, Caddyfile, Compose, sintaks skrip Node, dan `git diff --check` juga lulus. Tidak ada uji live Google yang dijalankan atau diklaim.
+
+### Uji live manual pengguna — 2026-11-14
+
+- Pengguna melaporkan konfigurasi environment dan Google Cloud telah diisi, login dengan Google nyata berhasil, dan aplikasi mengarahkan ke onboarding.
+- Registrasi email/password dengan email yang sama ditolak dengan pesan akun dibuat menggunakan metode login Google, sesuai ekspektasi satu metode per email.
+- Hasil berasal dari pengujian manual pengguna, bukan eksekusi live agen atau fixture. Tidak ada rahasia atau identitas akun nyata yang dicatat. Bonus, logout/login ulang, dan dashboard pasca-onboarding tidak termasuk skenario live yang dilaporkan.
+- Detail bukti live diperbarui pada `docs/google-login.md` dan README; catatan implementasi sebelumnya tetap merupakan riwayat hasil pada saat itu.
+- Atas permintaan pengguna, stack Compose lokal `atlas-notipay` dihentikan dengan `down` tanpa `--volumes`: kelima container dan kedua network dibersihkan, volume PostgreSQL/Caddy serta `.env.local` dipertahankan. Tidak ada volume stack pengujian Atlas sementara yang tersisa untuk dibersihkan; data proyek Docker lain tidak diubah.
