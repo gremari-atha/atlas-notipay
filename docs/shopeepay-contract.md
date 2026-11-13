@@ -1,6 +1,6 @@
-# ShopeePay: kontrak investigasi dan blocker verifikasi
+# ShopeePay: kontrak executable dan risiko integrasi
 
-**Status: bukti parsial; masih BLOCKED untuk pembayaran nyata.** Diperbarui 2026-11-13 untuk
+**Status: kontrak offline tiket 02 selesai; implementasi lanjut dengan risiko diterima.** Diperbarui 2026-11-13 untuk
 [tiket 02](../.scratch/atlas-notipay/issues/02-bukti-kontrak-shopeepay.md).
 Pemilik akun telah memberikan hasil uji manual berwenang di
 [`research-docs/uji-manual-api-shopeepay.md`](../research-docs/uji-manual-api-shopeepay.md):
@@ -12,8 +12,12 @@ terminal setelah halaman terakhir berisi data. Pemetaan semantik bersumber pada
 pernyataan pemilik; jangan menyebutnya pengamatan live agen atau enum resmi.
 Tanggal di atas adalah tanggal pencatatan, bukan timestamp capture. Agen hanya
 menjalankan replay offline, **tidak** melakukan HTTP ke Shopee. Identitas sumber
-permanen, rangkaian pagination lengkap dalam satu pencarian, pengamatan waktu
-kemunculan data, dan pembayaran QRIS hasil Atlas belum dibuktikan.
+permanen, pengamatan waktu kemunculan data, dan pembayaran QRIS hasil Atlas belum
+dibuktikan. [Capture pagination berurutan](../research-docs/uji-manual-api-shopeepay-pagination.md)
+menambahkan 10+10+4 record lalu terminal, dengan cursor identik yang dikonfirmasi
+asli oleh pemilik. Sesuai [ADR 0001](adr/0001-shopeepay-http-dengan-bukti-terbatas.md),
+HTTP langsung tetap dipakai berdasarkan uji terbatas; ketidakpastian provider
+bukan gate tambahan tiket 02/awal implementasi. Adapter live dan QRIS tetap tiket 10.
 
 ## Verifikasi mandiri
 
@@ -42,6 +46,7 @@ browser automation, atau menjalankan JavaScript/binary pihak ketiga.
 | Klarifikasi lanjutan, bagian Konfirmasi pemilik | Pernyataan pemilik akun berdasarkan pengamatan bisnisnya; bukan tambahan capture mentah | Amount bruto, 1 processing/3 success/5 failed, createTime waktu diterima; invalid token diuji memakai token salah, bukan expired. Riwayat token satu akun tidak membuktikan permanen di semua kondisi |
 | Klarifikasi lanjutan, blok JSON 1 | `authorized_capture`, body terminal yang diberikan pemilik; tanggal/jam/status HTTP tidak disertakan | Tidak ada list/next_position; ada last_position dan tiga agregat string. Bukan bukti bahwa semua contoh berasal dari satu pencarian |
 | Klarifikasi lanjutan, blok JSON 2 | `documentation`: disingkat pemilik dengan mengganti isi list menjadi kalimat | Menjelaskan adanya last_position dan next_position pada halaman lanjutan; **bukan** fixture record transaksi lengkap |
+| Capture pagination berurutan, 4 pasang request/response | `authorized_capture`: pemilik menyalin Network portal saat klik Next; hanya token placeholder, cursor identik dikonfirmasi asli | 24 ID berbeda pada halaman 10+10+4 lalu terminal; pageSize sampel 10, bukan perubahan default 30. Tidak membuktikan pagination HTTP stateless atau snapshot konsisten |
 
 SHA-256 byte fixture tersanitasi (bukan sertifikat keaslian provider):
 
@@ -54,6 +59,7 @@ f4af23cae8f2fd6fb93c06c3eb25f96ae9af37ea615b49b0168925e167fb0b72  blok JSON 4 (t
 294b5c2f6ba16b05ba951d15853acdf4ca07c5ea95a2ecbd3b5251c5ac5d4252  uji-manual-api-shopeepay-lanjutan.md
 c3e78ef32bb10b62b5cb45711ad3fec7a76c13eb4d87bd0a35b8d37988f8b000  lanjutan blok JSON 1 (terminal)
 f296b6763cf7f0860f9fb07ab86a3aa08436598b344601dde3ffa7315f3de7b8  lanjutan blok JSON 2 (disingkat)
+35dfb08d2aa65fe11f68c7fe208f16c4aae91914f250efb1c3a0d651cd3d2fad  uji-manual-api-shopeepay-pagination.md
 ```
 
 Tes provenance mencoba ketiga label, termasuk `authorized_capture`, menggunakan
@@ -62,6 +68,8 @@ atau identitas sumber. Semantik baru diperbarui karena konfirmasi pemilik yang
 dicatat terpisah, bukan semata-mata karena kind authorized_capture.
 Terpisah dari itu, `manual_capture_test.go` membaca blok respons berwenang
 langsung dari berkas pemilik, memeriksa hash, lalu menjalankan parser yang sama.
+`pagination_capture_test.go` juga memeriksa delapan hash blok request/response,
+memakai cursor request asli, serta menguji replay lengkap dan provenance tiap halaman.
 Tidak ada halaman akhir rekaan atau modifikasi cursor capture. HTTP status
 respons list tidak dicantumkan di laporan; wrapper replay memakai 200 sebagai
 asumsi transport untuk inspeksi body, termasuk respons lanjutan, bukan capture header. Status 200 error
@@ -134,20 +142,22 @@ memeriksa seluruh rangkaian halaman sebelum mengembalikan hasil pencarian.
 | Data | Representasi dan batasan |
 | --- | --- |
 | Sumber/namespace | `Source{Provider, Namespace, IdentityVerified, MerchantID}`; provider `shopeepay`, namespace logis dari pemanggil; `merchantId` numerik disimpan sebagai string tepat; `IdentityVerified` selalu false |
-| Identitas transaksi | `ID` string asli dan `RawID` JSON; `DisplayID` terpisah, bukan fallback. Angka/null/ID kosong tidak dijadikan ID valid; leading zero dan presisi string dipertahankan |
+| Identitas transaksi | `ID` string asli dan `RawID` JSON; `DisplayID` terpisah, bukan fallback. Angka/null/ID kosong atau hanya whitespace tidak dijadikan ID valid; leading zero dan presisi string dipertahankan |
 | Nominal | `Amount{Raw, Rupiah *int64, Currency, Basis}`; IDR, `Basis=gross` berdasarkan konfirmasi pemilik; nilai invalid/ambigu menghasilkan nil, bukan nol atau tebakan |
 | Status | `Status{Raw, Value}`; 1 processing, 3 success, 5 failed. **Hanya 3** lolos syarat status sukses. Kode 2/4/kode lain serta tipe tidak dikenal tetap unknown, bukan failed/refunded/expired rekaan |
 | Waktu | `Timestamp{Raw, Field, Instant, Unit, Precision, Meaning}`; field `createTime`, instant UTC nullable, unit eksplisit seconds/milliseconds, precision representasi 1s/1ms, `Meaning=provider_received`. Ini waktu diterima; berhasil pada status 3, gagal pada status 5, bukan waktu dibuat atau waktu sukses untuk semua status |
 | Outlet | `Outlet{ID, Name}`; `storeId` numerik disimpan sebagai string tepat, `storeName` jika string tersedia; tidak menganggap ID/nama unik/stabil. ID merchant/outlet tidak dikonversi melalui float64 maupun int64 |
 | Provenance | `Evidence{Kind, Reference, BodySHA256}`; kind wajib synthetic/documentation/authorized_capture, referensi wajib; hash dihitung ulang dari body, tidak mempercayai hash input. `SemanticsReference` mencatat sumber pemetaan yang bukan body itu sendiri |
-| Ketidakpastian | `Blockers`: selalu contract_unverified dan source_identity_unverified; tambahan id_invalid, amount_invalid, status_not_success, time_invalid sesuai hasil. amount_basis_unknown/time_meaning_unknown dihapus karena sudah dijawab pemilik, bukan karena parsing sukses |
+| Ketidakpastian | `Blockers`: selalu contract_unverified dan source_identity_unverified sebagai metadata batas bukti offline, bukan gate pengerjaan platform; tambahan id_invalid, amount_invalid, status_not_success, time_invalid tetap membuat record tidak layak. amount_basis_unknown/time_meaning_unknown dihapus karena sudah dijawab pemilik, bukan karena parsing sukses |
 
-Tidak ada hasil dari tool ini yang layak menyelesaikan pembayaran nyata.
-Label `success` saja, `Report.Complete`, label capture, maupun parsing instant
-tidak boleh melewati `Blockers`. API/worker aplikasi tidak mengimpor tool ini.
+Tidak ada hasil dari tool ini yang langsung menyelesaikan pembayaran nyata.
+Label `success`, `Report.Complete`, label capture, maupun parsing instant bukan
+keputusan settlement. API/worker aplikasi tidak mengimpor tool ini.
 Pada tiket 09, adapter uji dapat memakai bentuk data yang sama dengan sumber
 secara eksplisit terkontrol. Tiket 10 harus membangun adapter HTTP dengan aturan
-dan provenance yang dibuktikan, bukan sekadar menghapus blocker tool ini.
+dan provenance yang dicatat di sini serta asumsi operasional ADR 0001, bukan
+sekadar menghapus metadata blocker tool ini. Penerimaan risiko tidak membuat
+IdentityVerified menjadi true dan tidak membolehkan record invalid/unknown.
 
 ### Nominal dan timestamp
 
@@ -178,23 +188,28 @@ dan provenance yang dibuktikan, bukan sekadar menghapus blocker tool ini.
 - Precision 1s/1ms adalah resolusi representasi, bukan jaminan akurasi clock atau
   pembulatan provider. Epoch detik didukung contoh dan konfirmasi; milidetik
   tetap aturan percobaan. Last-absent/first-visible dan pengamatan expiry nyata
-  belum tersedia; pengujiannya tetap diperlukan pada tiket 10.
+   belum tersedia; skenario nyata yang dapat diamati dicatat pada tiket 10,
+   sedangkan batas waktu tetap diuji secara terkontrol tanpa mengubah aturan produk.
 
 ### Namespace, rotasi, dan QRIS
 
 `namespace` bukan token/hash token, nama outlet, atau klaim ID unik global.
 Untuk replay, pakai identitas logis koneksi persisten; mengganti kredensial akun
-yang sama tidak mengganti namespace. Key deduplikasi yang **dibutuhkan** adalah
-tuple `(provider, namespace sumber terverifikasi, ID string)`; jangan konkatenasi
-tanpa encoding batas yang jelas. Tool tidak mengonsumsi/deduplikasi transaksi.
+yang sama tidak mengganti namespace. Asumsi operasional yang diterima adalah
+satu koneksi mewakili satu akun dan ID transaksi stabil/unik di dalam koneksi itu.
+Key deduplikasi settlement adalah tuple `(provider, ID koneksi persisten, ID string)`;
+jangan konkatenasi tanpa encoding batas yang jelas. Merchant dengan akun sama
+menggunakan ulang koneksi yang sama. Tool tidak mengonsumsi/deduplikasi transaksi.
 
 `merchantId` dan `storeId` kini terlihat dalam respons, tetapi belum membuktikan
 identitas akun permanen atau kestabilan lintas sesi. Belum diketahui apakah token
 mencakup satu akun, beberapa outlet, atau izin tertentu; dan apakah ID
 transaksi stabil lintas sesi/unik per akun. Dua koneksi logis dapat saja menunjuk
 akun yang sama: namespace lokal saja belum mencegah pemakaian bukti berulang
-lintas koneksi tersebut. Perlu bukti identitas akun dan aturan pengikatan sebelum
-produksi. Token akun lain bukan rotasi akun yang sama. Outlet bernama sama bukan
+lintas koneksi tersebut. Ini risiko yang diterima menurut ADR 0001, bukan klaim
+keunikan provider atau blocker tiket 02. Ketidakcocokan ditangani saat ditemukan,
+tanpa menuntut uji lintas akun/rotasi sekarang. Token akun lain bukan rotasi akun
+yang sama. Outlet bernama sama bukan
 bukti sumber sama; tanpa nama, filter outlet terisi tidak boleh lolos.
 
 Menurut pemilik, satu token portal yang dipakai sejak pendaftaran beberapa tahun
@@ -228,9 +243,17 @@ pengikatan invoice/QRIS resmi.
   Kalimat pengganti list pada contoh lanjutan ditolak oleh parser; replay dengan
   record rekaan tetap synthetic. Total/agregat bukan nominal pembayaran atau
   pengganti kelengkapan pagination, dan tidak harus nol pada halaman terminal.
-- Halaman pendek, termasuk kosong, tetap diteruskan jika cursor ada. Urutan
-  request harus mengikuti cursor; cursor berulang, halaman setelah terminal,
-  atau sequence terpotong menghasilkan `incomplete`.
+- Capture berurutan baru memakai rentang/filter sama dan pageSize 10: 10+10+4
+  record dengan 24 ID berbeda, lalu terminal. Request halaman 2–4 dan cursor
+  respons data identik; ini perilaku asli Network portal menurut pemilik, bukan
+  alasan untuk mengubah capture atau beralih ke browser automation.
+- Halaman pendek tetap diteruskan jika cursor ada. Urutan request harus mengikuti
+  cursor. Cursor yang pernah terlihat boleh berulang hanya bila halaman membawa
+  tuple `(merchantId, storeId, transactionId valid)` yang belum terlihat dalam
+  pencarian; ID invalid atau perubahan nominal/status saja bukan progres. Tuple
+  ini pengaman loop, bukan deduplikasi settlement. Halaman kosong dengan cursor
+  baru masih dapat dilanjutkan; cursor berulang tanpa progres, halaman setelah
+  terminal, atau sequence terpotong menghasilkan `incomplete`.
 - Pada `Replay`, semua halaman harus selesai sebelum observasi dikembalikan. Kegagalan halaman
   akhir membuang hasil parsial, bukan menyatakan tidak ada pembayaran. Tool
   mempertahankan urutan/duplikasi record; pemilihan kandidat/deduplikasi bukan
@@ -251,9 +274,11 @@ pengikatan invoice/QRIS resmi.
 
 ## Yang sudah dijawab dan batas bukti lanjutan
 
-Nominal bruto, status 1/3/5, makna waktu diterima, bentuk terminal, dan asal
+Nominal bruto, status 1/3/5, makna waktu diterima, rangkaian pagination dengan
+cursor identik sampai terminal, dan asal
 eksperimen token salah sudah dijawab. Tidak perlu meminta jawaban yang sama lagi.
-Untuk memperluas bukti kelak, bedakan yang belum diamati dari yang sudah:
+Pemilik menerima bukti terbatas untuk melanjutkan platform. Daftar di bawah
+adalah batas bukti/observasi kelak, **bukan permintaan data atau gate tiket 02**:
 
 1. **Format/enum tambahan:** capture status 1/5 dan nominal berkode unik bila
    tersedia; kode refund lain tidak ditebak. Jangan membuat refund berisiko hanya
@@ -264,10 +289,11 @@ Untuk memperluas bukti kelak, bedakan yang belum diamati dari yang sudah:
 3. **Identitas sumber:** bukti pengikatan akun/merchant/outlet, cakupan token,
    dan namespace deduplikasi yang tidak menganggap ID global. Belum ada capture
    lintas akun/sesi atau rotasi; jangan mengklaim kestabilan yang belum diamati.
-   Ini blocker identitas produksi yang masih terbuka pada tiket 02.
-4. **Pagination lengkap:** satu bundle berurutan pada rentang yang sama sampai
-   terminal bila tersedia. Kondisi terminal sudah diberikan; bundle terpisah
-   tidak membuktikan snapshot konsisten ketika data bertambah selama paging.
+   Implementasi memakai asumsi koneksi persisten di atas sambil mempertahankan
+   IdentityVerified=false pada probe; bukti lintas akun/rotasi tidak diwajibkan sekarang.
+4. **Pagination lengkap:** bundle berurutan 10+10+4+terminal sudah tersedia dan
+   direplay tanpa mengubah cursor. Capture portal bukan bukti independen HTTP
+   stateless atau snapshot konsisten ketika data bertambah selama paging.
    Respons truncated/tidak lengkap yang disimulasikan tetap synthetic.
 5. **Error tambahan:** HTTP 200 + 200020 sudah terbukti untuk token yang sengaja
    salah; expiry/revocation dan kode error lain belum diamati. Jangan memaksa

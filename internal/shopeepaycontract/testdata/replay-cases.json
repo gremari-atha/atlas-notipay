@@ -17,6 +17,26 @@
       {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": "same"}}},
       {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "0", "totalNetSales": "0", "totalCompletedCount": "0"}}}
     ], "failure": "incomplete"},
+    {"name": "same IDs do not advance a repeated cursor", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A"}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A"}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "1", "totalNetSales": "0", "totalCompletedCount": "0"}}}
+    ], "failure": "incomplete"},
+    {"name": "changed status or amount is not a new transaction", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "status": 1, "amount": "1000"}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "status": 3, "amount": "2000"}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "1", "totalNetSales": "2000", "totalCompletedCount": "1"}}}
+    ], "failure": "incomplete"},
+    {"name": "invalid IDs do not advance a repeated cursor", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A"}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": 999}, {"transactionId": "   "}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "3", "totalNetSales": "0", "totalCompletedCount": "0"}}}
+    ], "failure": "incomplete"},
+    {"name": "new outlet identity can advance a repeated cursor", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "merchantId": 1, "storeId": 10}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "merchantId": 1, "storeId": 20}], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "2", "totalNetSales": "0", "totalCompletedCount": "0"}}}
+    ], "complete": true, "count": 2},
     {"name": "cursor sequence mismatch", "pages": [{"request_cursor": "unexpected", "http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "0", "totalNetSales": "0", "totalCompletedCount": "0"}}}], "failure": "incomplete"},
     {"name": "extra page after terminal", "pages": [
       {"http_status": 200, "body": {"code": 0, "data": {"last_position": "back", "total": "0", "totalNetSales": "0", "totalCompletedCount": "0"}}},

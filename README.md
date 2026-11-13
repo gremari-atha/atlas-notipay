@@ -100,7 +100,7 @@ Lengkapi domain, kontak, identitas legal, kredensial produksi, backup, firewall,
 
 ## Kontrak dan acuan
 
-- [Kontrak investigasi ShopeePay dan blocker tiket 02](docs/shopeepay-contract.md): `make test-provider` menjalankan fixture offline termasuk hasil uji akun real dan konfirmasi pemilik. Nominal bruto, status 1/3/5, waktu diterima, invalid token, dan bentuk terminal pagination sudah dicatat; identitas sumber permanen dan pembayaran QRIS Atlas belum terbukti. Parser percobaan tidak dipakai API/worker.
+- [Kontrak executable ShopeePay tiket 02](docs/shopeepay-contract.md): `make test-provider` menjalankan fixture offline termasuk capture berurutan 10+10+4+terminal dengan cursor identik. Kontrak offline selesai; HTTP langsung dilanjutkan dengan asumsi/risiko eksplisit di [ADR 0001](docs/adr/0001-shopeepay-http-dengan-bukti-terbatas.md), bukan menunggu bukti menyeluruh. Identitas permanen belum terbukti; adapter live dan pembayaran QRIS Atlas tetap tiket 10. Parser percobaan tidak dipakai API/worker.
 - [OpenAPI fondasi](docs/openapi.yaml): konfigurasi publik dan error stabil dengan `request_id`/header `X-Request-ID`.
 - [Spesifikasi kanonis](.scratch/atlas-notipay/spec.md), [glosarium](GLOSSARY.md).
 - Privasi mencantumkan retensi yang disepakati; penerapan cleanup data produk berada pada tiket 27, bukan pekerjaan idle worker di tiket ini.

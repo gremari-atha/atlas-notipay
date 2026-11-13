@@ -180,7 +180,7 @@ func TestDocumentationExampleDoesNotProvePayment(t *testing.T) {
 }
 
 func TestProviderIDIsNeverCoercedOrReplacedByDisplayID(t *testing.T) {
-	for _, raw := range []string{`900719925474099312345`, `null`, `""`, `true`, `{}`, `[]`} {
+	for _, raw := range []string{`900719925474099312345`, `null`, `""`, `"   "`, `true`, `{}`, `[]`} {
 		t.Run(raw, func(t *testing.T) {
 			tx := inspectRecord(t, map[string]json.RawMessage{
 				"transactionId":        json.RawMessage(raw),

@@ -69,8 +69,9 @@ type Outlet struct {
 	Name string `json:"name,omitempty"`
 }
 
-// Transaction contains observations, not settlement candidates. Nonempty
-// Blockers must be resolved by independent evidence before production use.
+// Transaction contains observations, not settlement candidates. Blockers retain
+// evidence limits and invalid fields; accepting the documented integration risks
+// does not make this offline report production settlement input.
 type Transaction struct {
 	Source             Source          `json:"source"`
 	ID                 string          `json:"id"`
@@ -198,6 +199,10 @@ func Replay(pages []Page, rules Rules, namespace string) Report {
 	}
 	cursor := ""
 	seen := map[string]bool{}
+	// The portal capture repeats an opaque cursor while returning new records.
+	// Track record identities only for progress, not for payment consumption.
+	type recordKey struct{ merchant, outlet, id string }
+	seenRecords := map[recordKey]bool{}
 	var transactions []Transaction
 	for index, page := range pages {
 		if page.RequestCursor != cursor {
@@ -207,6 +212,17 @@ func Replay(pages []Page, rules Rules, namespace string) Report {
 		if observation.Failure != "" {
 			return Report{Failure: observation.Failure}
 		}
+		progress := false
+		for _, tx := range observation.Transactions {
+			if tx.ID == "" {
+				continue
+			}
+			key := recordKey{tx.Source.MerchantID, tx.Outlet.ID, tx.ID}
+			if !seenRecords[key] {
+				progress = true
+				seenRecords[key] = true
+			}
+		}
 		transactions = append(transactions, observation.Transactions...)
 		cursor = observation.NextCursor
 		if cursor == "" {
@@ -215,7 +231,7 @@ func Replay(pages []Page, rules Rules, namespace string) Report {
 			}
 			return Report{Complete: true, Hypotheses: rules, Transactions: transactions}
 		}
-		if seen[cursor] {
+		if seen[cursor] && !progress {
 			return incomplete
 		}
 		seen[cursor] = true
@@ -290,7 +306,8 @@ func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, e
 		Blockers:           []string{"contract_unverified", "source_identity_unverified"},
 	}
 	_ = json.Unmarshal(fields["transactionId"], &tx.ID)
-	if tx.ID == "" {
+	if strings.TrimSpace(tx.ID) == "" {
+		tx.ID = ""
 		tx.Blockers = append(tx.Blockers, "id_invalid")
 	}
 	_ = json.Unmarshal(fields["displayTransactionId"], &tx.DisplayID)

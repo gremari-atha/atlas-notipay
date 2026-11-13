@@ -202,7 +202,7 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 - Module membungkus perilaku, bukan menjadi lapisan pass-through untuk setiap tabel. Pemanggil tidak mengoordinasikan sendiri pengurangan Kredit, perubahan status, dan pencatatan event.
 - Seam pengujian utama adalah interface HTTP Go dengan PostgreSQL nyata dan worker produksi yang dikendalikan harness. Keputusan domain harus dapat diuji dari interface yang sama dengan pemanggil normal.
 - Seam adapter diperlukan pada perilaku yang benar-benar bervariasi: provider nyata versus provider uji, transport email/webhook nyata versus endpoint uji, serta waktu nyata versus waktu terkontrol.
-- Pembayaran tidak mengetahui bentuk respons mentah Shopee. Adapter menghasilkan catatan ternormalisasi beserta identitas, nominal, status, waktu, presisi waktu, dan bukti provenance yang sudah diverifikasi maknanya.
+- Pembayaran tidak mengetahui bentuk respons mentah Shopee. Adapter menghasilkan catatan ternormalisasi beserta identitas, nominal, status, waktu, presisi waktu, dan provenance; pemetaan yang didukung capture/konfirmasi pemilik dibedakan dari asumsi operasional yang diterima (§17).
 - Frontend tidak mengakses database atau mengimplementasikan ulang kelayakan pembayaran. Semua jalur, termasuk dashboard dan API key, menggunakan aturan domain Go yang sama.
 
 ### 3. Identitas, sesi, dan onboarding
@@ -274,14 +274,14 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 - `success` dan `expired` final. Tidak ada perubahan otomatis sesudah final, pembatalan, status refund Atlas, atau tombol paksa sukses.
 - Perincian waktu untuk implementasi menggunakan rentang pembayaran setengah terbuka: waktu bukti provider harus sama dengan atau sesudah waktu dibuat dan sebelum expiry. Jendela pemeriksaan tambahan juga berakhir pada batas eksklusif akhir pengecekan.
 - Simpan waktu sebagai instant UTC; tampilkan dengan zona waktu yang jelas, default WIB. Jangan membandingkan string waktu hasil formatting atau jam browser dengan timestamp provider.
-- Makna dan presisi timestamp adapter harus diverifikasi. Tidak boleh menamai `createTime` sebagai waktu sukses hanya berdasarkan namanya atau contoh gateway. Simpan waktu mentah dan informasi presisinya untuk investigasi.
+- Makna dan presisi timestamp adapter dicatat beserta sumbernya. Pada Shopee, konfirmasi pemilik memetakan `createTime` sebagai `provider_received`, epoch detik beresolusi 1s: waktu diterima/berhasil untuk status 3, bukan waktu dibuat atau paid_at untuk semua status. Akurasi clock/latensi belum terbukti; aturan waktu Atlas tetap berlaku. Simpan waktu mentah dan presisi untuk investigasi.
 - Pada expiry, sembunyikan QRIS dan transisikan ke `verifying`. Setelah tambahan 2 menit, transisikan ke `expired` jika belum sukses. Transisi yang tertunda akibat restart dikejar tanpa memperpanjang kedua batas waktu.
 - Pemrosesan saat ini harus masih di dalam jendela pengecekan untuk menerima hasil. Hasil HTTP provider yang baru selesai sesudah batas tersebut tidak membuka kembali kesempatan sukses.
 - Kandidat harus berasal dari koneksi/sumber yang benar, lolos filter outlet, mempunyai status provider sukses yang dikenal, mempunyai nominal yang sama tepat, mempunyai waktu dalam rentang, dan mempunyai identitas provider yang belum dikonsumsi.
 - Tidak menerima pembayaran kurang/lebih, menjumlahkan pembayaran kecil, atau mencocokkan berdasarkan agregat penjualan provider.
 - Jika hasil pengecekan lengkap berisi beberapa kandidat valid, pilih waktu terawal; bila waktu sama, gunakan urutan deterministik ID provider sebagai string. Jangan memilih sebelum kelengkapan pagination untuk pencarian tersebut diketahui.
 - Satu Transaksi pembayaran mengonsumsi paling banyak satu Transaksi provider, dan satu identitas provider pada namespace yang benar tidak boleh menyelesaikan lebih dari satu pembayaran atau koreksi pembelian.
-- Namespace deduplikasi harus stabil terhadap pergantian token dan mengikuti identitas akun/provider yang dibuktikan adapter. Tidak menganggap ID unik lintas akun atau memakai token sesi sebagai identitas permanen tanpa bukti.
+- Namespace deduplikasi stabil terhadap pergantian token akun yang sama. Asumsi operasional Shopee: satu Koneksi provider persisten mewakili satu akun, ID transaksi stabil/unik dalam koneksi, dan key konsumsi `(provider, ID koneksi persisten, transactionId string)`. Gunakan ulang koneksi untuk Merchant dengan akun sama; token/hash token/nama outlet bukan namespace. Keunikan lintas akun/sesi belum terbukti dan koneksi duplikat dapat memungkinkan konsumsi ulang lintas namespace; risiko ini diterima menurut ADR 0001, bukan gate bukti tambahan.
 - Konflik expiry versus sukses diserialisasi melalui transaksi database dan penguncian status. Periksa kembali finalitas, deadline, dan identitas provider ketika menerapkan hasil; hasil worker lama tidak boleh menimpa hasil yang sudah commit.
 - Sukses pembayaran biasa, konsumsi ID provider, potongan biaya, perubahan saldo, pelepasan nominal, event, dan notifikasi yang relevan merupakan satu commit. Pada pembelian Kredit, ganti potongan biaya dengan penambahan Kredit.
 - Risiko salah kait dari pembayaran luar Atlas atau salinan QRIS lama tetap ada. Pengguna menyetujui QRIS khusus Atlas dan menerima bahwa pembayaran lain yang memenuhi aturan dapat tetap diakui; sistem tidak mengklaim hubungan resmi dengan invoice provider.
@@ -293,7 +293,7 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 - PostgreSQL menyimpan pekerjaan, waktu berikutnya, percobaan, dan kepemilikan pekerjaan. Claim atomik dan lease/fencing mencegah dua worker mempunyai hak menerapkan pekerjaan koneksi yang sama secara bersamaan.
 - Jangan menahan transaksi database selama menunggu HTTP provider. Gunakan timeout, batas durasi pekerjaan, dan pembaruan lease yang konsisten; hasil dari kepemilikan pekerjaan yang sudah kedaluwarsa tidak diterapkan.
 - Rentang pencarian mencakup transaksi aktif yang relevan dan diulang dengan overlap yang diperlukan, sehingga data provider terlambat muncul tidak terlewat hanya karena cursor/checkpoint sudah bergerak.
-- Pagination tetap berada dalam pekerjaan koneksi yang sama. Kursor berulang, respons tidak lengkap, dan batas pekerjaan menghasilkan status pemeriksaan belum lengkap/gagal sementara, bukan kesimpulan tidak ada pembayaran.
+- Pagination tetap berada dalam pekerjaan koneksi yang sama. Capture Shopee menunjukkan cursor identik dengan record berbeda; cursor yang pernah terlihat boleh berulang jika ada tuple `(merchantId, storeId, transactionId valid)` baru dalam pencarian. Tuple ini hanya progres, bukan key konsumsi. Tanpa progres, respons tidak lengkap, dan batas pekerjaan menghasilkan pemeriksaan belum lengkap/gagal, bukan kesimpulan tidak ada pembayaran; hasil parsial tidak digunakan.
 - Kondisi berhenti pagination harus dibuktikan dari API nyata. Jumlah item lebih sedikit dari ukuran halaman tidak boleh menjadi satu-satunya asumsi berhenti bila cursor masih menyatakan ada data.
 - Koneksi tanpa transaksi aktif tidak dipoll, termasuk ketika dashboard atau halaman pembayaran dibuka. Polling browser dan API baca status tidak memicu HTTP provider.
 - Gangguan sementara menggunakan backoff. Penolakan kredensial yang terkonfirmasi tidak perlu diulang terus dengan token yang sama; perubahan kredensial memungkinkan pekerjaan aktif dicoba kembali dalam sisa jendelanya. Pekerjaan expiry tetap berjalan.
@@ -526,18 +526,21 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 - Target uji awal adalah 1.000 transaksi aktif bersamaan. Laporkan jumlah koneksi provider, jumlah halaman provider, distribusi Merchant, browser aktif, request rate, latensi, dan pemakaian database; angka transaksi saja bukan ukuran beban lengkap.
 - Ini target pengujian, bukan batas produk maupun janji kapasitas yang telah terbukti. Skala ratusan ribu/jutaan memerlukan evaluasi berdasarkan hasil pengukuran dan arsitektur server berikutnya.
 
-### 17. Verifikasi adapter Shopee sebagai pekerjaan implementasi
+### 17. Kontrak Shopee dan penerimaan risiko bukti terbatas
 
 - ShopeePay merchant adalah satu-satunya provider awal dan menggunakan HTTP API, bukan browser automation. Adapter mengambil daftar dengan pagination dan detail hanya bila diperlukan oleh bukti/hasil yang memang digunakan.
-- Riset awal berasal dari implementasi pihak ketiga. Contoh respons yang tersedia bersifat ilustratif/keluaran gateway; tidak ada fixture respons mentah yang membuktikan kontrak provider.
-- Pekerjaan pertama pada adapter adalah memperoleh fixture terkontrol dan disanitasi dari pengujian yang berwenang, lalu mendokumentasikan pemetaan field beserta bukti perilakunya.
-- Verifikasi minimal: format nominal mentah dan apakah nilainya bruto pembayaran, status sukses/gagal/refund/unknown, unit serta makna timestamp, identitas transaksi dan namespace keunikannya, identitas akun/outlet, cakupan token, perubahan token, pagination, serta pola penolakan kredensial.
+- Riset awal pihak ketiga tetap ilustratif. Tiket 02 kini menyediakan [kontrak executable](../../docs/shopeepay-contract.md), capture manual berwenang, konfirmasi semantik pemilik, dan replay offline; ini bukan pengujian live oleh agen atau dokumentasi API resmi.
+- Pemilik memilih melanjutkan platform dari tes terbatas dengan HTTP langsung yang meniru portal, bukan browser automation. [ADR 0001](../../docs/adr/0001-shopeepay-http-dengan-bukti-terbatas.md) mencatat trade-off: ketidakcocokan ditangani saat ditemukan, bukti menyeluruh bukan syarat mulai implementasi.
+- Amount string grouped-dot adalah bruto Pembayar; status 1 processing/3 success/5 failed berdasarkan konfirmasi, capture nyata baru status 3. Kode 2/4/lain unknown. Makna waktu dan namespace mengikuti §6; cakupan token, identitas permanen, rotasi, format/enum lain, serta latensi masih batas bukti, bukan gate tiket 02.
+- Request list: pageSize 30, paymentMethodList [80058001], transactionTypeList [1], serviceList [1,3], sorter createTime descend; header Origin/Referer/User-Agent/X-Timestamp-Ms mengikuti kontrak. Semua outlet diambil, lalu persamaan tepat storeName di Atlas. Jalur normal list-only; tidak memanggil detail untuk dekorasi.
+- Capture berurutan memakai pageSize 10: 10+10+4 record lalu terminal; cursor request halaman 2–4 identik dan asli menurut pemilik. Terminal menghilangkan list/next_position, menyisakan last_position serta tiga agregat string; halaman pendek masih memerlukan request selanjutnya. Cursor/progres serta batas 100 halaman pada probe mengikuti kontrak, tanpa mengklaim snapshot atau HTTP stateless telah terbukti.
 - Jangan menormalisasi nominal dengan membuang semua titik/koma. Nilai seperti `15000.00` tidak boleh menjadi 1.500.000. Parser harus mengikuti format yang terbukti dan menolak format ambigu sebagai hasil yang belum dapat dicocokkan.
-- Jangan menyamakan waktu pembuatan dengan waktu pembayaran berhasil tanpa bukti. Uji pembayaran sebelum/sesudah expiry dan data yang baru muncul belakangan.
-- ID/nama outlet, token, atau contoh ID konkret tidak membuktikan identitas akun permanen ataupun keunikan global. Pilih namespace deduplikasi dari bukti dan pertahankan identitas logis saat rotasi token.
+- Jangan menyamakan waktu pembuatan dengan waktu pembayaran berhasil. Uji batas sebelum/sesudah expiry dan data yang baru muncul belakangan secara terkontrol; pengamatan nyata yang tersedia dicatat pada tiket 10 tanpa memaksakan kondisi provider yang tidak dapat dikendalikan.
+- ID/nama outlet, token, atau contoh ID konkret tidak membuktikan identitas akun permanen ataupun keunikan global. Pertahankan namespace koneksi saat token akun sama berubah; akun berbeda bukan rotasi. Token portal adalah rahasia, bukan API key resmi/Atlas; riwayat belum berubah bertahun-tahun tidak menjamin permanen.
 - Status atau format yang tidak dikenal menghasilkan diagnostik dan tidak membuat transaksi sukses. Ketidaklengkapan adapter tidak boleh ditutupi dengan tebakan agar tes happy path lulus.
 - Uji QRIS hasil konversi pada alur pembayaran nyata yang terkontrol. Dukungan provider/aplikasi Pembayar tidak dianggap terbukti hanya karena TLV dan CRC valid.
-- Jika kredensial/fixture yang diperlukan belum tersedia, dokumentasikan blocker integrasi nyata dan lanjutkan platform menggunakan adapter uji. Jangan mengklaim verifikasi live selesai atau mengubah keputusan produk untuk menutupi keterbatasan bukti.
+- HTTP 200 + integer code 200020 teramati untuk token sengaja salah, bukan bukti expiry. Timeout/429/5xx berbeda dari penolakan token; error tak dikenal tidak dianggap sukses atau otomatis memblokir kredensial. Gunakan struktur envelope untuk gagal aman tanpa menebak enum error.
+- Tiket 02 selesai sebagai kontrak offline; tidak menunggu capture tambahan/rotasi/enum lain. Adapter HTTP dan QRIS hasil Atlas tetap tiket 10, provider uji tiket 09. Akses live yang benar-benar belum tersedia atau ketidakcocokan konkret dilaporkan spesifik; fixture tidak menggantikan klaim pembayaran nyata dan risiko diterima tidak melonggarkan uang/waktu/finalitas.
 
 ## Testing Decisions
 
@@ -574,13 +577,13 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 20. Pembelian expired tetap expired setelah penyesuaian; upaya mengoreksi bukti yang sama dua kali tidak menambah saldo lagi.
 21. Sukses memerlukan semua syarat: sumber/outlet, status, nominal, waktu, identitas, dan jendela penerapan. Kurang/lebih/pecahan pembayaran serta status unknown tidak lolos.
 22. Beberapa kandidat, termasuk yang berada pada halaman provider berbeda, dipilih berdasarkan hasil lengkap dengan tie-break deterministik.
-23. ID provider sama pada beberapa halaman, beberapa poll, atau dua worker tidak menghasilkan settlement ganda. Scope ID diuji sesuai kontrak provider yang telah dibuktikan, termasuk rotasi token.
+23. ID provider sama pada beberapa halaman, beberapa poll, atau dua worker tidak menghasilkan settlement ganda. Scope ID diuji sesuai asumsi operasional koneksi persisten (§6/17), termasuk token akun sama berubah; tes terkontrol bukan bukti kestabilan provider lintas rotasi nyata.
 24. Batas waktu diuji tepat sebelum, tepat pada, dan sesudah created/expiry/akhir pengecekan, termasuk presisi timestamp provider yang berbeda.
 25. Pembayaran sebelum expiry yang terdeteksi dalam 2 menit tambahan dapat sukses; pembayaran setelah expiry atau hasil yang baru dapat diterapkan setelah akhir pengecekan tidak sukses.
 26. Race expiry/sukses menghasilkan satu status final dan efek saldo yang sesuai. Tidak ada transaksi expired yang kemudian sukses karena job lambat.
 27. Restart sebelum/sesudah commit status dan posting tidak menggandakan biaya/Kredit atau menghilangkan event. Restart setelah deadline tidak memperpanjang masa berlaku.
 28. Koneksi tanpa transaksi aktif tidak menimbulkan request provider. Seribu transaksi pada satu koneksi menggunakan satu pekerjaan polling terkoordinasi.
-29. Gangguan satu koneksi tidak menghentikan seluruh koneksi lain. Lease kedaluwarsa, worker lama, pagination tidak selesai, cursor berulang, serta respons lambat ditangani tanpa settlement parsial yang salah.
+29. Gangguan satu koneksi tidak menghentikan seluruh koneksi lain. Lease kedaluwarsa, worker lama, pagination tidak selesai, cursor berulang dengan/tanpa progres, batas pekerjaan, serta respons lambat ditangani tanpa settlement parsial yang salah.
 30. Kredensial invalid memblokir transaksi baru terkait dan menghasilkan satu insiden. Pembaruan token mengizinkan percobaan tetapi baru akses sukses menghasilkan notifikasi pulih.
 31. HTTP timeout sementara tidak dianggap token invalid dan tidak otomatis memblokir pembuatan.
 32. Event pending/verifying/success/expired mempunyai versi monoton, body immutable, dan komitmen atomik dengan efek domain.
@@ -613,7 +616,7 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 - Uji 1.000 transaksi aktif menggunakan provider terkontrol dengan setidaknya profil satu koneksi padat, banyak koneksi sedang, dan banyak koneksi kecil. Sertakan pagination serta koneksi lambat/gagal.
 - Ukur request provider per koneksi, antrean, interval aktual, latensi API, waktu settlement, penggunaan pool, dan kestabilan saldo/event. Jangan mengklaim SLA dari target jumlah transaksi saja.
 - Beban browser mencakup polling status 10 detik dan inbox 30 detik sesuai jumlah halaman aktif, terpisah dari jumlah transaksi yang tetap dipantau tanpa browser.
-- Fixture Shopee harus membuktikan normalisasi nominal, waktu, status, ID dan pagination. Parsing fixture melalui adapter nyata harus menghasilkan keputusan domain yang sama dengan ekspektasi independen.
+- Fixture Shopee menguji normalisasi nominal, waktu, status, ID dan pagination berdasarkan capture/konfirmasi pemilik serta asumsi yang tercatat; fixture sintetis dibedakan dari pengamatan provider. Parsing fixture melalui adapter nyata harus menghasilkan keputusan domain yang sama dengan ekspektasi independen.
 - Bukti integrasi nyata dan QRIS yang dapat dibayar dicatat sebagai hasil verifikasi tersendiri; fake provider tidak dianggap membuktikan perilaku Shopee.
 
 ## Out of Scope
@@ -646,9 +649,9 @@ Versi awal menggunakan ShopeePay merchant, satu Admin penuh, satu domain publik,
 ### Batas bukti dan urutan pengerjaan
 
 - Pengguna telah menyatakan pengujian Shopee memberikan hasil konsisten. Dokumen yang tersedia belum cukup untuk menyimpulkan seluruh kontrak data; kedua pernyataan tersebut tidak bertentangan.
-- Identitas sumber, namespace deduplikasi, format nominal, dan waktu provider merupakan pekerjaan verifikasi, bukan pertanyaan preferensi yang harus dijawab pengguna dengan tebakan.
+- Kontrak tiket 02 membedakan capture, konfirmasi pemilik, dan asumsi operasional. Pemilik menerima risiko bukti terbatas untuk melanjutkan HTTP langsung; jangan meminta ulang pembuktian pendekatan, identitas lintas akun, atau rotasi sebagai gate pengerjaan.
 - Mulai dengan kontrak adapter/fixture serta fondasi identitas, Merchant, PostgreSQL, dan seam pengujian. Lanjutkan satu jalur lengkap pembuatan–pencocokan–Kredit–event sebelum memperluas dashboard dan operasi massal.
-- Fakta provider yang belum dapat dibuktikan harus dilaporkan sebagai blocker spesifik integrasi nyata dengan bukti yang dibutuhkan. Implementasi tidak boleh menandai adapter produksi selesai hanya karena platform dengan fake provider sudah lolos.
+- Fakta provider yang belum dapat dibuktikan dicatat sebagai batas bukti/risiko diterima, bukan otomatis blocker integrasi. Blocker hanya untuk akses live yang diperlukan atau ketidakcocokan konkret; implementasi tidak boleh menyatakan pembayaran nyata lulus hanya karena fake provider lolos.
 - Spesifikasi siap untuk agent mencakup pekerjaan verifikasi tersebut. Bukti eksternal yang belum tersedia tidak boleh dilabeli sebagai hasil pengujian yang sudah lulus.
 - Trade-off yang layak dicatat sebagai ADR saat implementation dirancang adalah pencocokan tidak resmi dengan expiry final dan biaya sukses tanpa penahanan Kredit. Pemilihan library kecil atau konfigurasi proxy yang mudah diganti tidak otomatis memerlukan ADR.
 
