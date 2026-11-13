@@ -105,3 +105,14 @@ Tidak ada janji permanen atau bukti rotasi yang dikarang. Status needs-info
 dipertahankan khusus untuk pengikatan identitas akun/cakupan sumber/namespace
 deduplikasi produksi yang belum terbukti. Tiket 09 tetap memakai provider uji;
 QRIS hasil Atlas, pengamatan kemunculan data, dan adapter live adalah tiket 10.
+
+Review pembaruan terhadap baseline `a113190`: Standards 0 temuan, Spec 0 cacat;
+blocker bukti eksternal tetap dibedakan dari cacat implementasi. Tes provider
+dengan race detector dan `make check` lulus. Saat `make test`, seluruh Go/race
+termasuk HTTP/PostgreSQL serta typecheck lulus, tetapi tahap browser pertama
+berhenti sebelum menjalankan tes karena API unhealthy: log menunjukkan migrasi
+API gagal saat inisialisasi database PostgreSQL baru (`database notipay does
+not exist` muncul sebelum CREATE DATABASE dan startup final). Percobaan ulang
+`make test-browser` lulus 9+9+1 tes. Ini dicatat sebagai kegagalan startup yang
+tidak berulang pada percobaan kedua, bukan klaim akar masalah sudah diperbaiki
+atau suite penuh lulus tanpa gangguan. Deployment tidak diubah dalam tiket 02.
