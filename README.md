@@ -1,8 +1,8 @@
 # Atlas Notipay
 
-Fondasi tiket [01: Landing page dan aplikasi satu domain](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md).
+Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md) dan identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md).
 
-Landing berbahasa Indonesia, syarat, privasi, dan arah mulai berjalan dengan TanStack Start SSR. Tarif **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. ShopeePay merchant merupakan provider awal yang direncanakan; integrasi live, akun, dan pembayaran **belum tersedia** pada tiket ini.
+Landing, registrasi/login email, verifikasi, dan onboarding terkunci berjalan dengan TanStack Start SSR dan HTTP Go. Tarif **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. Bonus verifikasi 1.000 Kredit diposting tepat sekali. Form Merchant (tiket 04), Google/reset password, dan pembayaran belum tersedia; tidak ada bypass onboarding.
 
 ## Demo lokal
 
@@ -29,7 +29,23 @@ Buka **http://localhost:8080**. Hanya Caddy yang mempublikasikan port. Lima serv
 | `worker` | Image Go yang sama, mode `worker`, idle tanpa provider | Internal `:8080/health/live`, `:8080/health/ready` |
 | `postgres` | PostgreSQL 18.6 | `pg_isready` |
 
-`/api` dan seluruh turunannya menuju Go **tanpa menghapus prefix**. Endpoint API tidak dikenal menghasilkan JSON 404, bukan halaman frontend. Browser memakai URL relatif; web memakai `API_INTERNAL_URL=http://api:8080` di server. Web tidak diberi kredensial database.
+`/api` dan seluruh turunannya menuju Go **tanpa menghapus prefix**. Endpoint API tidak dikenal menghasilkan JSON 404, bukan halaman frontend. Browser memakai URL relatif; SSR meneruskan cookie pemanggil ke `API_INTERNAL_URL=http://api:8080`. Web tidak diberi kredensial database. Halaman akun dan API tidak di-cache.
+
+## Akun email dan pengiriman verifikasi
+
+Set `APP_ORIGIN` persis sesuai origin browser, termasuk skema dan port (`http://localhost:8080` pada demo). Pada produksi gunakan `https://domain-anda`: cookie otomatis `Secure`. Cookie selalu host-only, `HttpOnly`, `Path=/`, `SameSite=Lax`, maksimal 7 hari tanpa sliding expiry. Semua POST akun memerlukan header `Origin` yang cocok; header proxy/Host tidak menentukan origin tepercaya.
+
+Isi `RESEND_API_KEY` dan `RESEND_FROM` dengan pengirim/domain yang sudah diverifikasi di Resend. API memiliki akses keluar untuk HTTPS Resend; database tetap di network internal. `RESEND_API_URL` biasanya kosong, memakai `https://api.resend.com/emails`; override hanya untuk transport yang dikendalikan operator/harness. Jangan menyalin fixture key ke deployment.
+
+- `/mulai` → registrasi → `/verifikasi-email`. Password minimal 12 karakter, maksimal 1.024 byte, di-hash Argon2id (64 MiB, 3 pass, 4 lane, salt acak 16 byte; maksimal dua hashing bersamaan per proses). Email di-trim dan di-lowercase, **tanpa menghapus titik atau plus-tag**. Database membatasi satu metode login per email.
+- Email berisi tautan `/verifikasi?token=…` berlaku 24 jam. Membuka GET tidak mengubah akun; tombol konfirmasi melakukan POST untuk menghindari konsumsi oleh scanner email. Hash SHA-256 token verifikasi/sesi saja yang disimpan. Jangan mencatat URL tautan lengkap di log/analytics; halaman verifikasi memakai `no-referrer`.
+- Verifikasi, posting `registration_bonus` dengan sumber unik, dan saldo 1.000 berjalan dalam satu transaksi PostgreSQL. Retry token terpakai mengakui hasil lama, bukan memberi bonus lagi atau membuat sesi baru. Membuka tautan di browser berbeda memerlukan login sebelum onboarding.
+- Kirim ulang memerlukan sesi akun terkait dan dibatasi satu penerbitan per menit secara persisten. Tautan lama mempertahankan expiry aslinya; dua tautan valid tidak menggandakan bonus. Invalid/expired link menyediakan jalur masuk dan kirim ulang.
+- **Tanpa konfigurasi email, pengiriman tidak dipalsukan berhasil.** Registrasi tetap menyimpan akun dan sesi, lalu melaporkan `email_send_failed` (503). Setelah konfigurasi diperbaiki, masuk dan kirim ulang. Error/timeout setelah commit dapat dipulihkan lewat login atau retry verifikasi. Pengiriman sinkron; tidak ada outbox yang menyimpan kredensial token mentah.
+- Sesudah verifikasi, `/onboarding` menampilkan saldo dan pengantar terkunci sampai tiket 04. Penanda onboarding persisten hanya akan ditetapkan atomik bersama Merchant pertama. Go menolak dashboard/pembuatan pembayaran langsung bila verifikasi/onboarding belum selesai. Endpoint pembuatan yang dicadangkan tidak membuat pembayaran bahkan untuk akun eligible (501).
+- Logout mencabut sesi yang disajikan saja; sesi browser lain tidak ikut dicabut. Pembekuan akses diperiksa pada **setiap** autentikasi sesi dan terpisah dari blokir transaksi. Aksi Admin dan pencabutan seluruh sesi saat freeze tetap tiket 23; belum ada endpoint mutasi pembatasan publik.
+
+Lihat [OpenAPI](docs/openapi.yaml) untuk kontrak akun dan saldo/100 posting ledger terbaru. Pengujian memakai HTTP fixture kontrak Resend; ini **bukan bukti pengiriman live**. Belum ada pengiriman live yang dijalankan oleh agen. Deployment tetap memerlukan verifikasi domain/pengirim, uji inbox nyata, TLS, kebijakan anti-abuse/rate limit operasional, dan kredensial operator.
 
 ```sh
 docker compose ps
@@ -73,8 +89,8 @@ make test
 Jika OS belum menyediakan dependency Chromium, gunakan panduan resmi Playwright (`npx playwright install --with-deps chromium` pada OS yang didukung).
 
 - `make check`: Go vet dan TypeScript.
-- `make test-http`: seluruh tes Go dengan race detector. Harness membangun binary produksi, membuat PostgreSQL 18 nyata dengan password acak, memeriksa HTTP, shutdown, database/API/worker outage, dan perubahan konfigurasi setelah restart. SQL hanya menyiapkan fixture, bukan menjadi jalur assertion persistensi.
-- `make test-browser`: stack Compose terisolasi dengan nama/password/port acak, Chromium melalui Caddy, SSR tanpa JS, aset/font, hydration, API 404, refresh tarif melalui API, keyboard, tiga viewport, tema light/dark/system, serta axe WCAG A/AA. Dilakukan ulang sesudah perubahan fixture dan restart kelima service dengan volume yang sama. Tahap terakhir mematikan database untuk membuktikan UI tidak mengarang tarif fallback. Volume tes dihapus hanya untuk project tes tersebut.
+- `make test-http`: seluruh tes Go dengan race detector. PostgreSQL 18 nyata, HTTP handler/binary produksi, clock dan HTTP Resend terkontrol: registrasi, normalisasi, metode login tunggal, verifikasi bersamaan melalui dua token, rollback bonus, respons hilang setelah commit, expiry/resend, sesi/logout, isolasi akun, pembatasan, serta persistensi dan outage. SQL hanya menyiapkan fixture, bukan jalur assertion persistensi.
+- `make test-browser`: stack Compose terisolasi, Chromium melalui Caddy, email fixture HTTP di proses harness terpisah (bukan service produksi), registrasi → verifikasi → onboarding, browser kedua, invalid/expired link dan kirim ulang, error form, logout, serta pengujian landing/aksesibilitas sebelumnya. Dilakukan ulang setelah restart kelima service dengan volume sama. Tahap terakhir mematikan database untuk membuktikan UI tidak mengarang tarif fallback. Volume tes dihapus hanya untuk project tes tersebut.
 - Artefak browser dan trace kegagalan ada di `web/test-results/`. Pemeriksaan axe bukan jaminan bahwa seluruh persyaratan aksesibilitas telah diuji otomatis.
 
 Untuk menjalankan satu file HTTP:
@@ -96,11 +112,11 @@ Pengembangan frontend dapat memakai `API_INTERNAL_URL=http://localhost:8080 npm 
 
 Set `SITE_ADDRESS` ke domain nyata, `HTTP_BIND`/`HTTPS_BIND` ke interface publik yang dipilih, serta `HTTP_PORT=80` dan `HTTPS_PORT=443`. DNS harus menunjuk server dan port tersebut dapat dicapai agar Caddy menerbitkan TLS. Volume TLS wajib dipertahankan. Service lain hanya berada pada jaringan internal Compose. Akses internet provider/email untuk fitur berikutnya perlu dikonfigurasi tersendiri; worker fondasi ini tidak memerlukannya.
 
-Lengkapi domain, kontak, identitas legal, kredensial produksi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Google/Resend/provider, token Admin, dan kunci enkripsi tidak diperlukan untuk demo landing dan tidak disertakan. Tidak ada klaim bahwa domain, infrastruktur eksternal, atau verifikasi live Shopee telah disiapkan.
+Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial Google/provider, token Admin, dan kunci enkripsi tetap fitur berikutnya dan tidak disertakan. Tidak ada klaim bahwa domain, infrastruktur eksternal, atau verifikasi live Shopee telah disiapkan.
 
 ## Kontrak dan acuan
 
 - [Kontrak executable ShopeePay tiket 02](docs/shopeepay-contract.md): `make test-provider` menjalankan fixture offline termasuk capture berurutan 10+10+4+terminal dengan cursor identik. Kontrak offline selesai; HTTP langsung dilanjutkan dengan asumsi/risiko eksplisit di [ADR 0001](docs/adr/0001-shopeepay-http-dengan-bukti-terbatas.md), bukan menunggu bukti menyeluruh. Identitas permanen belum terbukti; adapter live dan pembayaran QRIS Atlas tetap tiket 10. Parser percobaan tidak dipakai API/worker.
-- [OpenAPI fondasi](docs/openapi.yaml): konfigurasi publik dan error stabil dengan `request_id`/header `X-Request-ID`.
+- [OpenAPI](docs/openapi.yaml): konfigurasi publik, akun email/sesi, saldo/ledger, guard, dan error stabil dengan `request_id`/header `X-Request-ID`.
 - [Spesifikasi kanonis](.scratch/atlas-notipay/spec.md), [glosarium](GLOSSARY.md).
 - Privasi mencantumkan retensi yang disepakati; penerapan cleanup data produk berada pada tiket 27, bukan pekerjaan idle worker di tiket ini.

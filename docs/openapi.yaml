@@ -1,9 +1,205 @@
 openapi: 3.1.0
 info:
-  title: Atlas Notipay — foundation HTTP API
-  version: 0.1.0
-  description: Public read-only settings and API health. No account or payment endpoints yet.
+  title: Atlas Notipay — HTTP API
+  version: 0.3.0
+  description: |
+    Public settings, email/password identity, persistent user sessions and credit bonus.
+    All responses have Cache-Control no-store and X-Request-ID; errors repeat that
+    identifier. POST requests require the exact configured APP_ORIGIN in Origin,
+    and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
+    to 4 KiB and reject unknown fields. Account IDs never select a different owner.
+    Google OAuth, password reset, Merchant setup and payment creation are later tickets.
 paths:
+  /api/v1/auth/register:
+    post:
+      summary: Register one password identity and request a verification email
+      description: |
+        Email is trimmed and lowercased; dots and plus-tags are retained. One login
+        method per unique email. Passwords require 12 Unicode characters, at most
+        1024 UTF-8 bytes. The account, zero credit balance, hashed verification token
+        and opaque session are committed before sending email. An email_send_failed
+        503 still sets a session cookie; login and resend recover the persisted account.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody: { $ref: '#/components/requestBodies/Credentials' }
+      responses:
+        '201': { $ref: '#/components/responses/Account' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate a password identity and create a new seven-day session
+      description: Login does not bypass email verification, onboarding or account freeze.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody: { $ref: '#/components/requestBodies/Credentials' }
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/me:
+    get:
+      summary: Read the session owner's current identity, restrictions and credit balance
+      description: Session expiry, revocation and account freeze are checked on every use.
+      security: [{ userSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/verify:
+    post:
+      summary: Consume a 24-hour verification link and post the registration bonus atomically
+      description: |
+        No session required; the opaque token is the verification credential, not a
+        login credential. GET never changes state. Invalid tokens return 400,
+        unused expired tokens return 410. A consumed token only acknowledges the
+        prior result on retry; it never posts again or opens an authenticated session.
+        The UI continues to onboarding, requiring login when opened in another browser.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 256 }
+      responses:
+        '200':
+          description: Verification and exactly one 1000-credit bonus committed, or prior success acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      email_verified: { const: true }
+                      next_path: { const: /onboarding }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '410': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/resend-verification:
+    post:
+      summary: Issue a new verification link for the authenticated unverified account
+      description: |
+        Requires login, including when recovering an expired/invalid link. At most
+        one issuance per minute, persisted in PostgreSQL. Earlier unused links retain
+        their original expiry; two valid links cannot grant two bonuses. Verified
+        accounts receive a no-op acknowledgement without another email. No body needed.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      security: [{ userSession: [] }]
+      responses:
+        '200':
+          description: Email accepted by transport, or account already verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      sent: { const: true }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke only the presented session and clear its cookie
+      description: Idempotent, including an expired or absent cookie. Also permits logout while frozen. No body needed.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '200':
+          description: Session revoked and cookie cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      logged_out: { const: true }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/onboarding:
+    get:
+      summary: Read the verified owner's onboarding state
+      description: Merchant configuration is unavailable until ticket 04. This endpoint cannot complete onboarding.
+      security: [{ userSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard:
+    get:
+      summary: Guarded dashboard account projection
+      description: Requires verified email, completed onboarding and unfrozen access. Payment blocks do not hide history.
+      security: [{ userSession: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Account' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/transactions:
+    post:
+      summary: Reserved payment-creation boundary with backend eligibility guards
+      description: |
+        Unauthenticated, frozen, unverified, incomplete-onboarding and payment-blocked
+        callers are rejected before creation. Eligible callers get 501 until payment
+        implementation arrives. This is not an integration API-key endpoint.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '501': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/credits:
+    get:
+      summary: Read the session owner's credit balance and most recent 100 ledger postings
+      description: Balance and entries share one database snapshot. No owner selector is accepted or required.
+      security: [{ userSession: [] }]
+      responses:
+        '200':
+          description: Owner's balance and ledger, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [balance, entries]
+                    properties:
+                      balance: { type: integer, format: int64 }
+                      entries:
+                        type: array
+                        maxItems: 100
+                        items:
+                          type: object
+                          required: [id, kind, source_id, delta, balance_after, created_at]
+                          properties:
+                            id: { type: string }
+                            kind: { type: string, enum: [registration_bonus, credit_purchase, admin_grant, service_fee, credit_adjustment] }
+                            source_id: { type: string }
+                            delta: { type: integer, format: int64 }
+                            balance_after: { type: integer, format: int64 }
+                            created_at: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/public/settings:
     get:
       summary: Current persistent global settings for marketing and presentation
@@ -76,7 +272,44 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 components:
+  securitySchemes:
+    userSession:
+      type: apiKey
+      in: cookie
+      name: atlas_session
+      description: Opaque seven-day PostgreSQL session; HttpOnly, Path=/, SameSite=Lax, host-only and Secure when APP_ORIGIN is HTTPS.
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+      description: Must exactly match APP_ORIGIN; Host and X-Forwarded headers cannot override it.
+  requestBodies:
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [email, password]
+            properties:
+              email: { type: string, maxLength: 254 }
+              password: { type: string, writeOnly: true }
   schemas:
+    Account:
+      type: object
+      required: [id, email, login_method, email_verified, onboarding_complete, payments_blocked, credit_balance, next_path]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        login_method: { type: string, enum: [password, google] }
+        email_verified: { type: boolean }
+        onboarding_complete: { type: boolean }
+        payments_blocked: { type: boolean }
+        credit_balance: { type: integer, format: int64 }
+        next_path: { type: string, enum: [/verifikasi-email, /onboarding, /dashboard] }
     Error:
       type: object
       required: [error]
@@ -87,10 +320,31 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed]
             message: { type: string }
             request_id: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }
   responses:
+    Account:
+      description: Current account projection; register/login also set the opaque session cookie
+      headers:
+        Set-Cookie:
+          schema: { type: string }
+          description: Only register/login. No credential is returned in the JSON body.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Account' }
+    AccountError:
+      description: Stable machine code and safe display message; optional per-field validation messages
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Unavailable:
       description: Database or settings unavailable; no credentials in response
       content:

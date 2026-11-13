@@ -1,9 +1,13 @@
-import { spawnSync } from "node:child_process"
+import { fork, spawnSync } from "node:child_process"
+import { once } from "node:events"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const project = `atlas-notipay-test-${randomBytes(6).toString("hex")}`
+const fixtureKey = randomBytes(32).toString("hex")
+const fixture = fork(fileURLToPath(new URL("./email-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
+const [{ port: emailPort }] = await once(fixture, "message")
 const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
@@ -16,6 +20,12 @@ const env = {
   SUPPORT_EMAIL: "support@example.test",
   TEST_STAGE: "initial",
   BUILDKIT_PROGRESS: "quiet",
+  APP_ORIGIN: "http://localhost:8080",
+  RESEND_API_KEY: fixtureKey,
+  RESEND_FROM: "Atlas <atlas@example.test>",
+  RESEND_API_URL: `http://host.docker.internal:${emailPort}/emails`,
+  TEST_EMAIL_URL: `http://127.0.0.1:${emailPort}`,
+  TEST_EMAIL_KEY: fixtureKey,
 }
 
 function run(command, args, options = {}) {
@@ -26,7 +36,7 @@ function run(command, args, options = {}) {
 }
 
 function compose(...args) {
-  return run("docker", ["compose", "--project-name", project, "--file", "compose.yaml", ...args])
+  return run("docker", ["compose", "--project-name", project, "--file", "compose.yaml", "--file", "web/tests/compose.fixture.yaml", ...args])
 }
 
 function publicOrigin() {
@@ -38,9 +48,27 @@ function browserTests() {
   run("npm", ["run", "test:browser", ...(process.argv.length > 2 ? ["--", ...process.argv.slice(2)] : [])], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
 }
 
+async function expiredLinkFixture() {
+  const email = `expired.${randomBytes(8).toString("hex")}@example.test`
+  const response = await fetch(`${env.TEST_ORIGIN}/api/v1/auth/register`, {
+    method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: "correct horse battery staple" }),
+  })
+  if (response.status !== 201) throw new Error(`Expired-link fixture registration failed (${response.status})`)
+  // Arrange time at the database boundary, not through a production test API.
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `UPDATE email_verifications SET created_at=now()-interval '25 hours', expires_at=now()-interval '1 hour' WHERE user_id=(SELECT id FROM users WHERE email='${email}')`)
+  const mail = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const messages = await mail.json()
+  env.TEST_EXPIRED_EMAIL = email
+  env.TEST_EXPIRED_LINK = messages[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))
+}
+
 try {
   compose("up", "--build", "--detach", "--wait", "--wait-timeout", "120")
   env.TEST_ORIGIN = publicOrigin()
+  env.APP_ORIGIN = env.TEST_ORIGIN
+  compose("up", "--detach", "--wait", "api")
+  await expiredLinkFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
@@ -51,6 +79,9 @@ try {
   compose("up", "--detach", "--wait", "--wait-timeout", "120")
   compose("restart", "caddy")
   env.TEST_ORIGIN = publicOrigin()
+  env.APP_ORIGIN = env.TEST_ORIGIN
+  compose("up", "--detach", "--wait", "api")
+  await expiredLinkFixture()
   env.TEST_RATE_PERCENT = "0.875000"
   env.TEST_EXPIRY_SECONDS = "1200"
   env.TEST_STAGE = "restarted"
@@ -67,6 +98,7 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
+  fixture.kill("SIGTERM")
   // This unique test project owns these containers and volumes, never dev data.
   compose("down", "--volumes", "--remove-orphans")
 }

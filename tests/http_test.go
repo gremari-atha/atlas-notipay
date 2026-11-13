@@ -173,7 +173,7 @@ func (h *harness) sql(query string) {
 	}
 }
 
-func (h *harness) start(mode string) string {
+func (h *harness) start(mode string, env ...string) string {
 	h.t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -183,6 +183,7 @@ func (h *harness) start(mode string) string {
 	_ = listener.Close()
 	cmd := exec.Command(h.binary, mode)
 	cmd.Env = append(os.Environ(), "DATABASE_URL="+h.databaseURL, "HTTP_ADDR="+addr)
+	cmd.Env = append(cmd.Env, env...)
 	log, err := os.Create(filepath.Join(h.t.TempDir(), mode+".log"))
 	if err != nil {
 		h.t.Fatal(err)

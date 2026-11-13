@@ -31,7 +31,7 @@ function Layout() {
         </Link>
         <ThemePicker />
         <nav aria-label="Navigasi utama" className="flex w-full flex-wrap gap-5 text-sm sm:w-auto">
-          <a href="/#cara-kerja">Cara kerja</a><a href="/#kredit">Tarif & Kredit</a><a href="/#batasan">Batasan</a><Link to="/mulai">Mulai</Link>
+          <a href="/#cara-kerja">Cara kerja</a><a href="/#kredit">Tarif & Kredit</a><a href="/#batasan">Batasan</a><Link to="/masuk">Masuk</Link><Link to="/mulai">Mulai</Link>
         </nav>
       </div>
     </header>

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"atlas-notipay/internal/httpapi"
+	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/operations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -76,8 +77,19 @@ func run() error {
 	if mode == "migrate" {
 		return nil
 	}
+	var accounts *identity.Service
+	if mode == "api" {
+		origin := os.Getenv("APP_ORIGIN")
+		if origin == "" {
+			origin = "http://localhost:8080"
+		}
+		accounts, err = identity.New(pool, identity.Config{Origin: origin, Sender: identity.Resend{APIKey: os.Getenv("RESEND_API_KEY"), From: os.Getenv("RESEND_FROM"), Endpoint: os.Getenv("RESEND_API_URL")}})
+		if err != nil {
+			return err
+		}
+	}
 	server := &http.Server{
-		Addr: addr, Handler: httpapi.Handler(pool, mode, support),
+		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,

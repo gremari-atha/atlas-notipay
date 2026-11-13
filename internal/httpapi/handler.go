@@ -4,20 +4,26 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"time"
 
+	"atlas-notipay/internal/credit"
+	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/operations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type APIError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	RequestID string `json:"request_id"`
+	Code      string            `json:"code"`
+	Message   string            `json:"message"`
+	RequestID string            `json:"request_id"`
+	Fields    map[string]string `json:"fields,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
+func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service) http.Handler {
 	prefix := "/api"
 	state := "ready"
 	if mode == "worker" {
@@ -46,6 +52,11 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
 			}{settings, supportEmail}, err
 		}
 	}
+	accountMethods := map[string]string{
+		"/api/v1/auth/register": "POST", "/api/v1/auth/login": "POST", "/api/v1/auth/me": "GET", "/api/v1/auth/verify": "POST",
+		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/dashboard/transactions": "POST", "/api/v1/onboarding": "GET",
+		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := rand.Text()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -54,7 +65,101 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
 		w.Header().Set("X-Request-ID", requestID)
 		fail := func(status int, code, message string) {
 			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{code, message, requestID}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
+		}
+		if method, found := accountMethods[r.URL.Path]; mode == "api" && accounts != nil && found {
+			if r.Method != method {
+				w.Header().Set("Allow", method)
+				fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
+				return
+			}
+			if method == http.MethodPost && (r.Header.Get("Origin") != accounts.Origin() || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
+				fail(403, "origin_rejected", "Origin permintaan tidak diizinkan.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			defer cancel()
+			var data any
+			var err error
+			status := 200
+			switch r.URL.Path {
+			case "/api/v1/auth/logout":
+				cookie, _ := r.Cookie("atlas_session")
+				if cookie != nil {
+					err = accounts.Logout(ctx, cookie.Value)
+				}
+				if err == nil {
+					http.SetCookie(w, &http.Cookie{Name: "atlas_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: accounts.SecureCookie(), SameSite: http.SameSiteLaxMode})
+				}
+				data = map[string]bool{"logged_out": true}
+			case "/api/v1/auth/verify":
+				var input struct {
+					Token string `json:"token"`
+				}
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim token verifikasi sebagai JSON.")
+					return
+				}
+				err = accounts.Verify(ctx, input.Token)
+				data = map[string]any{"email_verified": true, "next_path": "/onboarding"}
+			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/dashboard/transactions", "/api/v1/onboarding", "/api/v1/auth/resend-verification":
+				cookie, _ := r.Cookie("atlas_session")
+				token := ""
+				if cookie != nil {
+					token = cookie.Value
+				}
+				var u identity.User
+				u, err = accounts.Authenticate(ctx, token)
+				data = u
+				if err == nil {
+					switch r.URL.Path {
+					case "/api/v1/auth/resend-verification":
+						err = accounts.ResendVerification(ctx, u.ID)
+						data = map[string]bool{"sent": true}
+					case "/api/v1/credits":
+						data, err = credit.Read(ctx, pool, u.ID)
+					case "/api/v1/onboarding":
+						err = identity.RequireVerified(u)
+					case "/api/v1/dashboard", "/api/v1/dashboard/transactions":
+						err = identity.RequireDashboard(u, method == "POST")
+						if err == nil && method == "POST" {
+							err = &identity.Error{Status: 501, Code: "payments_unavailable", Message: "Pembuatan pembayaran belum tersedia."}
+						}
+					}
+				}
+			default:
+				var input struct {
+					Email    string `json:"email"`
+					Password string `json:"password"`
+				}
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim satu objek JSON berisi email dan password.")
+					return
+				}
+				var token string
+				if r.URL.Path == "/api/v1/auth/register" {
+					data, token, err = accounts.Register(ctx, input.Email, input.Password)
+					status = 201
+				} else {
+					data, token, err = accounts.Login(ctx, input.Email, input.Password)
+				}
+				if token != "" {
+					http.SetCookie(w, &http.Cookie{Name: "atlas_session", Value: token, Path: "/", MaxAge: int(identity.SessionLifetime.Seconds()), HttpOnly: true, Secure: accounts.SecureCookie(), SameSite: http.SameSiteLaxMode})
+				}
+			}
+			if err != nil {
+				var domain *identity.Error
+				if errors.As(err, &domain) {
+					w.WriteHeader(domain.Status)
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{domain.Code, domain.Message, requestID, domain.Fields}})
+				} else {
+					fail(503, "database_unavailable", "Layanan akun belum tersedia. Silakan coba lagi.")
+				}
+				return
+			}
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+			return
 		}
 		endpoint, found := routes[r.URL.Path]
 		if !found {
@@ -75,4 +180,21 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, target any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return errors.New("JSON required")
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return errors.New("one JSON value required")
+	}
+	return nil
 }

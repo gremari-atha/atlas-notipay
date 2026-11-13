@@ -50,7 +50,12 @@ services:
       HTTP_ADDR: :8080
       HEALTHCHECK_URL: http://127.0.0.1:8080/api/health/ready
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
-    networks: [internal]
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+      RESEND_API_URL: ${RESEND_API_URL:-}
+    # The API needs outbound HTTPS for Resend; PostgreSQL stays internal-only.
+    networks: [edge, internal]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:

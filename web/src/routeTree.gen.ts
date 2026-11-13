@@ -10,14 +10,24 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as MasukRouteImport } from './routes/masuk'
 import { Route as MulaiRouteImport } from './routes/mulai'
+import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivasiRouteImport } from './routes/privasi'
 import { Route as SyaratRouteImport } from './routes/syarat'
+import { Route as VerifikasiRouteImport } from './routes/verifikasi'
+import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthRoute = HealthRouteImport.update({
@@ -25,9 +35,19 @@ const HealthRoute = HealthRouteImport.update({
   path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MasukRoute = MasukRouteImport.update({
+  id: '/masuk',
+  path: '/masuk',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MulaiRoute = MulaiRouteImport.update({
   id: '/mulai',
   path: '/mulai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnboardingRoute = OnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivasiRoute = PrivasiRouteImport.update({
@@ -40,43 +60,104 @@ const SyaratRoute = SyaratRouteImport.update({
   path: '/syarat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerifikasiRoute = VerifikasiRouteImport.update({
+  id: '/verifikasi',
+  path: '/verifikasi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifikasiEmailRoute = VerifikasiEmailRouteImport.update({
+  id: '/verifikasi-email',
+  path: '/verifikasi-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
+  '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/syarat': typeof SyaratRoute
+  '/verifikasi': typeof VerifikasiRoute
+  '/verifikasi-email': typeof VerifikasiEmailRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
+  '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/syarat': typeof SyaratRoute
+  '/verifikasi': typeof VerifikasiRoute
+  '/verifikasi-email': typeof VerifikasiEmailRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/masuk': typeof MasukRoute
   '/mulai': typeof MulaiRoute
+  '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/syarat': typeof SyaratRoute
+  '/verifikasi': typeof VerifikasiRoute
+  '/verifikasi-email': typeof VerifikasiEmailRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/health' | '/mulai' | '/privasi' | '/syarat'
+  fullPaths:
+    | '/'
+    | '/dashboard'
+    | '/health'
+    | '/masuk'
+    | '/mulai'
+    | '/onboarding'
+    | '/privasi'
+    | '/syarat'
+    | '/verifikasi'
+    | '/verifikasi-email'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/health' | '/mulai' | '/privasi' | '/syarat'
-  id: '__root__' | '/' | '/health' | '/mulai' | '/privasi' | '/syarat'
+  to:
+    | '/'
+    | '/dashboard'
+    | '/health'
+    | '/masuk'
+    | '/mulai'
+    | '/onboarding'
+    | '/privasi'
+    | '/syarat'
+    | '/verifikasi'
+    | '/verifikasi-email'
+  id:
+    | '__root__'
+    | '/'
+    | '/dashboard'
+    | '/health'
+    | '/masuk'
+    | '/mulai'
+    | '/onboarding'
+    | '/privasi'
+    | '/syarat'
+    | '/verifikasi'
+    | '/verifikasi-email'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
+  MasukRoute: typeof MasukRoute
   MulaiRoute: typeof MulaiRoute
+  OnboardingRoute: typeof OnboardingRoute
   PrivasiRoute: typeof PrivasiRoute
   SyaratRoute: typeof SyaratRoute
+  VerifikasiRoute: typeof VerifikasiRoute
+  VerifikasiEmailRoute: typeof VerifikasiEmailRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -88,6 +169,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/health': {
       id: '/health'
       path: '/health'
@@ -95,11 +183,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/masuk': {
+      id: '/masuk'
+      path: '/masuk'
+      fullPath: '/masuk'
+      preLoaderRoute: typeof MasukRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mulai': {
       id: '/mulai'
       path: '/mulai'
       fullPath: '/mulai'
       preLoaderRoute: typeof MulaiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onboarding': {
+      id: '/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof OnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privasi': {
@@ -116,15 +218,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SyaratRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verifikasi': {
+      id: '/verifikasi'
+      path: '/verifikasi'
+      fullPath: '/verifikasi'
+      preLoaderRoute: typeof VerifikasiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verifikasi-email': {
+      id: '/verifikasi-email'
+      path: '/verifikasi-email'
+      fullPath: '/verifikasi-email'
+      preLoaderRoute: typeof VerifikasiEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
+  MasukRoute: MasukRoute,
   MulaiRoute: MulaiRoute,
+  OnboardingRoute: OnboardingRoute,
   PrivasiRoute: PrivasiRoute,
   SyaratRoute: SyaratRoute,
+  VerifikasiRoute: VerifikasiRoute,
+  VerifikasiEmailRoute: VerifikasiEmailRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
