@@ -1,7 +1,8 @@
-import { fork, spawnSync } from "node:child_process"
+import { fork, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
+import { mkdtempSync, rmSync } from "node:fs"
 
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const project = `atlas-notipay-test-${randomBytes(6).toString("hex")}`
@@ -10,6 +11,10 @@ const fixture = fork(fileURLToPath(new URL("./email-fixture.mjs", import.meta.ur
 const [{ port: emailPort }] = await once(fixture, "message")
 const googleFixture = fork(fileURLToPath(new URL("./google-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
 const [{ port: googlePort }] = await once(googleFixture, "message")
+const providerFixture = fork(fileURLToPath(new URL("./provider-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
+const [{ port: providerPort }] = await once(providerFixture, "message")
+const workerDir = mkdtempSync("/tmp/opencode/atlas-browser-worker-")
+let fixtureWorker
 const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
@@ -34,6 +39,8 @@ const env = {
   GOOGLE_CLIENT_SECRET: fixtureKey,
   GOOGLE_ISSUER_URL: `http://host.docker.internal:${googlePort}`,
   TEST_GOOGLE_URL: `http://127.0.0.1:${googlePort}`,
+  TEST_PROVIDER_URL: `http://127.0.0.1:${providerPort}`,
+  SYNTHETIC_PROVIDER_URL: `http://127.0.0.1:${providerPort}/search`,
 }
 
 function run(command, args, options = {}) {
@@ -54,6 +61,22 @@ function publicOrigin() {
 
 function browserTests() {
   run("npm", ["run", "test:browser", ...(process.argv.length > 2 ? ["--", ...process.argv.slice(2)] : [])], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+}
+
+async function startFixtureWorker() {
+  const address = run("docker", ["compose", "--project-name", project, "--file", "compose.yaml", "--file", "web/tests/compose.fixture.yaml", "port", "postgres", "5432"], { encoding: "utf8", stdio: "pipe" })
+  if (!/^127\.0\.0\.1:\d+$/.test(address)) throw new Error("Synthetic worker requires a published loopback PostgreSQL port")
+  fixtureWorker = spawn(`${workerDir}/worker`, [], { cwd: root, env: { ...env, DATABASE_URL: `postgres://notipay:${env.POSTGRES_PASSWORD}@${address}/notipay?sslmode=disable` }, stdio: ["ignore", "pipe", "inherit"] })
+  const ready = once(fixtureWorker.stdout, "data")
+  await Promise.race([ready, once(fixtureWorker, "exit").then(() => { throw new Error("Synthetic worker exited before ready") })])
+}
+
+async function stopFixtureWorker() {
+  if (!fixtureWorker || fixtureWorker.exitCode !== null) return
+  const stopped = once(fixtureWorker, "exit")
+  fixtureWorker.kill("SIGTERM")
+  await stopped
+  fixtureWorker = undefined
 }
 
 function adminEnrollment(command) {
@@ -126,10 +149,12 @@ async function paymentFixture() {
 }
 
 try {
+  run("go", ["build", "-o", `${workerDir}/worker`, "./tests/fixtures/settlement-worker"])
   compose("up", "--build", "--detach", "--wait", "--wait-timeout", "120")
   env.TEST_ORIGIN = publicOrigin()
   env.APP_ORIGIN = env.TEST_ORIGIN
   compose("up", "--detach", "--wait", "api")
+  await startFixtureWorker()
   adminEnrollment("admin-totp-init")
   adminEnrollment("admin-totp-reset")
   await expiredLinkFixture()
@@ -139,6 +164,7 @@ try {
 
   // Fixture setup only: no admin mutation endpoint is added just for tests.
   compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", "UPDATE global_settings SET rate_percent=0.875, payment_expiry_seconds=1200 WHERE singleton")
+  await stopFixtureWorker()
   compose("stop", "api", "worker", "web")
   compose("restart", "postgres")
   compose("up", "--detach", "--wait", "--wait-timeout", "120")
@@ -146,6 +172,7 @@ try {
   env.TEST_ORIGIN = publicOrigin()
   env.APP_ORIGIN = env.TEST_ORIGIN
   compose("up", "--detach", "--wait", "api")
+  await startFixtureWorker()
   await expiredLinkFixture()
   await paymentFixture()
   env.TEST_RATE_PERCENT = "0.875000"
@@ -155,6 +182,7 @@ try {
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()
 
+  await stopFixtureWorker()
   compose("stop", "postgres")
   env.TEST_OUTAGE = "1"
   env.TEST_STAGE = "outage"
@@ -165,8 +193,11 @@ try {
   console.error(error.message)
   process.exitCode = 1
 } finally {
+  await stopFixtureWorker()
   fixture.kill("SIGTERM")
   googleFixture.kill("SIGTERM")
+  providerFixture.kill("SIGTERM")
+  rmSync(workerDir, { recursive: true, force: true })
   // This unique test project owns these containers and volumes, never dev data.
   compose("down", "--volumes", "--remove-orphans")
 }

@@ -17,6 +17,7 @@ export const Route = createFileRoute("/dashboard")({
 })
 
 const connectionStatus = { untested: "Belum diuji", healthy: "Berhasil digunakan", temporary_failure: "Gangguan sementara", credentials_rejected: "Kredensial ditolak" }
+const connectionFailure = { temporary: "Gangguan sementara; pengecekan akan dicoba kembali.", credential_rejected: "Kredensial ditolak provider; perbarui token sebelum membuat pembayaran baru.", incomplete: "Pencarian belum lengkap; hasil parsial tidak dipakai.", unclassified: "Respons provider belum dikenali; bukan penolakan kredensial terkonfirmasi." }
 const entryKind: Record<string, string> = { registration_bonus: "Bonus registrasi", credit_purchase: "Pembelian Kredit", admin_grant: "Pemberian Admin", service_fee: "Biaya layanan", credit_adjustment: "Penyesuaian Kredit" }
 const number = (value: number) => value.toLocaleString("id-ID")
 
@@ -62,6 +63,8 @@ function Dashboard() {
               <div><dt className="text-muted-foreground">Webhook</dt><dd className="break-all">{merchant.webhook_url || "Belum diisi"}</dd></div>
             </dl>
             <p className="text-sm text-muted-foreground">Token dan secret webhook disimpan terenkripsi dan disamarkan. Status koneksi bukan verifikasi kepemilikan QRIS.</p>
+            {merchant.connection.last_checked_at && <p className="text-sm">Pengecekan terakhir: {new Date(merchant.connection.last_checked_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>}
+            {merchant.connection.last_failure && <p className="text-sm">{connectionFailure[merchant.connection.last_failure]}</p>}
           </CardContent>
         </Card>)}
       </section>
@@ -75,7 +78,7 @@ function Dashboard() {
         </ul>
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>
       </section>
-      <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Payment link menyimpan nominal dan tenggat. Konfirmasi pembayaran dari provider, pengelolaan Merchant tambahan, dan pengiriman webhook tersedia pada tahap berikutnya; jangan gunakan untuk menerima pembayaran nyata dahulu.</AlertDescription></Alert>
+      <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Settlement dan biaya telah diuji dengan provider sintetis terkontrol, bukan verifikasi Shopee nyata. Adapter Shopee, pengelolaan Merchant tambahan, dan pengiriman webhook tetap tahap berikutnya; jangan menerima pembayaran nyata dahulu.</AlertDescription></Alert>
     </div>
   </main>
 }

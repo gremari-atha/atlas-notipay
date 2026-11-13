@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import type { Dashboard } from "@/lib/merchant"
-import { createPayment, type Payment, type PaymentInput, type PublicPayment } from "@/lib/payment"
+import { createPayment, type Payment, type PaymentInput, type ProviderEvidence, type PublicPayment } from "@/lib/payment"
 import { AuthError } from "@/lib/session"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
@@ -189,6 +189,7 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>
       <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+      {payment.provider_evidence && <ProviderEvidenceDetail evidence={payment.provider_evidence} />}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <FieldGroup>
         <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><Button variant="outline" onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button></Field>
@@ -197,6 +198,21 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       {copied && <p role="status">{copied}</p>}
       <a href={payment.payment_url} className="underline">Buka halaman Pembayar</a>
     </CardContent>
+  </Card>
+}
+
+function ProviderEvidenceDetail({ evidence }: { evidence: ProviderEvidence }) {
+  return <Card>
+    <CardHeader><CardTitle>Bukti provider</CardTitle><CardDescription>{evidence.provenance.kind === "synthetic" ? "Bukti uji sintetis — bukan verifikasi Shopee" : "Dasar pencocokan tersimpan; bukan identitas invoice resmi provider."}</CardDescription></CardHeader>
+    <CardContent><dl className="flex flex-col gap-3">
+      <div><dt className="text-sm text-muted-foreground">ID transaksi provider</dt><dd className="break-all">{evidence.id}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Provider / koneksi</dt><dd className="break-all">{evidence.provider} / {evidence.connection_id}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Outlet</dt><dd>{evidence.outlet_name || "Tidak tersedia"} · {evidence.outlet_id || "Tanpa ID outlet"}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Nominal bruto / status provider</dt><dd>{rupiah(evidence.amount)} · {evidence.status} ({evidence.raw_status})</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Waktu diterima provider</dt><dd><time dateTime={evidence.received_at}>{new Date(evidence.received_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time> · presisi {evidence.time_precision}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Sumber bukti</dt><dd className="break-all">{evidence.provenance.reference}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">SHA-256 bukti</dt><dd className="break-all">{evidence.provenance.body_sha256}</dd></div>
+    </dl></CardContent>
   </Card>
 }
 

@@ -1,10 +1,13 @@
 // Package payment owns payment creation, immutable snapshots, amount allocation,
-// lifecycle transitions and their atomic events/work. It never calls a provider.
+// lifecycle transitions and their atomic events/work. Provider I/O is isolated
+// in Worker, outside the database transaction that applies normalized results.
 package payment
 
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -13,6 +16,7 @@ import (
 
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
+	"atlas-notipay/internal/provider"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -37,26 +41,27 @@ type Input struct {
 }
 
 type Payment struct {
-	ID             string    `json:"id"`
-	MerchantCode   string    `json:"merchant_code"`
-	MerchantName   string    `json:"merchant_name"`
-	WhatsApp       string    `json:"whatsapp"`
-	OutletFilter   string    `json:"outlet_filter"`
-	Mode           string    `json:"mode"`
-	Description    string    `json:"description"`
-	Amount         int64     `json:"amount"`
-	UniqueCode     int64     `json:"unique_code"`
-	Total          int64     `json:"total"`
-	RatePercent    string    `json:"rate_percent"`
-	Fee            int64     `json:"fee"`
-	QRISPayload    string    `json:"qris_payload"`
-	PaymentURL     string    `json:"payment_url"`
-	CreatedAt      time.Time `json:"created_at"`
-	ExpiresAt      time.Time `json:"expires_at"`
-	CheckingEndsAt time.Time `json:"checking_ends_at"`
-	Status         string    `json:"status"`
-	StatusVersion  int       `json:"status_version"`
-	ServerNow      time.Time `json:"server_now,omitzero"`
+	ID               string           `json:"id"`
+	MerchantCode     string           `json:"merchant_code"`
+	MerchantName     string           `json:"merchant_name"`
+	WhatsApp         string           `json:"whatsapp"`
+	OutletFilter     string           `json:"outlet_filter"`
+	Mode             string           `json:"mode"`
+	Description      string           `json:"description"`
+	Amount           int64            `json:"amount"`
+	UniqueCode       int64            `json:"unique_code"`
+	Total            int64            `json:"total"`
+	RatePercent      string           `json:"rate_percent"`
+	Fee              int64            `json:"fee"`
+	QRISPayload      string           `json:"qris_payload"`
+	PaymentURL       string           `json:"payment_url"`
+	CreatedAt        time.Time        `json:"created_at"`
+	ExpiresAt        time.Time        `json:"expires_at"`
+	CheckingEndsAt   time.Time        `json:"checking_ends_at"`
+	Status           string           `json:"status"`
+	StatusVersion    int              `json:"status_version"`
+	ServerNow        time.Time        `json:"server_now,omitzero"`
+	ProviderEvidence *provider.Record `json:"provider_evidence,omitempty"`
 }
 
 func failure(status int, code, message string) error {
@@ -83,7 +88,7 @@ func scan(row pgx.Row) (Payment, error) {
 }
 
 func (s *Service) Read(ctx context.Context, userID, id string) (Payment, error) {
-	p, err := scan(s.pool.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payments WHERE id=$1 AND user_id=$2`, id, userID))
+	p, err := scan(s.pool.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payment_details WHERE id=$1 AND user_id=$2`, id, userID))
 	p.ServerNow = s.now().UTC()
 	return p, err
 }
@@ -123,7 +128,7 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 		if !same {
 			return p, false, failure(409, "idempotency_conflict", "Key sudah terikat pada maksud pembayaran berbeda.")
 		}
-		p, err = scan(tx.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payments WHERE id=$1`, bound))
+		p, err = scan(tx.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payment_details WHERE id=$1`, bound))
 		p.ServerNow = s.now().UTC()
 		return p, false, err
 	}
@@ -213,7 +218,10 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	if _, err = tx.Exec(ctx, `INSERT INTO payment_deadline_jobs(payment_id,due_at) VALUES($1,$2)`, p.ID, p.ExpiresAt); err != nil {
 		return p, false, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO connection_jobs(connection_id,due_at) VALUES($1,$2) ON CONFLICT(connection_id) DO NOTHING`, connectionID, p.CreatedAt); err != nil {
+	// Stable connection phases spread initial work, not one poll per payment.
+	phase := sha256.Sum256([]byte(connectionID))
+	due := p.CreatedAt.Add(time.Duration(1+binary.BigEndian.Uint32(phase[:4])%9999) * time.Millisecond)
+	if _, err = tx.Exec(ctx, `INSERT INTO connection_jobs(connection_id,due_at) VALUES($1,$2) ON CONFLICT(connection_id) DO NOTHING`, connectionID, due); err != nil {
 		return p, false, err
 	}
 	p.ServerNow = s.now().UTC()

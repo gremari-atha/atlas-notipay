@@ -7,7 +7,7 @@ export type Merchant = {
   id: string
   name: string
   code: string
-  connection: { id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string }
+  connection: { id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string; last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified" }
   outlet_filter: string
   unique_code_min: string
   unique_code_max: string

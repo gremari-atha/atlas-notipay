@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"time"
 
 	"atlas-notipay/internal/identity"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -45,6 +46,19 @@ func (s *Service) seal(value, purpose string) []byte {
 	return append([]byte{1}, s.secrets.Seal(nil, nil, []byte(value), []byte(purpose))...)
 }
 
+// OpenProviderToken is for the worker only; configuration read APIs never call
+// it. The envelope is bound to the same persistent owner/connection as at write.
+func (s *Service) OpenProviderToken(userID, connectionID string, envelope []byte) (string, error) {
+	if s.secrets == nil || len(envelope) < 2 || envelope[0] != 1 {
+		return "", errors.New("provider credential unavailable")
+	}
+	plain, err := s.secrets.Open(nil, nil, envelope[1:], []byte("provider_token/"+userID+"/"+connectionID))
+	if err != nil {
+		return "", errors.New("provider credential unavailable")
+	}
+	return string(plain), nil
+}
+
 type Input struct {
 	Name          string `json:"name"`
 	Code          string `json:"code"`
@@ -59,10 +73,12 @@ type Input struct {
 }
 
 type Connection struct {
-	ID       string `json:"id"`
-	Provider string `json:"provider"`
-	Status   string `json:"status"`
-	Token    string `json:"token"`
+	ID            string     `json:"id"`
+	Provider      string     `json:"provider"`
+	Status        string     `json:"status"`
+	Token         string     `json:"token"`
+	LastCheckedAt *time.Time `json:"last_checked_at"`
+	LastFailure   string     `json:"last_failure"`
 }
 
 type Merchant struct {

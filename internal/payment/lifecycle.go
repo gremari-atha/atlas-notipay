@@ -45,32 +45,18 @@ func (s *Service) advanceOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	now := s.now().UTC()
-	var webhook bool
-	if err := tx.QueryRow(ctx, `SELECT m.webhook_url<>'' FROM merchants m JOIN payments p ON p.merchant_id=m.id WHERE p.id=$1`, id).Scan(&webhook); err != nil {
-		return false, err
-	}
-	transition := func(status string, at time.Time) error {
-		p.Status, p.StatusVersion = status, p.StatusVersion+1
-		if _, err := tx.Exec(ctx, `UPDATE payments SET status=$2,status_version=$3 WHERE id=$1`, id, p.Status, p.StatusVersion); err != nil {
-			return err
-		}
-		return recordEvent(ctx, tx, p, at, webhook)
-	}
 	if p.Status == "pending" && !now.Before(p.ExpiresAt) {
-		if err := transition("verifying", p.ExpiresAt); err != nil {
+		if err := transition(ctx, tx, &p, "verifying", p.ExpiresAt); err != nil {
 			return false, err
 		}
 	}
 	if p.Status == "verifying" && !now.Before(p.CheckingEndsAt) {
-		if err := transition("expired", p.CheckingEndsAt); err != nil {
+		if err := transition(ctx, tx, &p, "expired", p.CheckingEndsAt); err != nil {
 			return false, err
 		}
 	}
 	if p.Status == "expired" || p.Status == "success" {
-		if _, err := tx.Exec(ctx, `DELETE FROM payment_allocations WHERE payment_id=$1`, id); err != nil {
-			return false, err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM payment_deadline_jobs WHERE payment_id=$1`, id); err != nil {
+		if err := releaseFinal(ctx, tx, id); err != nil {
 			return false, err
 		}
 	} else {
@@ -79,6 +65,28 @@ func (s *Service) advanceOne(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, tx.Commit(ctx)
+}
+
+// Both expiry and provider settlement use the same status/event finalization
+// inside their caller-owned transaction. Financial effects remain in settlement.
+func transition(ctx context.Context, tx pgx.Tx, p *Payment, status string, at time.Time) error {
+	var webhook bool
+	if err := tx.QueryRow(ctx, `SELECT m.webhook_url<>'' FROM merchants m JOIN payments p ON p.merchant_id=m.id WHERE p.id=$1`, p.ID).Scan(&webhook); err != nil {
+		return err
+	}
+	p.Status, p.StatusVersion = status, p.StatusVersion+1
+	if _, err := tx.Exec(ctx, `UPDATE payments SET status=$2,status_version=$3 WHERE id=$1`, p.ID, p.Status, p.StatusVersion); err != nil {
+		return err
+	}
+	return recordEvent(ctx, tx, *p, at, webhook)
+}
+
+func releaseFinal(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM payment_allocations WHERE payment_id=$1`, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM payment_deadline_jobs WHERE payment_id=$1`, id)
+	return err
 }
 
 // Run resumes overdue persisted work immediately on every process start. The

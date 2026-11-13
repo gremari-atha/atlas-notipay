@@ -1,5 +1,10 @@
 # Only the isolated browser harness uses host-controlled email/Google transports.
 services:
+  # Only the host-side fixture worker can reach this ephemeral loopback port.
+  postgres:
+    networks: [edge, internal]
+    ports:
+      - "127.0.0.1::5432"
   api:
     environment:
       GOOGLE_ISSUER_URL: ${GOOGLE_ISSUER_URL:?Controlled test issuer required}

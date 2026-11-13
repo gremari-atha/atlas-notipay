@@ -8,7 +8,7 @@ import (
 // Recent is a bounded dashboard preview. Integration filtering/cursor pagination
 // is a separate interface; this read never scans the entire payment history.
 func (s *Service) Recent(ctx context.Context, userID string) ([]Payment, error) {
-	rows, err := s.pool.Query(ctx, `SELECT snapshot,status,status_version FROM payments WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50`, userID)
+	rows, err := s.pool.Query(ctx, `SELECT snapshot,status,status_version FROM payment_details WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50`, userID)
 	if err != nil {
 		return nil, err
 	}

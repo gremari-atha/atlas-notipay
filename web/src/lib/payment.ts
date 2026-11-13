@@ -11,6 +11,13 @@ export type PublicPayment = {
 export type Payment = PublicPayment & {
   id: string; merchant_code: string; outlet_filter: string; mode: "payment_page"
   rate_percent: string; fee: number; payment_url: string
+  provider_evidence?: ProviderEvidence
+}
+export type ProviderEvidence = {
+  provider: string; connection_id: string; id: string; source_merchant_id: string
+  outlet_id: string; outlet_name: string; amount: number; currency: "IDR"; amount_basis: "gross"
+  status: "success"; raw_status: string; received_at: string; raw_time: string; time_meaning: "provider_received"; time_precision: string
+  provenance: { kind: "synthetic" | "authorized_capture"; reference: string; body_sha256: string }
 }
 export type PaymentInput = { merchant_code: string; amount: number; description: string }
 

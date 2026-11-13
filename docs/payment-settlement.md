@@ -1,0 +1,101 @@
+# Settlement pembayaran — tiket 09
+
+Implementasi ini menguji pengenalan pembayaran memakai **provider sintetis
+terkontrol**, bukan memverifikasi integrasi Shopee. Adapter Shopee HTTP tetap
+tiket 10. Binary/image produksi tidak mengimpor `provider/synthetic`, tidak
+menerima URL fixture, dan tidak menyediakan endpoint paksa sukses. Sampai
+adapter nyata tersedia, worker deployment hanya menjalankan deadline.
+
+## Batas modul
+
+- `provider.Adapter.Fetch(ctx, Request)` menerima provider, ID koneksi persisten,
+  kredensial terbaru, rentang waktu, dan cursor. Hasil halaman ternormalisasi
+  membawa identitas string, sumber/outlet, nominal IDR bruto, status dikenal,
+  waktu diterima beserta raw/presisi/makna, dan provenance/hash body.
+- `provider.Search` menyelesaikan seluruh pagination sebelum mengembalikan
+  `Result{Complete:true}`. Adapter harus mengenali terminal berdasarkan bukti
+  kontrak, bukan panjang halaman. Cursor berulang diperbolehkan dengan tuple
+  merchant/outlet/ID valid baru. Tuple progres bukan namespace konsumsi.
+- Timeout, penolakan kredensial, respons belum lengkap, dan error tidak dikenal
+  dibedakan. Data parsial dibuang. Batas pencarian: 100 halaman, 10.000 record,
+  20 detik; transport fixture membatasi body tiap halaman hingga 1 MiB.
+- `payment.Worker.Poll` menjalankan satu batch konkurensi terbatas (1–32,
+  melalui `WorkerConfig`; wiring produksi memilih 4). `Run` menjalankan batch
+  tersebut dan loop deadline secara independen. Browser/API baca tidak memanggil
+  adapter atau worker.
+
+## Penjadwalan dan fencing
+
+Pembuatan pembayaran menyimpan pekerjaan koneksi dalam commit yang sama. Due
+awal tersebar 1–9.999 ms menurut hash ID koneksi; satu pekerjaan dipakai bersama
+semua Merchant/transaksi pada koneksi tersebut. Hanya koneksi yang masih punya
+pembayaran aktif dengan jendela tersisa yang diambil. Pekerjaan idle tetap
+tersimpan tetapi tidak memicu HTTP.
+
+Claim PostgreSQL memakai `FOR UPDATE SKIP LOCKED`, generasi monotonik dan lease
+30 detik. Claim commit **sebelum** HTTP; tidak ada transaksi/lock/koneksi pool
+yang ditahan selama HTTP. Batas seluruh attempt 25 detik, termasuk menunggu lock
+database; batas HTTP 20 detik menyisakan waktu untuk penerapan;
+lease tidak diperpanjang untuk melegalkan hasil lambat. Penerapan memeriksa ulang
+generasi, versi kredensial dan lease setelah lock, lalu memeriksa batas lease
+dan seluruh jendela settlement sekali lagi sebelum commit. Hasil stale dibuang.
+
+Sesudah hasil lengkap, due berikutnya 10 detik dari awal penerapan. Gangguan
+memakai backoff 10, 20, 40, 80, 160, maksimal 320 detik. Kredensial ditolak
+menghentikan pengambilan token yang sama; rotasi pada modul pengelolaan koneksi
+harus menaikkan `credential_version` dan mengembalikan kondisi `untested`.
+Kondisi sehat hanya ditetapkan setelah pencarian lengkap berhasil. API privat
+menyajikan `status`, `last_checked_at`, dan `last_failure` tanpa error/body/token
+mentah. Kegagalan satu koneksi tidak membatalkan hasil koneksi lain.
+
+Rentang pencarian selalu mengulang minimum waktu dibuat sampai maksimum expiry
+transaksi aktif, dengan overlap satu detik di kedua sisi. Tidak ada checkpoint
+yang melompati bukti yang terlambat muncul. Batas waktu pembayaran tetap
+`[created_at, expires_at)` dan penerapan harus sebelum `checking_ends_at`.
+
+## Satu commit finansial
+
+Pencocokan memerlukan provider/koneksi yang sama, outlet persis bila difilter,
+status sukses dikenal, nominal total tepat, dan waktu dalam rentang. Tidak ada
+agregasi pembayaran kecil. Semua halaman harus lengkap sebelum memilih waktu
+terawal, kemudian ID menurut urutan string Go yang deterministik.
+
+Commit sukses menyimpan konsumsi unik `(provider, connection_id, provider_id)`,
+bukti minimum immutable, debit `service_fee/<payment_id>`, perubahan saldo,
+status/version, event immutable/outbox bila relevan, pelepasan nominal, dan
+penghapusan pekerjaan deadline. Bonus/biaya memakai lock akun Kredit yang sama.
+Tidak ada pemeriksaan kecukupan baru pada settlement: saldo 1.000 dengan dua
+biaya 750 menjadi −500. Pembuatan baru menolak saldo yang tidak cukup; riwayat
+tetap dapat dibaca.
+
+Perubahan dari saldo nonnegatif menjadi negatif menyimpan `user_notifications`
+dengan jenis `negative_balance`, sumber unik, waktu dan tautan transaksi dalam
+commit yang sama. Inbox/read-state UI tetap tiket 18; kejadian finansial tidak
+ditunda sampai inbox tersedia. Koreksi/pembelian Kredit tetap tiket selanjutnya.
+
+Bukti terlihat sebagai `provider_evidence` pada detail/dashboard pemilik dan
+event sukses. Halaman Pembayar hanya membaca status/nominal publik, bukan bukti
+privat. Label sintetis ditampilkan jelas pada detail; bukan klaim Shopee nyata.
+
+## Pengujian
+
+```sh
+go test -race ./tests -run '^TestSettlement' -count=1
+go test -race ./internal/provider/synthetic -count=1
+node web/scripts/test-stack.mjs tests/payment.spec.ts
+make test
+```
+
+HTTP memakai PostgreSQL 18, clock terkontrol, adapter HTTP sintetis, serta worker
+yang sama dengan wiring produksi. Cakupan meliputi pagination/kandidat/limit,
+duplikasi dan rotasi token, lease takeover, lock saldo melewati deadline/lease,
+race expiry, retry setelah rollback/restart, saldo negatif dan fault notifikasi,
+isolasi gangguan koneksi, serta idle/read tanpa polling provider.
+
+Harness browser membangun `tests/fixtures/settlement-worker` pada host dan
+memasangnya ke database Compose tes melalui port loopback ephemeral. Konfigurasi
+`web/tests/compose.fixture.yaml` saja yang menambah jaringan/port database itu;
+Compose produksi tetap internal tanpa port PostgreSQL. Endpoint fixture hanya
+terikat loopback dan konfigurasi record memakai kunci disposable. Setelah
+restart database/API/web, worker fixture dimulai ulang dengan state bisnis sama.
+Tidak ada kredensial atau pembayaran Shopee nyata pada suite ini.

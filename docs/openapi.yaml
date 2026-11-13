@@ -821,6 +821,34 @@ components:
             fee: { type: integer, format: int64, description: Half-up principal times tariff; no hold or deduction at creation/expiry. }
             payment_url: { type: string, format: uri }
             qris_payload: { type: string, description: Original saved dynamic QRIS retained for history even after expiry; never regenerate on retry. }
+            provider_evidence: { $ref: '#/components/schemas/ProviderEvidence' }
+    ProviderEvidence:
+      type: object
+      description: Immutable minimum evidence retained on success, owner-only. Synthetic provenance is controlled test data, never live Shopee verification. Identity consumption uses provider + persistent connection_id + exact string id.
+      required: [provider, connection_id, id, source_merchant_id, outlet_id, outlet_name, amount, currency, amount_basis, status, raw_status, received_at, raw_time, time_meaning, time_precision, provenance]
+      properties:
+        provider: { type: string }
+        connection_id: { type: string }
+        id: { type: string, description: Original string; preserve leading zeros and full precision. }
+        source_merchant_id: { type: string }
+        outlet_id: { type: string }
+        outlet_name: { type: string }
+        amount: { type: integer, format: int64 }
+        currency: { const: IDR }
+        amount_basis: { const: gross }
+        status: { const: success }
+        raw_status: { type: string }
+        received_at: { type: string, format: date-time }
+        raw_time: { type: string }
+        time_meaning: { const: provider_received }
+        time_precision: { type: string, description: 'Resolution of the provider timestamp, not a guarantee of clock accuracy.' }
+        provenance:
+          type: object
+          required: [kind, reference, body_sha256]
+          properties:
+            kind: { type: string, enum: [synthetic, authorized_capture] }
+            reference: { type: string }
+            body_sha256: { type: string, pattern: '^[0-9a-fA-F]{64}$' }
     AdminSession:
       type: object
       required: [authenticated, totp_initialized, generation, expires_at]
@@ -857,12 +885,14 @@ components:
         webhook_url: { type: string, maxLength: 2048, default: '', description: Empty or absolute HTTP/HTTPS URL without credentials or fragment. Not contacted on save. }
     ProviderConnection:
       type: object
-      required: [id, provider, status, token]
+      required: [id, provider, status, token, last_checked_at, last_failure]
       properties:
         id: { type: string }
         provider: { const: shopeepay }
         status: { type: string, enum: [untested, healthy, temporary_failure, credentials_rejected] }
         token: { const: '********', description: Always masked; not a reusable credential. }
+        last_checked_at: { type: [string, 'null'], format: date-time }
+        last_failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified], description: Safe normalized failure code only; cleared after complete successful access. }
     Merchant:
       type: object
       required: [id, name, code, qris_payload, connection, outlet_filter, unique_code_min, unique_code_max, whatsapp, webhook_url, webhook_secret, archived]

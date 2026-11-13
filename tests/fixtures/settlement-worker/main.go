@@ -1,0 +1,42 @@
+// This executable is built ONLY by the browser test harness. Production images
+// copy cmd/ and internal/, not tests/; no fixture endpoint or adapter can be
+// enabled by changing the production notipay environment.
+package main
+
+import (
+	"atlas-notipay/internal/merchant"
+	"atlas-notipay/internal/payment"
+	"atlas-notipay/internal/provider/synthetic"
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	config, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		panic("invalid fixture database configuration")
+	}
+	config.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		panic("fixture database unavailable")
+	}
+	defer pool.Close()
+	if err = pool.Ping(ctx); err != nil {
+		panic("fixture database unavailable")
+	}
+	credentials, err := merchant.New(pool, os.Getenv("SECRETS_ENCRYPTION_KEY"))
+	if err != nil {
+		panic("fixture encryption configuration invalid")
+	}
+	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: 2})
+	fmt.Println("ready")
+	worker.Run(ctx)
+}

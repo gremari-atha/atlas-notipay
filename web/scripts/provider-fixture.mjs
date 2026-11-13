@@ -1,0 +1,23 @@
+// Synthetic normalized evidence, NOT Shopee traffic or a production endpoint.
+import { createServer } from "node:http"
+
+const records = new Map()
+const server = createServer(async (request, response) => {
+  response.setHeader("Content-Type", "application/json")
+  if (request.method !== "POST") return response.writeHead(404).end("{}")
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  const data = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  if (request.url === "/records" && request.headers.authorization === `Bearer ${process.env.FIXTURE_KEY}`) {
+    if (data.provenance?.kind !== "synthetic") return response.writeHead(400).end("{}")
+    records.set(data.connection_id, data)
+    return response.end("{}")
+  }
+  if (request.url === "/search") {
+    const record = records.get(data.connection_id)
+    return response.end(JSON.stringify({ complete: true, records: record ? [record] : [] }))
+  }
+  response.writeHead(404).end("{}")
+})
+server.listen(0, "127.0.0.1", () => process.send({ port: server.address().port }))
+process.on("SIGTERM", () => server.close(() => process.exit(0)))

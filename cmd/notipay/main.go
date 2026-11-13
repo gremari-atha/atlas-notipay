@@ -117,11 +117,13 @@ func run() error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	slog.Info("notipay started", "mode", mode)
-	// Deadline processing is browser-independent. Provider jobs remain durable
-	// but are not fetched until the provider settlement ticket is implemented.
+	// No synthetic adapter is linked here; ticket 10 supplies the real adapter.
 	workerDone := make(chan struct{})
 	if mode == "worker" {
-		go func() { defer close(workerDone); payment.New(pool, "", nil).Run(ctx) }()
+		go func() {
+			defer close(workerDone)
+			payment.NewWorker(payment.New(pool, "", nil), merchants, nil, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
+		}()
 	} else {
 		close(workerDone)
 	}

@@ -1,8 +1,54 @@
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
 const staticQRIS = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
+
+test("synthetic provider settlement updates the payer and persists evidence and one service fee after reload", async ({ page, request, browser }) => {
+  test.skip(!process.env.TEST_PROVIDER_URL, "Requires isolated synthetic provider worker")
+  const email = `settlement.${randomBytes(8).toString("hex")}@example.test`
+  const headers = { Origin: process.env.TEST_ORIGIN! }
+  expect((await page.request.post("/api/v1/auth/register", { headers, data: { email, password: "correct horse battery staple" } })).status()).toBe(201)
+  const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
+  const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
+  expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
+  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Settlement", code: "settlement", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "synthetic-only-not-shopee", whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })
+  const merchant = (await onboarded.json()).data
+  const created = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "settlement", amount: 25100 } })
+  const payment = (await created.json()).data
+  const context = await browser.newContext()
+  const payer = await context.newPage()
+  try {
+    await payer.goto(payment.payment_url)
+    await expect(payer.getByRole("img", { name: "QRIS pembayaran" })).toBeVisible()
+    const id = `0009007199254740993-${randomBytes(4).toString("hex")}`
+    const seeded = await request.post(`${process.env.TEST_PROVIDER_URL}/records`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: {
+      provider: "shopeepay", connection_id: merchant.connection.id, id, source_merchant_id: "synthetic-account", outlet_id: "synthetic-outlet", outlet_name: "Toko Settlement",
+      amount: 25107, currency: "IDR", amount_basis: "gross", status: "success", raw_status: "synthetic_success", received_at: payment.created_at,
+      raw_time: payment.created_at, time_meaning: "provider_received", time_precision: "1us",
+      provenance: { kind: "synthetic", reference: "browser-fixture-ticket-09", body_sha256: createHash("sha256").update("synthetic browser evidence, not Shopee").digest("hex") },
+    } })
+    expect(seeded.ok()).toBe(true)
+    await expect(payer.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible({ timeout: 25000 })
+    await expect(payer.getByRole("img", { name: "QRIS pembayaran" })).toHaveCount(0)
+    await payer.reload()
+    await expect(payer.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible()
+    await page.goto(`/transaksi/${payment.id}`)
+    await expect(page.getByText(id, { exact: true })).toBeVisible()
+    await expect(page.getByText("Bukti uji sintetis — bukan verifikasi Shopee", { exact: true })).toBeVisible()
+    const fee = process.env.TEST_STAGE === "restarted" ? 220 : 126
+    await expect(page.getByText(`Biaya layanan tersimpan: ${fee} Kredit`, { exact: false })).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(id, { exact: true })).toBeVisible()
+    await page.goto("/dashboard")
+    await expect(page.getByTestId("credit-balance")).toHaveText(process.env.TEST_STAGE === "restarted" ? "780 Kredit" : "874 Kredit")
+    await expect(page.getByTestId("credit-history").getByText("Biaya layanan", { exact: true })).toHaveCount(1)
+    await expect(page.getByTestId("credit-history").getByText(`-${fee} Kredit`, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId("credit-history").getByText("Biaya layanan", { exact: true })).toHaveCount(1)
+    expect(await payer.content()).not.toContain(id) // Provider evidence stays owner-only.
+  } finally { await context.close() }
+})
 
 test("dashboard retries a lost payment response with one intent and shares a public QRIS", async ({ page, request, browser }, info) => {
   test.skip(!process.env.TEST_EMAIL_URL, "Requires isolated email fixture")
