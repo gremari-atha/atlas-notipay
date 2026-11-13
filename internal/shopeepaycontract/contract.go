@@ -146,7 +146,7 @@ func Replay(pages []Page, rules Rules, namespace string) Report {
 			if json.Unmarshal(item, &record) != nil || record == nil {
 				return incomplete
 			}
-			transactions = append(transactions, inspect(item, rules, namespace, evidence))
+			transactions = append(transactions, inspect(record, rules, namespace, evidence))
 		}
 		if string(data["next_position"]) == "null" || json.Unmarshal(data["next_position"], &cursor) != nil {
 			return incomplete
@@ -220,9 +220,7 @@ func uniqueValue(decoder *json.Decoder, depth int) bool {
 	return err == nil // json.Valid already checked matching delimiters.
 }
 
-func inspect(raw json.RawMessage, rules Rules, namespace string, evidence Evidence) Transaction {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &fields)
+func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, evidence Evidence) Transaction {
 	tx := Transaction{
 		Source:   Source{Provider: "shopeepay", Namespace: namespace},
 		RawID:    fields["transactionId"],

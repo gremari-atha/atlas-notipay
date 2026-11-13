@@ -13,6 +13,27 @@ import (
 	"atlas-notipay/internal/shopeepaycontract"
 )
 
+type fixture[T any] struct {
+	Evidence shopeepaycontract.Evidence `json:"evidence"`
+	Cases    []T                        `json:"cases"`
+}
+
+func loadFixture[T any](t *testing.T, path string) fixture[T] {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result fixture[T]
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Evidence.Kind != "synthetic" || result.Evidence.Reference == "" || len(result.Cases) == 0 {
+		t.Fatal("missing fixture provenance/cases")
+	}
+	return result
+}
+
 func inspectRecord(t *testing.T, fields map[string]json.RawMessage, rules shopeepaycontract.Rules) shopeepaycontract.Transaction {
 	t.Helper()
 	record := map[string]json.RawMessage{
@@ -39,26 +60,13 @@ func inspectRecord(t *testing.T, fields map[string]json.RawMessage, rules shopee
 }
 
 func TestReplayRequiresAllPagesAndDoesNotGuessCredentialRejection(t *testing.T) {
-	body, err := os.ReadFile("testdata/replay-cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Evidence shopeepaycontract.Evidence `json:"evidence"`
-		Cases    []struct {
-			Name     string                   `json:"name"`
-			Pages    []shopeepaycontract.Page `json:"pages"`
-			Complete bool                     `json:"complete"`
-			Failure  string                   `json:"failure"`
-			Count    int                      `json:"count"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(body, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.Evidence.Kind != "synthetic" || fixture.Evidence.Reference == "" || len(fixture.Cases) == 0 {
-		t.Fatal("missing fixture provenance/cases")
-	}
+	fixture := loadFixture[struct {
+		Name     string                   `json:"name"`
+		Pages    []shopeepaycontract.Page `json:"pages"`
+		Complete bool                     `json:"complete"`
+		Failure  string                   `json:"failure"`
+		Count    int                      `json:"count"`
+	}](t, "testdata/replay-cases.json")
 	for _, test := range fixture.Cases {
 		t.Run(test.Name, func(t *testing.T) {
 			for index := range test.Pages {
@@ -80,26 +88,13 @@ func TestReplayRequiresAllPagesAndDoesNotGuessCredentialRejection(t *testing.T) 
 }
 
 func TestTimestampUnitPrecisionAndMeaningRemainSeparate(t *testing.T) {
-	body, err := os.ReadFile("testdata/time-cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Evidence shopeepaycontract.Evidence `json:"evidence"`
-		Cases    []struct {
-			Name      string          `json:"name"`
-			Raw       json.RawMessage `json:"raw"`
-			Unit      string          `json:"unit"`
-			Precision string          `json:"precision"`
-			Want      string          `json:"want"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(body, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.Evidence.Kind != "synthetic" || fixture.Evidence.Reference == "" || len(fixture.Cases) == 0 {
-		t.Fatal("missing fixture provenance/cases")
-	}
+	fixture := loadFixture[struct {
+		Name      string          `json:"name"`
+		Raw       json.RawMessage `json:"raw"`
+		Unit      string          `json:"unit"`
+		Precision string          `json:"precision"`
+		Want      string          `json:"want"`
+	}](t, "testdata/time-cases.json")
 	for _, test := range fixture.Cases {
 		t.Run(test.Name, func(t *testing.T) {
 			tx := inspectRecord(t, map[string]json.RawMessage{"createTime": test.Raw}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: test.Unit})
@@ -118,23 +113,10 @@ func TestTimestampUnitPrecisionAndMeaningRemainSeparate(t *testing.T) {
 }
 
 func TestStatusMappingIsProvisionalAndUnknownDoesNotBecomeSuccess(t *testing.T) {
-	body, err := os.ReadFile("testdata/status-cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Evidence shopeepaycontract.Evidence `json:"evidence"`
-		Cases    []struct {
-			Raw  json.RawMessage `json:"raw"`
-			Want string          `json:"want"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(body, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.Evidence.Kind != "synthetic" || fixture.Evidence.Reference == "" || len(fixture.Cases) == 0 {
-		t.Fatal("missing fixture provenance/cases")
-	}
+	fixture := loadFixture[struct {
+		Raw  json.RawMessage `json:"raw"`
+		Want string          `json:"want"`
+	}](t, "testdata/status-cases.json")
 	for index, test := range fixture.Cases {
 		t.Run(strconv.Itoa(index), func(t *testing.T) {
 			tx := inspectRecord(t, map[string]json.RawMessage{"status": test.Raw}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "integer", TimeUnit: "seconds"})
@@ -152,26 +134,13 @@ func TestStatusMappingIsProvisionalAndUnknownDoesNotBecomeSuccess(t *testing.T) 
 }
 
 func TestAmountRulesNeverGuessSeparatorsOrJSONTypes(t *testing.T) {
-	body, err := os.ReadFile("testdata/amount-cases.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Evidence shopeepaycontract.Evidence `json:"evidence"`
-		Cases    []struct {
-			Name   string          `json:"name"`
-			Raw    json.RawMessage `json:"raw"`
-			Type   string          `json:"type"`
-			Format string          `json:"format"`
-			Want   *int64          `json:"want"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(body, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	if fixture.Evidence.Kind != "synthetic" || fixture.Evidence.Reference == "" || len(fixture.Cases) == 0 {
-		t.Fatal("missing fixture provenance/cases")
-	}
+	fixture := loadFixture[struct {
+		Name   string          `json:"name"`
+		Raw    json.RawMessage `json:"raw"`
+		Type   string          `json:"type"`
+		Format string          `json:"format"`
+		Want   *int64          `json:"want"`
+	}](t, "testdata/amount-cases.json")
 	for _, test := range fixture.Cases {
 		t.Run(test.Name, func(t *testing.T) {
 			tx := inspectRecord(t, map[string]json.RawMessage{"amount": test.Raw}, shopeepaycontract.Rules{AmountType: test.Type, AmountFormat: test.Format, TimeUnit: "seconds"})
@@ -288,11 +257,11 @@ func TestReplayRejectsMalformedOrUnboundedInput(t *testing.T) {
 	}
 	pages := make([]shopeepaycontract.Page, 101)
 	for index := range pages {
-		request, next := "", "cursor-1"
+		request := ""
 		if index > 0 {
 			request = "cursor-" + strconv.Itoa(index)
 		}
-		next = "cursor-" + strconv.Itoa(index+1)
+		next := "cursor-" + strconv.Itoa(index+1)
 		if index == len(pages)-1 {
 			next = ""
 		}

@@ -37,3 +37,16 @@ Kode `200020` dari dokumentasi gateway tidak diklasifikasikan sebagai penolakan
 token terverifikasi. Status needs-info menunggu bundle tersanitasi yang dirinci
 di dokumen; tiket ini tidak selesai, tiket 10 tetap terblokir, dan tiket 09 dapat
 berjalan dengan provider uji terkontrol.
+
+### 2026-11-13 — Review dan validasi
+
+- Review terhadap baseline `ac37db7`: Standards tidak menemukan pelanggaran
+  terdokumentasi; 2 temuan heuristik duplikasi (decoding record dan setup
+  fixture) dirapikan. Spec tidak menemukan cacat dalam scope offline yang
+  disetujui; kekurangan bukti eksternal tetap blocker, bukan kelulusan live.
+- `make test-provider` lulus dengan race detector sesudah perapian.
+- Suite penuh `make test` lulus: Go vet, TypeScript, seluruh tes Go/race termasuk
+  HTTP/PostgreSQL nyata, dan browser 9 tes awal + 9 setelah restart/perubahan
+  fixture + 1 ketika database berhenti.
+- Tidak ada kredensial diberikan atau request Shopee dijalankan. Status tetap
+  needs-info sampai bukti berwenang tersedia.
