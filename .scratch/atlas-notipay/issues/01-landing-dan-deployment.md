@@ -25,8 +25,9 @@ Status: ready-for-agent
 
 - Jalur produksi, demo lokal, dan konfigurasi dijelaskan di [README](../../../README.md); kontrak awal di [OpenAPI](../../../docs/openapi.yaml).
 - Seam HTTP Go/PostgreSQL nyata dan browser melalui Caddy disetujui sebelum pengujian. Baseline review: `9a9c8bf`.
-- `make test` lulus: Go vet, TypeScript, 3 tes HTTP (harness dan binary memakai race detector), serta 17 eksekusi browser (8 awal, 8 sesudah perubahan tarif/restart kelima service, 1 saat database mati).
+- `make test` lulus: Go vet, TypeScript, 3 tes HTTP (harness dan binary memakai race detector), serta 19 eksekusi browser (9 awal, 9 sesudah perubahan tarif/restart kelima service, 1 saat database mati).
 - Browser membuktikan SSR tanpa JS, aset/font dan hydration, API 404 JSON, refresh tarif melalui Go, tema/keyboard, viewport 360/768/1440, dan axe WCAG A/AA pada empat halaman dalam light/dark. Screenshot light/dark juga diperiksa.
 - Konfigurasi tarif berubah dari fixture `0.500000` menjadi `0.875000` dan tetap terbaca melalui API/SSR/browser sesudah restart. Error database tidak menampilkan tarif fallback. Tidak ada mock database atau endpoint mutasi khusus tes.
 - PostgreSQL dan state Caddy memakai volume bernama. Uji lokal tidak menerbitkan sertifikat publik atau memverifikasi TLS/domain produksi.
 - Registrasi, pembayaran, adapter live ShopeePay, editor Admin, serta cleanup retensi tetap berada pada tiket berikutnya. Kontak operator opsional dan identitas legal tidak dikarang.
+- Review dua sumbu terhadap baseline menemukan 3 judgement call Standards (routing berulang, resolver tema duplikat, styling daftar global) serta 1 bug Spec (tema tersimpan sempat ditimpa tema sistem saat hydration). Semuanya diperbaiki; regresi hydration dibuktikan gagal sebelum perbaikan dan lulus sesudahnya. Full suite diulang setelah perbaikan.

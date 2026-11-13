@@ -18,6 +18,34 @@ type APIError struct {
 }
 
 func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
+	prefix := "/api"
+	state := "ready"
+	if mode == "worker" {
+		prefix = ""
+		state = "idle"
+	}
+	// Register each path and its behavior together; the common HTTP wrapper owns
+	// methods, errors, request identifiers, and serialization for every endpoint.
+	routes := map[string]func(context.Context) (any, error){
+		prefix + "/health/live": func(context.Context) (any, error) {
+			return map[string]string{"status": "alive", "service": mode}, nil
+		},
+		prefix + "/health/ready": func(ctx context.Context) (any, error) {
+			if _, err := operations.ReadSettings(ctx, pool); err != nil {
+				return nil, err
+			}
+			return map[string]string{"status": state, "service": mode, "database": "ready"}, nil
+		},
+	}
+	if mode == "api" {
+		routes["/api/v1/public/settings"] = func(ctx context.Context) (any, error) {
+			settings, err := operations.ReadSettings(ctx, pool)
+			return struct {
+				operations.Settings
+				SupportEmail string `json:"support_email,omitempty"`
+			}{settings, supportEmail}, err
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := rand.Text()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -28,13 +56,8 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{code, message, requestID}})
 		}
-		prefix := "/api"
-		if mode == "worker" {
-			prefix = ""
-		}
-		path := r.URL.Path
-		known := path == prefix+"/health/live" || path == prefix+"/health/ready" || (mode == "api" && path == "/api/v1/public/settings")
-		if !known {
+		endpoint, found := routes[r.URL.Path]
+		if !found {
 			fail(404, "not_found", "Endpoint tidak ditemukan.")
 			return
 		}
@@ -43,28 +66,13 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string) http.Handler {
 			fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 			return
 		}
-		if path == prefix+"/health/live" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"status": "alive", "service": mode}})
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		settings, err := operations.ReadSettings(ctx, pool)
+		data, err := endpoint(ctx)
 		if err != nil {
 			fail(503, "database_unavailable", "Konfigurasi layanan belum tersedia. Silakan coba lagi.")
 			return
 		}
-		if path == prefix+"/health/ready" {
-			state := "ready"
-			if mode == "worker" {
-				state = "idle"
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"status": state, "service": mode, "database": "ready"}})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": struct {
-			operations.Settings
-			SupportEmail string `json:"support_email,omitempty"`
-		}{settings, supportEmail}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
 }

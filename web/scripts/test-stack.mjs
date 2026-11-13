@@ -34,11 +34,15 @@ function publicOrigin() {
   return `http://${published}`
 }
 
+function browserTests() {
+  run("npm", ["run", "test:browser", ...(process.argv.length > 2 ? ["--", ...process.argv.slice(2)] : [])], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+}
+
 try {
   compose("up", "--build", "--detach", "--wait", "--wait-timeout", "120")
   env.TEST_ORIGIN = publicOrigin()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
-  run("npm", ["run", "test:browser"], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+  browserTests()
 
   // Fixture setup only: no admin mutation endpoint is added just for tests.
   compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", "UPDATE global_settings SET rate_percent=0.875, payment_expiry_seconds=1200 WHERE singleton")
@@ -51,7 +55,7 @@ try {
   env.TEST_EXPIRY_SECONDS = "1200"
   env.TEST_STAGE = "restarted"
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
-  run("npm", ["run", "test:browser"], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+  browserTests()
 
   compose("stop", "postgres")
   env.TEST_OUTAGE = "1"

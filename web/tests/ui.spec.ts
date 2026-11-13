@@ -1,6 +1,26 @@
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
+test("saved theme is never replaced by the opposite system theme during hydration", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.addInitScript(() => {
+    localStorage.setItem("atlas-theme", "dark")
+    const history: string[] = []
+    Object.defineProperty(window, "themeHistory", { value: history })
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.target === document.documentElement) {
+          history.push(record.oldValue ?? "", document.documentElement.className)
+        }
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true })
+  })
+  await page.goto("/")
+  await expect(page.getByRole("button", { name: "Tema gelap" })).toHaveAttribute("aria-pressed", "true")
+  const history = await page.evaluate(() => Reflect.get(window, "themeHistory") as string[])
+  expect(history).not.toContain("light")
+})
+
 test("theme supports keyboard selection, persistence, and live system changes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" })
   await page.goto("/")

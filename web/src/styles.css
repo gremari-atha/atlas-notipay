@@ -75,8 +75,8 @@
   .section-heading { @apply mt-3 text-3xl leading-tight font-bold tracking-tight; }
   .eyebrow { @apply text-xs font-semibold tracking-widest text-primary; }
   .step-number { @apply font-heading text-3xl font-bold text-primary; }
-  ol h3 { @apply font-semibold; }
-  ol p { @apply text-sm leading-relaxed text-muted-foreground; }
+  #cara-kerja h3 { @apply font-semibold; }
+  #cara-kerja ol p { @apply text-sm leading-relaxed text-muted-foreground; }
   .legal-content { @apply flex max-w-3xl flex-col gap-5 leading-relaxed; }
   .legal-content h1 { @apply text-3xl font-bold; }
   .legal-content h2 { @apply mt-4 text-xl font-semibold; }

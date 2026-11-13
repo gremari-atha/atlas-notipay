@@ -4,31 +4,40 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
 type Theme = "light" | "dark" | "system"
 
-export const themeScript = `(() => { try { const t = localStorage.getItem('atlas-theme'); const p = t === 'light' || t === 'dark' ? t : 'system'; document.documentElement.classList.add(p === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : p); } catch {} })()`
+// Keep these functions closure-free: the document bootstrap uses the same
+// implementation before React hydrates, without a second theme resolver.
+function savedTheme(): Theme {
+  try {
+    const value = localStorage.getItem("atlas-theme")
+    if (value === "light" || value === "dark") return value
+  } catch { /* The system preference is also usable without browser storage. */ }
+  return "system"
+}
+
+function applyTheme(theme: Theme) {
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+  document.documentElement.classList.toggle("dark", dark)
+  document.documentElement.classList.toggle("light", !dark)
+}
+
+export const themeScript = `(${applyTheme.toString()})((${savedTheme.toString()})());`
 
 export function ThemePicker() {
-  const [theme, setTheme] = useState<Theme>("system")
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("atlas-theme")
-      if (saved === "dark" || saved === "light" || saved === "system") setTheme(saved)
-    } catch { /* Theme remains usable when browser storage is blocked. */ }
-  }, [])
+  const [theme, setTheme] = useState<Theme | null>(null)
+  useEffect(() => { setTheme(savedTheme()) }, [])
 
   useEffect(() => {
+    // Preserve the bootstrap selection until storage initialization completes.
+    if (theme === null) return
     const media = window.matchMedia("(prefers-color-scheme: dark)")
-    const apply = () => {
-      const dark = theme === "dark" || (theme === "system" && media.matches)
-      document.documentElement.classList.toggle("dark", dark)
-      document.documentElement.classList.toggle("light", !dark)
-    }
+    const apply = () => applyTheme(theme)
     apply()
     media.addEventListener("change", apply)
     return () => media.removeEventListener("change", apply)
   }, [theme])
 
   return (
-    <ToggleGroup aria-label="Tema tampilan" value={[theme]} variant="outline" onValueChange={(values) => {
+    <ToggleGroup aria-label="Tema tampilan" value={[theme ?? "system"]} variant="outline" onValueChange={(values) => {
       const value = values[0]
       if (value !== "light" && value !== "dark" && value !== "system") return
       setTheme(value)
