@@ -1,0 +1,17 @@
+{
+  "code": 0,
+  "data": {
+    "list": [
+      {
+        "transactionId": "000900719925474099312345",
+        "displayTransactionId": "DISPLAY-SYNTHETIC-1",
+        "storeName": "OUTLET-SYNTHETIC",
+        "amount": "15000",
+        "status": 3,
+        "createTime": 1794400000
+      }
+    ],
+    "next_position": "",
+    "totalNetSales": "14900"
+  }
+}

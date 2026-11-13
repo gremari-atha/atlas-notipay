@@ -1,0 +1,50 @@
+{
+  "evidence": {"kind": "synthetic", "reference": "spec.md#7-polling-provider-dan-ketahanan-worker; conservative offline protocol hypotheses, not captures"},
+  "cases": [
+    {"name": "explicit terminal empty list", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}}], "complete": true, "count": 0},
+    {"name": "short page with cursor continues", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "Z", "amount": "15000", "status": 3, "createTime": 1794400001}], "next_position": "cursor-2"}}},
+      {"request_cursor": "cursor-2", "http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "amount": "15000", "status": 3, "createTime": 1794400000}], "next_position": ""}}}
+    ], "complete": true, "count": 2},
+    {"name": "empty page with cursor continues", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": "cursor-2"}}},
+      {"request_cursor": "cursor-2", "http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}}
+    ], "complete": true, "count": 0},
+    {"name": "remaining cursor is not complete", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A"}], "next_position": "more"}}}], "failure": "incomplete"},
+    {"name": "repeated cursor cannot later recover", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": "same"}}},
+      {"request_cursor": "same", "http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}}
+    ], "failure": "incomplete"},
+    {"name": "cursor sequence mismatch", "pages": [{"request_cursor": "unexpected", "http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "extra page after terminal", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}},
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": ""}}}
+    ], "failure": "incomplete"},
+    {"name": "missing cursor", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": []}}}], "failure": "incomplete"},
+    {"name": "null cursor", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": null}}}], "failure": "incomplete"},
+    {"name": "numeric cursor", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [], "next_position": 123}}}], "failure": "incomplete"},
+    {"name": "missing list", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"next_position": ""}}}], "failure": "incomplete"},
+    {"name": "null list", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": null, "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "object list", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": {}, "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "null data", "pages": [{"http_status": 200, "body": {"code": 0, "data": null}}], "failure": "incomplete"},
+    {"name": "missing application code", "pages": [{"http_status": 200, "body": {"data": {"list": [], "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "wrong code type", "pages": [{"http_status": 200, "body": {"code": "0", "data": {"list": [], "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "unknown app error", "pages": [{"http_status": 200, "body": {"code": 123456, "msg": "SENSITIVE-EXAMPLE-DO-NOT-ECHO"}}], "failure": "unclassified"},
+    {"name": "third-party token code is not verified", "pages": [{"http_status": 200, "body": {"code": 200020, "msg": "SENSITIVE-EXAMPLE-DO-NOT-ECHO"}}], "failure": "unclassified"},
+    {"name": "401 alone is not credential proof", "pages": [{"http_status": 401, "body": {"code": 200020}}], "failure": "unclassified"},
+    {"name": "403 alone is not credential proof", "pages": [{"http_status": 403, "body": {}}], "failure": "unclassified"},
+    {"name": "rate limited", "pages": [{"http_status": 429, "body": {}}], "failure": "temporary"},
+    {"name": "server failure", "pages": [{"http_status": 503, "body": {}}], "failure": "temporary"},
+    {"name": "request timeout", "pages": [{"http_status": 408, "body": {}}], "failure": "temporary"},
+    {"name": "transport timeout", "pages": [{"transport_failure": true}], "failure": "temporary"},
+    {"name": "unknown HTTP status", "pages": [{"http_status": 418, "body": {}}], "failure": "unclassified"},
+    {"name": "late page failure discards previous observations", "pages": [
+      {"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "amount": "15000", "status": 3, "createTime": 1794400000}], "next_position": "second"}}},
+      {"request_cursor": "second", "http_status": 502, "body": {}}
+    ], "failure": "temporary"},
+    {"name": "malformed record invalidates search", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [null], "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "duplicate status is ambiguous", "pages": [{"http_status": 200, "body": {"code": 0, "data": {"list": [{"transactionId": "A", "status": 4, "status": 3}], "next_position": ""}}}], "failure": "incomplete"},
+    {"name": "duplicate application code", "pages": [{"http_status": 200, "body": {"code": 12, "code": 0, "data": {"list": [], "next_position": ""}}}], "failure": "incomplete"}
+  ]
+}

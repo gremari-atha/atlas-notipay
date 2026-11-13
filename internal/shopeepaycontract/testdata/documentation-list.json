@@ -1,0 +1,17 @@
+{
+  "code": 0,
+  "data": {
+    "list": [
+      {
+        "transactionId": "EXAMPLE_ID",
+        "displayTransactionId": "EXAMPLE_DISPLAY_ID",
+        "storeName": "EXAMPLE_STORE_OUTLET_NAME",
+        "amount": "15.000",
+        "status": 3,
+        "createTime": 1794400000
+      }
+    ],
+    "next_position": "EXAMPLE_CURSOR",
+    "totalNetSales": "15000"
+  }
+}

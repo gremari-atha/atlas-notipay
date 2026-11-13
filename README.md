@@ -100,6 +100,7 @@ Lengkapi domain, kontak, identitas legal, kredensial produksi, backup, firewall,
 
 ## Kontrak dan acuan
 
+- [Kontrak investigasi ShopeePay dan blocker tiket 02](docs/shopeepay-contract.md): `make test-provider` menjalankan fixture offline. Belum ada capture berwenang; parser percobaan tidak dipakai API/worker dan bukan verifikasi pembayaran nyata.
 - [OpenAPI fondasi](docs/openapi.yaml): konfigurasi publik dan error stabil dengan `request_id`/header `X-Request-ID`.
 - [Spesifikasi kanonis](.scratch/atlas-notipay/spec.md), [glosarium](GLOSSARY.md).
 - Privasi mencantumkan retensi yang disepakati; penerapan cleanup data produk berada pada tiket 27, bukan pekerjaan idle worker di tiket ini.
