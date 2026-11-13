@@ -55,8 +55,7 @@ Tidak ada halaman akhir rekaan atau modifikasi cursor capture. HTTP status
 respons list tidak dicantumkan di laporan; wrapper replay memakai 200 sebagai
 asumsi transport untuk inspeksi body, bukan capture header. Status 200 error
 token memang dinyatakan eksplisit. Contoh shell pada laporan tidak dijalankan.
-Commit asli dari
-`server.readable.js` pada riset lokal tidak diketahui; commit README upstream di
+Commit asli dari `server.readable.js` pada riset lokal tidak diketahui; commit README upstream di
 atas tidak diklaim sebagai sumber rekonstruksi tersebut. Klaim testing pada
 `research-docs/README.md` tidak disertai artefak yang dapat diperiksa ulang;
 spesifikasi kanonis §17 tetap menjadi acuan.
@@ -245,8 +244,8 @@ cursor request/response, versi portal bila tersedia, dan referensi skenario:
    kedaluwarsa/dicabut, dan pemulihan sesudah rotasi; pola invalid token HTTP 200
    + code 200020 sudah diberikan, tidak perlu mengirim ulang sampel identik.
    Catat apakah token invalid karena diubah, kedaluwarsa, atau dicabut, serta
-   simpan status HTTP + code
-   beserta pengamatan yang membuktikan penyebab. 429/5xx/timeout tidak disamakan
+   simpan status HTTP + code beserta pengamatan yang membuktikan penyebab.
+   429/5xx/timeout tidak disamakan
    dengan penolakan token. Tidak perlu brute-force kredensial atau memicu outage.
 6. **QRIS:** referensi pengikatan akun/outlet dengan QRIS bila tersedia dari
    provider. Pengujian bayar QRIS hasil Atlas, aplikasi Pembayar, dan hasil

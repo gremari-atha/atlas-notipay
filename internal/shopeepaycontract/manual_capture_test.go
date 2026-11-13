@@ -13,6 +13,12 @@ import (
 	"atlas-notipay/internal/shopeepaycontract"
 )
 
+const manualListHash = "db97994e7f0710353063abab5e0700064de32029eba96ff604117517cba80cfa"
+
+func manualRules() shopeepaycontract.Rules {
+	return shopeepaycontract.Rules{AmountType: "string", AmountFormat: "grouped-dot", TimeUnit: "seconds"}
+}
+
 // Read the owner's sanitized report as the fixture, without executing its shell
 // example or manufacturing a terminal response that was never observed.
 func manualJSON(t *testing.T, block int, wantHash string) shopeepaycontract.Page {
@@ -41,46 +47,112 @@ func manualJSON(t *testing.T, block int, wantHash string) shopeepaycontract.Page
 
 func TestManualInvalidTokenIsRejectedDespiteHTTP200(t *testing.T) {
 	page := manualJSON(t, 3, "f4af23cae8f2fd6fb93c06c3eb25f96ae9af37ea615b49b0168925e167fb0b72")
-	report := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "grouped-dot", TimeUnit: "seconds"}, "owner-connection")
+	report := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, manualRules(), "owner-connection")
 	if report.Complete || report.Failure != "credential_rejected" || len(report.Transactions) != 0 {
 		t.Fatalf("HTTP 200 with observed code 200020 must reject credentials: complete=%v failure=%s", report.Complete, report.Failure)
 	}
 }
 
-func TestManualPageCanBeInspectedWithoutClaimingCompleteSearch(t *testing.T) {
-	const bodyHash = "db97994e7f0710353063abab5e0700064de32029eba96ff604117517cba80cfa"
-	page := manualJSON(t, 1, bodyHash)
-	rules := shopeepaycontract.Rules{AmountType: "string", AmountFormat: "grouped-dot", TimeUnit: "seconds"}
-	observation := shopeepaycontract.InspectPage(page, rules, "owner-connection")
-	if observation.Failure != "" || len(observation.Transactions) != 30 || observation.NextCursor == "" || observation.Hypotheses != rules {
-		t.Fatalf("expected an inspectable, nonterminal 30-record page: failure=%s count=%d", observation.Failure, len(observation.Transactions))
+func manualObservation(t *testing.T) shopeepaycontract.PageObservation {
+	t.Helper()
+	observation := shopeepaycontract.InspectPage(manualJSON(t, 1, manualListHash), manualRules(), "owner-connection")
+	if observation.Failure != "" {
+		t.Fatalf("manual page could not be inspected: %s", observation.Failure)
 	}
-	first := observation.Transactions[0]
-	if first.ID != "164470797352615547" || first.DisplayID != first.ID || first.Amount.Rupiah == nil || *first.Amount.Rupiah != 5000 || string(first.Amount.Raw) != `"5.000"` {
-		t.Fatal("observed string ID and grouped-dot amount were not preserved/decoded")
+	return observation
+}
+
+func manualFirstRecord(t *testing.T) shopeepaycontract.Transaction {
+	t.Helper()
+	observation := manualObservation(t)
+	if len(observation.Transactions) == 0 {
+		t.Fatal("manual page lost all records")
 	}
-	if first.Time.Instant == nil || first.Time.Instant.Format("2006-01-02T15:04:05Z07:00") != "2026-11-13T04:31:40Z" || first.Time.Meaning != "unknown" || first.Amount.Basis != "unknown" || first.Source.IdentityVerified {
-		t.Fatal("manual list alone must not prove gross amount, success time, or permanent account identity")
+	return observation.Transactions[0]
+}
+
+func TestManualPageContainsThirtyRecords(t *testing.T) {
+	if len(manualObservation(t).Transactions) != 30 {
+		t.Fatal("manual page did not retain all 30 records")
 	}
-	if first.Evidence.Kind != "authorized_capture" || first.Evidence.BodySHA256 != bodyHash || !slices.Contains(first.Blockers, "contract_unverified") {
-		t.Fatal("manual observations lost provenance or were promoted to settlement candidates")
+}
+
+func TestManualPagePreservesNextCursor(t *testing.T) {
+	if manualObservation(t).NextCursor != "AXntAfmx+ZaFU5Ur8VfNFcxnBHc71Z7inQ8uHu1puUPXhIOg//OXN0DeaxdplMsHzowuwxnxpWyj3LHRer8lMw==--f" {
+		t.Fatal("observed next cursor was changed or lost")
 	}
-	report := shopeepaycontract.Replay([]shopeepaycontract.Page{page}, rules, "owner-connection")
+}
+
+func TestManualRecordPreservesTransactionIdentity(t *testing.T) {
+	first := manualFirstRecord(t)
+	if first.ID != "164470797352615547" || first.DisplayID != "164470797352615547" || string(first.RawID) != `"164470797352615547"` {
+		t.Fatal("observed string transaction identity was changed")
+	}
+}
+
+func TestManualRecordDecodesGroupedAmount(t *testing.T) {
+	amount := manualFirstRecord(t).Amount
+	if amount.Rupiah == nil || *amount.Rupiah != 5000 || string(amount.Raw) != `"5.000"` {
+		t.Fatal("grouped-dot observation did not decode exactly to 5000")
+	}
+}
+
+func TestManualAmountDoesNotProveGrossPayment(t *testing.T) {
+	first := manualFirstRecord(t)
+	if first.Amount.Basis != "unknown" || !slices.Contains(first.Blockers, "amount_basis_unknown") {
+		t.Fatal("amount observation alone must not prove gross payment")
+	}
+}
+
+func TestManualTimestampSecondsDecodeToUTC(t *testing.T) {
+	instant := manualFirstRecord(t).Time.Instant
+	if instant == nil || instant.Format("2006-01-02T15:04:05Z07:00") != "2026-11-13T04:31:40Z" {
+		t.Fatal("explicit seconds hypothesis did not produce the expected UTC instant")
+	}
+}
+
+func TestManualTimestampDoesNotProveSuccessTime(t *testing.T) {
+	first := manualFirstRecord(t)
+	if first.Time.Meaning != "unknown" || !slices.Contains(first.Blockers, "time_meaning_unknown") {
+		t.Fatal("createTime must not be promoted to successful payment time")
+	}
+}
+
+func TestManualRecordPreservesCaptureProvenance(t *testing.T) {
+	evidence := manualFirstRecord(t).Evidence
+	if evidence.Kind != "authorized_capture" || evidence.BodySHA256 != manualListHash || evidence.Reference != "research-docs/uji-manual-api-shopeepay.md#json-block-2" {
+		t.Fatal("manual capture lost its evidence type, reference, or hash")
+	}
+}
+
+func TestManualRecordDoesNotVerifyEntireContract(t *testing.T) {
+	if !slices.Contains(manualFirstRecord(t).Blockers, "contract_unverified") {
+		t.Fatal("a real list response must not prove every payment contract requirement")
+	}
+}
+
+func TestManualFirstPageDoesNotCompleteSearch(t *testing.T) {
+	report := shopeepaycontract.Replay([]shopeepaycontract.Page{manualJSON(t, 1, manualListHash)}, manualRules(), "owner-connection")
 	if report.Complete || report.Failure != "incomplete" || len(report.Transactions) != 0 {
 		t.Fatal("a real first page with a cursor is not a complete search")
 	}
 }
 
-func TestManualMerchantAndOutletIDsDoNotBecomeVerifiedNamespace(t *testing.T) {
-	page := manualJSON(t, 1, "db97994e7f0710353063abab5e0700064de32029eba96ff604117517cba80cfa")
-	observation := shopeepaycontract.InspectPage(page, shopeepaycontract.Rules{AmountType: "string", AmountFormat: "grouped-dot", TimeUnit: "seconds"}, "owner-connection")
-	if observation.Failure != "" || len(observation.Transactions) != 30 {
-		t.Fatal("manual page could not be inspected")
+func TestManualMerchantIDIsRetained(t *testing.T) {
+	if manualFirstRecord(t).Source.MerchantID != "19749191" {
+		t.Fatal("observed merchantId was not retained")
 	}
-	tx := observation.Transactions[0]
-	if tx.Source.MerchantID != "19749191" || tx.Outlet.ID != "22926336" || tx.Outlet.Name != "Houlive" {
-		t.Fatal("observed merchantId/storeId/storeName were not retained")
+}
+
+func TestManualOutletIDAndNameAreRetained(t *testing.T) {
+	outlet := manualFirstRecord(t).Outlet
+	if outlet.ID != "22926336" || outlet.Name != "Houlive" {
+		t.Fatal("observed storeId/storeName were not retained")
 	}
+}
+
+func TestManualSourceIDsDoNotVerifyPermanentNamespace(t *testing.T) {
+	tx := manualFirstRecord(t)
 	if tx.Source.Namespace != "owner-connection" || tx.Source.IdentityVerified || !slices.Contains(tx.Blockers, "source_identity_unverified") {
 		t.Fatal("one observed merchant/store ID must not prove stable source identity across tokens")
 	}

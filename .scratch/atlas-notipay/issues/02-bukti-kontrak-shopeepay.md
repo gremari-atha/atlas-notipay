@@ -73,3 +73,11 @@ sebagai observasi tepat, bukan langsung namespace permanen. Bruto pembayaran,
 status sukses dibanding receipt, makna createTime, waktu data muncul, scope akun
 dan kestabilan lintas rotasi masih memerlukan konfirmasi. Status tetap needs-info;
 lihat [dokumen kontrak](../../../docs/shopeepay-contract.md) untuk bukti/unknown.
+
+Review tambahan terhadap baseline `396ec19`: Standards menemukan satu tes yang
+memeriksa beberapa perilaku independen dan satu duplikasi setup; tes dipisah
+per perilaku dan setup capture disatukan. Spec tidak menemukan cacat dalam
+scope bukti parsial ini. Setelah perapian, 14 tes manual-capture dan suite penuh
+`make test` lulus (Go vet, TypeScript, Go/race + HTTP/PostgreSQL, browser 9+9+1).
+Hash sumber pemilik tidak berubah; tidak ada shell contoh atau request provider
+yang dijalankan agen.
