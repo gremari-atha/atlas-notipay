@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/httpapi"
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
@@ -29,13 +30,14 @@ func main() {
 
 func run() error {
 	if len(os.Args) != 2 {
-		return errors.New("usage: notipay api|worker|migrate|healthcheck")
+		return errors.New("usage: notipay api|worker|migrate|healthcheck|admin-totp-init|admin-totp-reset")
 	}
 	mode := os.Args[1]
 	if mode == "healthcheck" {
 		return healthcheck()
 	}
-	if mode != "api" && mode != "worker" && mode != "migrate" {
+	adminCLI := mode == "admin-totp-init" || mode == "admin-totp-reset"
+	if mode != "api" && mode != "worker" && mode != "migrate" && !adminCLI {
 		return errors.New("unknown process mode")
 	}
 	addr := os.Getenv("HTTP_ADDR")
@@ -78,7 +80,11 @@ func run() error {
 	if mode == "migrate" {
 		return nil
 	}
+	if adminCLI {
+		return admin.RunCLI(startup, pool, os.Getenv("SECRETS_ENCRYPTION_KEY"), mode, os.Stdout, time.Now)
+	}
 	var accounts *identity.Service
+	var administrator *admin.Service
 	merchants, err := merchant.New(pool, os.Getenv("SECRETS_ENCRYPTION_KEY"))
 	if err != nil {
 		return err
@@ -87,6 +93,10 @@ func run() error {
 		origin := os.Getenv("APP_ORIGIN")
 		if origin == "" {
 			origin = "http://localhost:8080"
+		}
+		administrator, err = admin.New(pool, admin.Config{Token: os.Getenv("ADMIN_TOKEN"), EncryptionKey: os.Getenv("SECRETS_ENCRYPTION_KEY"), Origin: origin})
+		if err != nil {
+			return err
 		}
 		google, googleErr := identity.NewGoogle(startup, os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"), os.Getenv("GOOGLE_ISSUER_URL"))
 		if googleErr != nil {
@@ -98,7 +108,7 @@ func run() error {
 		}
 	}
 	server := &http.Server{
-		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts, merchants),
+		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts, merchants, administrator),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,

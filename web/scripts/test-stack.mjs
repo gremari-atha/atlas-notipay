@@ -15,6 +15,7 @@ const env = {
   COMPOSE_PROJECT_NAME: project,
   POSTGRES_PASSWORD: randomBytes(32).toString("hex"),
   SECRETS_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+  ADMIN_TOKEN: randomBytes(32).toString("hex"),
   SITE_ADDRESS: ":80",
   HTTP_BIND: "127.0.0.1",
   HTTP_PORT: "0",
@@ -55,6 +56,14 @@ function browserTests() {
   run("npm", ["run", "test:browser", ...(process.argv.length > 2 ? ["--", ...process.argv.slice(2)] : [])], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
 }
 
+function adminEnrollment(command) {
+  // Capture the operator-only URI, never echo it into logs or browser traces.
+  const output = run("docker", ["compose", "--project-name", project, "--file", "compose.yaml", "exec", "-T", "api", "/notipay", command], { encoding: "utf8", stdio: "pipe" })
+  const enrollment = new URL(output)
+  env.TEST_ADMIN_SECRET = enrollment.searchParams.get("secret")
+  if (!env.TEST_ADMIN_SECRET) throw new Error("CLI enrollment fixture missing")
+}
+
 async function expiredLinkFixture() {
   const email = `expired.${randomBytes(8).toString("hex")}@example.test`
   const response = await fetch(`${env.TEST_ORIGIN}/api/v1/auth/register`, {
@@ -88,6 +97,8 @@ try {
   env.TEST_ORIGIN = publicOrigin()
   env.APP_ORIGIN = env.TEST_ORIGIN
   compose("up", "--detach", "--wait", "api")
+  adminEnrollment("admin-totp-init")
+  adminEnrollment("admin-totp-reset")
   await expiredLinkFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
@@ -105,6 +116,7 @@ try {
   env.TEST_RATE_PERCENT = "0.875000"
   env.TEST_EXPIRY_SECONDS = "1200"
   env.TEST_STAGE = "restarted"
+  adminEnrollment("admin-totp-reset")
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()
 

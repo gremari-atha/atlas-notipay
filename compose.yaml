@@ -57,6 +57,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     # The API needs outbound HTTPS for Resend/Google; PostgreSQL stays internal-only.
     networks: [edge, internal]
     depends_on:

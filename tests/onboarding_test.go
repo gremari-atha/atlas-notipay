@@ -320,7 +320,7 @@ func TestMerchantSetupRequiresVerifiedUnfrozenSessionAndEncryptionConfiguration(
 	if err != nil {
 		t.Fatal(err)
 	}
-	unconfigured := httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants))
+	unconfigured := httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, nil))
 	defer unconfigured.Close()
 	original := c.base
 	c.base = unconfigured.URL

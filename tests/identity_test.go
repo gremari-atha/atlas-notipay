@@ -146,7 +146,7 @@ func TestSessionRequestsEnforceDeploymentOriginAndSecureCookies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := httpapi.Handler(f.pool, "api", "", accounts, nil)
+	handler := httpapi.Handler(f.pool, "api", "", accounts, nil, nil)
 	for _, origin := range []string{"", "null", "https://evil.example", "http://atlas.example.test"} {
 		r := httptest.NewRequest("POST", "https://atlas.example.test/api/v1/auth/register", strings.NewReader(`{"email":"csrf@example.test","password":"correct horse battery staple"}`))
 		r.Header.Set("Content-Type", "application/json")
@@ -346,7 +346,7 @@ func (f *identityFixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants))
+	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, nil))
 }
 
 func (f *identityFixture) restart() {

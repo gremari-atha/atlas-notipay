@@ -176,7 +176,7 @@ func TestGoogleFlowAndSessionExpireOnServerClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.server.Close()
-	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, nil))
+	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, nil, nil))
 	c := newIdentityClient(t, f.server.URL)
 	flow := g.start(t, c)
 	f.clock.Add(int64(identity.GoogleFlowLifetime))
@@ -392,7 +392,7 @@ func TestGoogleStartRequiresPublicOriginAndSecureBrowserCookie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := httpapi.Handler(f.pool, "api", "", accounts, nil)
+	handler := httpapi.Handler(f.pool, "api", "", accounts, nil, nil)
 	for _, origin := range []string{"", "null", "http://atlas.example.test", "https://evil.example", "https://atlas.example.test"} {
 		r := httptest.NewRequest("POST", "https://atlas.example.test/api/v1/auth/google/start", nil)
 		r.Header.Set("Origin", origin)

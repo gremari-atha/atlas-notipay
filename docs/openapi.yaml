@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
-    and first-Merchant onboarding with locally validated QRIS.
+    and first-Merchant onboarding with locally validated QRIS. Independent Admin
+    token/TOTP login, one-hour opaque sessions and secret-free recovery audit.
     All responses have Cache-Control no-store and X-Request-ID; errors repeat that
     identifier. POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
@@ -12,6 +13,108 @@ info:
     Additional Merchant management, QRIS images,
     provider credential testing, webhook delivery and payment creation are later tickets.
 paths:
+  /api/v1/admin/auth/login:
+    post:
+      security: []
+      summary: Authenticate the single Admin with environment token and TOTP
+      description: |
+        Requires both factors; missing token/key or uninitialized TOTP never permits
+        login. TOTP is SHA1, six digits, 30-second period, at most one counter of
+        skew on either side. Accepted counters cannot be reused, including across
+        processes/restarts. Five TOTP failures with a valid environment token impose
+        a persistent global one-minute cooldown (subsequent first-factor-valid
+        attempts return admin_rate_limited). Wrong tokens never consume this
+        budget; per-source/edge abuse controls remain deployment responsibilities. No user account,
+        Bearer token, query credential or alternate login method is accepted.
+        Sets atlas_admin_session only: a random 256-bit opaque cookie, host-only,
+        HttpOnly, SameSite=Lax, Path=/, Secure on HTTPS, Max-Age=3600. Only session
+        SHA-256 and a fingerprint of the environment token are stored. No secret
+        appears in JSON. Never log/capture the request body, cookies or TOTP URI.
+        TOTP initialization/reset is available exclusively through the Go CLI.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, code]
+              properties:
+                token: { type: string, writeOnly: true }
+                code: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
+      responses:
+        '200':
+          description: One-hour non-sliding Admin session established
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AdminSession' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/auth/logout:
+    post:
+      security: [{ adminSession: [] }]
+      summary: Revoke the presented Admin session and clear its cookie
+      description: |
+        Idempotent even without a valid session, but always enforces Origin.
+        Does not revoke user sessions or other Admin sessions. Database failure
+        reports admin_unavailable and does not pretend revocation succeeded.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '200':
+          description: Session revoked and cookie cleared
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      logged_out: { const: true }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/dashboard:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Read authoritative Admin authentication state and the latest 100 audit events
+      description: |
+        Every request checks the persistent session expiry, generation and token
+        fingerprint; no process-local authentication cache. CLI reset atomically
+        replaces encrypted TOTP, advances generation, revokes all sessions and
+        appends its audit. Old or wrong-type credentials return admin_unauthorized,
+        including after restart and on other API processes. Environment token is
+        not resent by the browser. Dashboard changes/settings are later tickets.
+      responses:
+        '200':
+          description: Safe authentication and audit projection, never reusable secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/AdminSession' }
+                      - type: object
+                        required: [audit]
+                        properties:
+                          audit:
+                            type: array
+                            maxItems: 100
+                            items: { $ref: '#/components/schemas/AdminAudit' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/auth/forgot-password:
     post:
       security: []
@@ -541,6 +644,11 @@ paths:
           $ref: '#/components/responses/Unavailable'
 components:
   securitySchemes:
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: atlas_admin_session
+      description: Opaque one-hour PostgreSQL Admin session; never interchangeable with user sessions.
     userSession:
       type: apiKey
       in: cookie
@@ -566,6 +674,25 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    AdminSession:
+      type: object
+      required: [authenticated, totp_initialized, generation, expires_at]
+      properties:
+        authenticated: { const: true }
+        totp_initialized: { const: true }
+        generation: { type: integer, format: int64 }
+        expires_at: { type: string, format: date-time }
+    AdminAudit:
+      type: object
+      required: [id, actor, action, occurred_at, target, reason, result]
+      properties:
+        id: { type: integer, format: int64 }
+        actor: { type: string }
+        action: { type: string, description: Includes admin_totp_initialized and admin_totp_reset. }
+        occurred_at: { type: string, format: date-time }
+        target: { type: string }
+        reason: { type: string, description: Safe domain explanation; no credentials or raw requests. }
+        result: { type: string, enum: [success, failure] }
     FirstMerchantInput:
       type: object
       additionalProperties: false
@@ -645,7 +772,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict, admin_unauthorized, admin_rate_limited, admin_unavailable]
             message: { type: string }
             request_id: { type: string }
             fields:

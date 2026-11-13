@@ -1,6 +1,6 @@
 # Atlas Notipay
 
-Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md), identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md), onboarding Merchant tiket [04](.scratch/atlas-notipay/issues/04-onboarding-merchant-pertama.md), login Google tiket [05](.scratch/atlas-notipay/issues/05-login-google.md), dan pemulihan password tiket [06](.scratch/atlas-notipay/issues/06-pemulihan-password-dan-akun.md).
+Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md), identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md), onboarding Merchant tiket [04](.scratch/atlas-notipay/issues/04-onboarding-merchant-pertama.md), login Google tiket [05](.scratch/atlas-notipay/issues/05-login-google.md), pemulihan password tiket [06](.scratch/atlas-notipay/issues/06-pemulihan-password-dan-akun.md), dan autentikasi Admin tiket [07](.scratch/atlas-notipay/issues/07-autentikasi-admin-dan-totp.md).
 
 Landing, registrasi/login email atau Google, verifikasi, Akun/reset password, onboarding Merchant, dan dashboard awal berjalan dengan TanStack Start SSR dan HTTP Go. Tarif, Merchant, saldo, dan riwayat **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. Bonus verifikasi 1.000 Kredit diposting tepat sekali. Pembayaran belum tersedia; tidak ada bypass onboarding.
 
@@ -64,6 +64,32 @@ Authorization-code flow memakai state persisten sekali pakai (10 menit), cookie 
 - Penerbitan tautan dibatasi satu per menit per akun, persisten termasuk ketika pengiriman gagal. `email_send_failed` (503) bukan sukses palsu; password/sesi belum berubah. Perbaiki konfigurasi Resend lalu minta tautan baru setelah satu menit. Tidak ada outbox token plaintext. Email tidak dikenal mendapat acknowledgement generik tanpa membuat akun/email; Google mendapat `login_method_mismatch` (409). Pesan metode/rate-limit tetap dapat mengungkap jenis/keberadaan akun sebagaimana kontrak login; pembatasan anti-abuse per-IP/global dan pemantauan deployment tetap diperlukan.
 - Bukti pengujian menggunakan transport HTTP Resend terkontrol, bukan inbox nyata. **Pengiriman reset live belum diuji oleh agen.** Konfigurasi memakai `RESEND_*` dan `APP_ORIGIN` yang sama dengan verifikasi; sebelum produksi operator perlu menguji inbox dan domain pengirim nyata melalui HTTPS.
 
+## Admin: login dan pemulihan TOTP
+
+1. Isi `ADMIN_TOKEN` dengan hasil generator **tersendiri** (`openssl rand -hex 32`), serta `SECRETS_ENCRYPTION_KEY` yang persisten. Token hanya diberikan kepada proses Go API, bukan SSR/web. Kedua faktor wajib; token kosong atau TOTP belum diinisialisasi tidak membuka dashboard.
+2. Jalankan CLI melalui akses server tepercaya (jangan dari job yang merekam stdout):
+
+   ```sh
+   docker compose exec -T api /notipay admin-totp-init
+   ```
+
+   CLI menghasilkan URI `otpauth://…` setelah commit. Impor URI itu langsung ke aplikasi authenticator tepercaya (SHA1, 6 digit, periode 30 detik); jangan masukkan ke situs QR publik, log, tiket, atau analytics. URI adalah rahasia perangkat, bukan respons API. Inisialisasi ulang ditolak agar konfigurasi lama tidak tertimpa tanpa sadar.
+3. Buka `/admin/masuk`, kirim token dan kode TOTP sekali untuk membuat sesi. `/admin` menampilkan autentikasi, expiry absolut, generasi, dan 100 audit terbaru; fitur operasional lain tetap tiket berikutnya.
+
+Cookie `atlas_admin_session` terpisah dari `atlas_session`, host-only, `HttpOnly`, `SameSite=Lax`, `Secure` pada HTTPS. Sesi opaque acak 256 bit hanya disimpan sebagai SHA-256, berlaku **maksimal satu jam tanpa sliding expiry**; backend memeriksa waktu/generasi pada setiap pembacaan. Fingerprint SHA-256 token environment mengikat sesi ke token proses; token plaintext tetap berasal dari environment. Token tidak dikirim ulang pada pembacaan dashboard/logout, tidak disimpan di localStorage, dan bukan credential Bearer untuk endpoint Admin. Credential Pengguna tidak diterima sebagai sesi Admin, termasuk bila nama cookie diganti.
+
+TOTP menerima toleransi satu langkah waktu di kedua sisi; sinkronkan jam server/perangkat. Counter yang telah diterima tidak dapat dipakai kembali. Setelah lima kegagalan TOTP **dengan token environment valid**, login ditahan satu menit secara global/persisten lintas proses. Token salah tidak menghabiskan budget TOTP sehingga pemanggil tanpa faktor pertama tidak dapat mengunci Admin. Ini bukan pengganti pembatasan per-IP/edge untuk penyalahgunaan token salah dan pemantauan; lindungi permukaan Admin di deployment. POST login/logout memerlukan origin yang persis sama, termasuk penolakan `Sec-Fetch-Site: cross-site`.
+
+Jika perangkat hilang, jalankan melalui akses server:
+
+```sh
+docker compose exec -T api /notipay admin-totp-reset
+```
+
+Reset mengganti secret terenkripsi dan generasi, menghapus **seluruh sesi Admin**, mengosongkan counter/throttle, serta menulis audit dalam satu transaksi. API lain tidak memakai cache autentikasi lokal dan menolak sesi lama setelah commit, termasuk login bersamaan dengan faktor lama. Enroll URI baru lalu masuk kembali. Jika output CLI hilang/gagal ditulis setelah commit, jangan menganggap perubahan dibatalkan: ulangi **reset**, bukan init, untuk memperoleh secret baru. Reset tanpa inisialisasi awal ditolak. Kegagalan database/audit sebelum commit membatalkan seluruh perubahan.
+
+Audit reusable menyimpan actor, tindakan, waktu, sasaran, alasan, dan hasil; alasan CLI berupa deskripsi tetap tanpa input bebas yang dapat menyisipkan secret. Kunci AES-256-GCM dari environment mengenkripsi TOTP di PostgreSQL dengan nonce acak dan AAD khusus. Simpan key bersama strategi backup; mengganti key saja membuat secret lama tidak terbaca. **Rotasi token login bukan reset TOTP:** ganti `ADMIN_TOKEN` lalu `docker compose up -d --force-recreate api` (muat ulang seluruh proses API bila ada beberapa); restart biasa tidak memuat perubahan environment Compose. Tidak ada akun Admin tambahan atau login alternatif. Jangan merekam body login, cookie, URI enrollment, token, atau secret ke log/capture. Bukti otomatis memakai credential disposable, bukan login Admin produksi.
+
 ## Merchant pertama dan dashboard
 
 - Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, provider ShopeePay, token tidak kosong, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.
@@ -118,7 +144,8 @@ Jika OS belum menyediakan dependency Chromium, gunakan panduan resmi Playwright 
 - `make check`: Go vet dan TypeScript.
 - `make test-http`: seluruh tes Go dengan race detector. PostgreSQL 18 nyata, HTTP handler/binary produksi, clock dan HTTP Resend/Google terkontrol: identitas/bonus/sesi, reset expiry tepat satu jam/pemakaian tunggal/delapan request bersamaan/rollback atomik/semua sesi dicabut/race login password lama/freeze/Google/isolasi pemilik, klaim ID token bertanda tangan dan penolakannya, race login/konflik/bonus, validasi QRIS dan konfigurasi Merchant, rentang int64 tepat, rollback sesudah insert dua record, race delapan penyimpanan, kode arsip, kepemilikan konfigurasi/ledger, penyamaran rahasia, key kosong, larangan HTTP keluar saat simpan/baca konfigurasi, persistensi onboarding walau Merchant/koneksi berubah, serta outage. SQL hanya menyiapkan fixture, bukan jalur assertion persistensi; enkripsi dan hash token at-rest diperiksa lewat review kode, bukan assertion layout privat di seam HTTP.
 - `make test-browser`: stack Compose terisolasi, Chromium melalui Caddy, email dan issuer Google fixture HTTP di proses harness terpisah (bukan service produksi), registrasi → verifikasi → onboarding → dashboard dari API, login Google → bonus/onboarding/dashboard, callback origin/error, browser kedua tanpa draf kemudian mengikuti penyelesaian, QRIS dinamis/error field, bonus/riwayat, logout, Akun aktual/password-versus-Google, lupa → reset → login ulang, penolakan cookie lama, invalid/expired/terpakai dan error penerbitan tautan, serta pengujian landing/aksesibilitas sebelumnya. Dilakukan ulang setelah restart kelima service dengan volume sama. Tahap terakhir mematikan database untuk membuktikan UI tidak mengarang tarif fallback. Volume tes dihapus hanya untuk project tes tersebut.
-- Artefak browser dan trace kegagalan ada di `web/test-results/`; trace suite pemulihan password dimatikan agar token/password tidak tersimpan sebagai capture. Pemeriksaan axe bukan jaminan bahwa seluruh persyaratan aksesibilitas telah diuji otomatis.
+- Admin: tes HTTP/PostgreSQL dan CLI memeriksa vektor RFC 6238, faktor salah, replay/skew, expiry tepat satu jam, cookie/origin/isolasi credential, throttle persisten, reset/rollback/race login, restart, rotasi environment, dan pencabutan lintas dua proses API. Browser melalui Caddy memeriksa login/error, perlindungan SSR, keadaan sesi/audit, logout, dan replay cookie yang dicabut; dijalankan ulang setelah restart dengan enrollment CLI disposable.
+- Artefak browser dan trace kegagalan ada di `web/test-results/`; trace suite pemulihan password dan Admin dimatikan agar token/password/secret tidak tersimpan sebagai capture. Pemeriksaan axe bukan jaminan bahwa seluruh persyaratan aksesibilitas telah diuji otomatis.
 
 Untuk menjalankan satu file HTTP:
 
@@ -139,7 +166,7 @@ Pengembangan frontend dapat memakai `API_INTERNAL_URL=http://localhost:8080 npm 
 
 Set `SITE_ADDRESS` ke domain nyata, `HTTP_BIND`/`HTTPS_BIND` ke interface publik yang dipilih, serta `HTTP_PORT=80` dan `HTTPS_PORT=443`. DNS harus menunjuk server dan port tersebut dapat dicapai agar Caddy menerbitkan TLS. Volume TLS wajib dipertahankan. Service lain hanya berada pada jaringan internal Compose. Akses internet provider/email untuk fitur berikutnya perlu dikonfigurasi tersendiri; worker fondasi ini tidak memerlukannya.
 
-Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, kunci enkripsi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial provider diisi Pengguna dan tidak diuji saat onboarding. Kredensial Google harus disediakan operator; token Admin tetap fitur berikutnya. Uji manual Google terbatas dicatat terpisah; domain/infrastruktur produksi dan verifikasi live Shopee belum diklaim siap.
+Lengkapi domain, `APP_ORIGIN`, kontak, identitas legal, kredensial produksi, kunci enkripsi, backup, firewall, dan kebijakan operasional sebelum peluncuran. Kredensial Resend diperlukan untuk email akun nyata, bukan demo landing. Kredensial provider diisi Pengguna dan tidak diuji saat onboarding. Kredensial Google, token Admin, dan enrollment TOTP nyata harus disediakan operator. Uji manual Google terbatas dicatat terpisah; domain/infrastruktur produksi dan verifikasi live Shopee belum diklaim siap.
 
 ## Kontrak dan acuan
 

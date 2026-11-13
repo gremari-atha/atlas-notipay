@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AkunRouteImport } from './routes/akun'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
@@ -22,10 +23,16 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
+import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AkunRoute = AkunRouteImport.update({
@@ -88,9 +95,15 @@ const VerifikasiEmailRoute = VerifikasiEmailRouteImport.update({
   path: '/verifikasi-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminMasukRoute = AdminMasukRouteImport.update({
+  id: '/admin_/masuk',
+  path: '/admin/masuk',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
@@ -103,9 +116,11 @@ export interface FileRoutesByFullPath {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin/masuk': typeof AdminMasukRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
@@ -118,10 +133,12 @@ export interface FileRoutesByTo {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin/masuk': typeof AdminMasukRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
@@ -134,11 +151,13 @@ export interface FileRoutesById {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin_/masuk': typeof AdminMasukRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/akun'
     | '/dashboard'
     | '/health'
@@ -151,9 +170,11 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin/masuk'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/akun'
     | '/dashboard'
     | '/health'
@@ -166,9 +187,11 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin/masuk'
   id:
     | '__root__'
     | '/'
+    | '/admin'
     | '/akun'
     | '/dashboard'
     | '/health'
@@ -181,10 +204,12 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin_/masuk'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
   AkunRoute: typeof AkunRoute
   DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
@@ -197,6 +222,7 @@ export interface RootRouteChildren {
   SyaratRoute: typeof SyaratRoute
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
+  AdminMasukRoute: typeof AdminMasukRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -206,6 +232,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/akun': {
@@ -292,11 +325,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifikasiEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/masuk': {
+      id: '/admin_/masuk'
+      path: '/admin/masuk'
+      fullPath: '/admin/masuk'
+      preLoaderRoute: typeof AdminMasukRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
   AkunRoute: AkunRoute,
   DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
@@ -309,6 +350,7 @@ const rootRouteChildren: RootRouteChildren = {
   SyaratRoute: SyaratRoute,
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
+  AdminMasukRoute: AdminMasukRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

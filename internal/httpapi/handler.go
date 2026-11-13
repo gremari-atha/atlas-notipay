@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/credit"
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
@@ -26,7 +27,7 @@ type APIError struct {
 	Fields    map[string]string `json:"fields,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service, merchants *merchant.Service) http.Handler {
+func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service, merchants *merchant.Service, administrator *admin.Service) http.Handler {
 	prefix := "/api"
 	state := "ready"
 	if mode == "worker" {
@@ -72,6 +73,9 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		fail := func(status int, code, message string) {
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
+		}
+		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, fail) {
+			return
 		}
 		path, resourceID := r.URL.Path, ""
 		for _, resource := range []string{"/api/v1/merchants/", "/api/v1/provider-connections/"} {
