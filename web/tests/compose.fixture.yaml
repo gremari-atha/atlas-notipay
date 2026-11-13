@@ -1,5 +1,7 @@
-# Only the isolated browser harness uses the host-controlled email transport.
+# Only the isolated browser harness uses host-controlled email/Google transports.
 services:
   api:
+    environment:
+      GOOGLE_ISSUER_URL: ${GOOGLE_ISSUER_URL:?Controlled test issuer required}
     extra_hosts:
       - host.docker.internal:host-gateway

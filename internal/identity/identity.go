@@ -44,6 +44,7 @@ type Config struct {
 	Origin string
 	Sender VerificationSender
 	Now    func() time.Time
+	Google *Google
 }
 
 type Service struct {
@@ -52,6 +53,7 @@ type Service struct {
 	sender        VerificationSender
 	now           func() time.Time
 	passwordSlots chan struct{}
+	google        *Google
 }
 
 func New(pool *pgxpool.Pool, config Config) (*Service, error) {
@@ -62,7 +64,7 @@ func New(pool *pgxpool.Pool, config Config) (*Service, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	return &Service{pool: pool, origin: strings.TrimSuffix(config.Origin, "/"), sender: config.Sender, now: config.Now, passwordSlots: make(chan struct{}, 2)}, nil
+	return &Service{pool: pool, origin: strings.TrimSuffix(config.Origin, "/"), sender: config.Sender, now: config.Now, google: config.Google, passwordSlots: make(chan struct{}, 2)}, nil
 }
 
 func (s *Service) Origin() string     { return s.origin }

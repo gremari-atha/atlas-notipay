@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -58,6 +59,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		"/api/v1/auth/register": "POST", "/api/v1/auth/login": "POST", "/api/v1/auth/me": "GET", "/api/v1/auth/verify": "POST",
 		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/dashboard/transactions": "POST", "/api/v1/onboarding": "GET",
 		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
+		"/api/v1/auth/google/start": "POST", identity.GoogleCallbackPath: "GET",
 		"/api/v1/merchants": "GET", "/api/v1/merchants/{id}": "GET", "/api/v1/provider-connections": "GET", "/api/v1/provider-connections/{id}": "GET",
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +103,43 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			var err error
 			status := 200
 			switch path {
+			case "/api/v1/auth/google/start":
+				var authorizationURL, verifier string
+				authorizationURL, verifier, err = accounts.StartGoogle(ctx)
+				if err == nil {
+					http.SetCookie(w, googleFlowCookie(accounts, verifier))
+				}
+				data = map[string]string{"authorization_url": authorizationURL}
+			case identity.GoogleCallbackPath:
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				cookie, _ := r.Cookie("atlas_google_flow")
+				verifier := ""
+				if cookie != nil {
+					verifier = cookie.Value
+				}
+				http.SetCookie(w, googleFlowCookie(accounts, ""))
+				var u identity.User
+				var token string
+				query, parseErr := url.ParseQuery(r.URL.RawQuery)
+				if parseErr != nil || len(query["state"]) != 1 || len(query["code"]) > 1 || len(query["error"]) > 1 || (len(query["code"]) > 0 && len(query["error"]) > 0) {
+					err = &identity.Error{Status: 400, Code: "google_callback_invalid"}
+				} else {
+					u, token, err = accounts.CompleteGoogle(ctx, query.Get("state"), verifier, query.Get("code"), query.Get("error"))
+				}
+				destination := u.NextPath
+				if err != nil {
+					code := "google_login_failed"
+					var domain *identity.Error
+					if errors.As(err, &domain) {
+						code = domain.Code
+					}
+					destination = "/masuk?google_error=" + url.QueryEscape(code)
+				} else {
+					http.SetCookie(w, &http.Cookie{Name: "atlas_session", Value: token, Path: "/", MaxAge: int(identity.SessionLifetime.Seconds()), HttpOnly: true, Secure: accounts.SecureCookie(), SameSite: http.SameSiteLaxMode})
+				}
+				w.Header().Set("Location", accounts.Origin()+destination)
+				w.WriteHeader(http.StatusSeeOther)
+				return
 			case "/api/v1/auth/logout":
 				cookie, _ := r.Cookie("atlas_session")
 				if cookie != nil {
@@ -248,6 +287,14 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
+}
+
+func googleFlowCookie(accounts *identity.Service, verifier string) *http.Cookie {
+	maxAge := int(identity.GoogleFlowLifetime.Seconds())
+	if verifier == "" {
+		maxAge = -1
+	}
+	return &http.Cookie{Name: "atlas_google_flow", Value: verifier, Path: identity.GoogleCallbackPath, MaxAge: maxAge, HttpOnly: true, Secure: accounts.SecureCookie(), SameSite: http.SameSiteLaxMode}
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) error {

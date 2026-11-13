@@ -54,8 +54,10 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM: ${RESEND_FROM:-}
       RESEND_API_URL: ${RESEND_API_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
-    # The API needs outbound HTTPS for Resend; PostgreSQL stays internal-only.
+    # The API needs outbound HTTPS for Resend/Google; PostgreSQL stays internal-only.
     networks: [edge, internal]
     depends_on:
       postgres: { condition: service_healthy }

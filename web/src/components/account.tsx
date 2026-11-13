@@ -6,8 +6,19 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input"
 import { accountAction, AuthError } from "@/lib/session"
 
-export function AuthForm({ registering = false }: { registering?: boolean }) {
-  const [error, setError] = useState<AuthError | null>(null)
+const googleErrors = new Map([
+  ["google_unconfigured", "Login Google belum dikonfigurasi. Gunakan metode akun Anda atau hubungi Atlas."],
+  ["google_callback_invalid", "Login Google tidak valid atau kedaluwarsa. Mulai kembali dari tombol Google."],
+  ["google_cancelled", "Login Google dibatalkan atau ditolak. Anda dapat mencoba lagi."],
+  ["google_login_failed", "Google belum berhasil mengautentikasi akun. Silakan coba lagi."],
+  ["google_email_unverified", "Email Google belum terverifikasi. Verifikasi email di Google sebelum mencoba lagi."],
+  ["google_identity_conflict", "Identitas Google tidak cocok dengan email akun yang tersimpan. Hubungi Atlas."],
+  ["login_method_mismatch", "Email ini menggunakan metode login email dan password. Masuk dengan password Anda."],
+  ["account_frozen", "Akses akun dibekukan. Hubungi Atlas."],
+])
+
+export function AuthForm({ registering = false, googleError }: { registering?: boolean; googleError?: string }) {
+  const [error, setError] = useState<AuthError | null>(() => googleError ? new AuthError(googleError, googleErrors.get(googleError) ?? "Login Google belum berhasil. Silakan coba lagi.") : null)
   const [pending, setPending] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -25,6 +36,18 @@ export function AuthForm({ registering = false }: { registering?: boolean }) {
   return <form onSubmit={submit} noValidate className="w-full max-w-md">
     <FieldGroup>
       {error && <Alert variant="destructive"><AlertTitle>Belum berhasil</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
+      <Button type="button" variant="outline" disabled={pending} onClick={async () => {
+        setPending(true)
+        setError(null)
+        try {
+          const result = await accountAction<{ authorization_url: string }>("google/start")
+          window.location.assign(result.authorization_url)
+        } catch (error) {
+          setError(error instanceof AuthError ? error : new AuthError("google_login_failed", "Login Google belum berhasil. Silakan coba lagi."))
+          setPending(false)
+        }
+      }}>Lanjutkan dengan Google</Button>
+      <p className="text-sm text-muted-foreground">Atau gunakan email dan password. Satu email hanya memakai satu metode login; akun tidak digabung otomatis.</p>
       <Field data-invalid={!!error?.fields.email}>
         <FieldLabel htmlFor="email">Email</FieldLabel>
         <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} aria-invalid={!!error?.fields.email} aria-describedby={error?.fields.email ? "email-error" : undefined} />

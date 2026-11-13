@@ -88,7 +88,11 @@ func run() error {
 		if origin == "" {
 			origin = "http://localhost:8080"
 		}
-		accounts, err = identity.New(pool, identity.Config{Origin: origin, Sender: identity.Resend{APIKey: os.Getenv("RESEND_API_KEY"), From: os.Getenv("RESEND_FROM"), Endpoint: os.Getenv("RESEND_API_URL")}})
+		google, googleErr := identity.NewGoogle(startup, os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET"), os.Getenv("GOOGLE_ISSUER_URL"))
+		if googleErr != nil {
+			return googleErr
+		}
+		accounts, err = identity.New(pool, identity.Config{Origin: origin, Google: google, Sender: identity.Resend{APIKey: os.Getenv("RESEND_API_KEY"), From: os.Getenv("RESEND_FROM"), Endpoint: os.Getenv("RESEND_API_URL")}})
 		if err != nil {
 			return err
 		}

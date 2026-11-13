@@ -8,6 +8,8 @@ const project = `atlas-notipay-test-${randomBytes(6).toString("hex")}`
 const fixtureKey = randomBytes(32).toString("hex")
 const fixture = fork(fileURLToPath(new URL("./email-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
 const [{ port: emailPort }] = await once(fixture, "message")
+const googleFixture = fork(fileURLToPath(new URL("./google-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
+const [{ port: googlePort }] = await once(googleFixture, "message")
 const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
@@ -27,6 +29,10 @@ const env = {
   RESEND_API_URL: `http://host.docker.internal:${emailPort}/emails`,
   TEST_EMAIL_URL: `http://127.0.0.1:${emailPort}`,
   TEST_EMAIL_KEY: fixtureKey,
+  GOOGLE_CLIENT_ID: "fixture-client",
+  GOOGLE_CLIENT_SECRET: fixtureKey,
+  GOOGLE_ISSUER_URL: `http://host.docker.internal:${googlePort}`,
+  TEST_GOOGLE_URL: `http://127.0.0.1:${googlePort}`,
 }
 
 function run(command, args, options = {}) {
@@ -100,6 +106,7 @@ try {
   process.exitCode = 1
 } finally {
   fixture.kill("SIGTERM")
+  googleFixture.kill("SIGTERM")
   // This unique test project owns these containers and volumes, never dev data.
   compose("down", "--volumes", "--remove-orphans")
 }

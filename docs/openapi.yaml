@@ -1,17 +1,84 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.4.0
+  version: 0.5.0
   description: |
-    Public settings, email/password identity, persistent user sessions, credit bonus
+    Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS.
     All responses have Cache-Control no-store and X-Request-ID; errors repeat that
     identifier. POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB and reject unknown fields. Account IDs never select a different owner.
-    Google OAuth, password reset, additional Merchant management, QRIS images,
+    Password reset, additional Merchant management, QRIS images,
     provider credential testing, webhook delivery and payment creation are later tickets.
 paths:
+  /api/v1/auth/google/start:
+    post:
+      summary: Begin a browser-bound Google authorization-code login
+      description: |
+        No body needed. Requires the configured public Origin, not a proxy header.
+        Sets host-only atlas_google_flow, HttpOnly, SameSite=Lax, Secure on HTTPS,
+        scoped to /api/v1/auth/google/callback, max age 600 seconds. PostgreSQL
+        retains only state/browser hashes for ten minutes. The authorization URL
+        includes state, nonce, S256 PKCE, openid/email scopes, and the configured
+        APP_ORIGIN callback. No user-supplied redirect or identity claims accepted.
+        Starting another flow in the same browser replaces the prior flow cookie.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      responses:
+        '200':
+          description: Navigate the browser to the authorization URL
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [authorization_url]
+                    properties:
+                      authorization_url: { type: string, format: uri }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/auth/google/callback:
+    get:
+      summary: Consume a Google callback and redirect to the account destination or safe login error
+      description: |
+        Cross-site top-level GET is intentional; requires the initiating browser's
+        flow cookie and one-use, unexpired state. Exchanges the code server-side
+        with the same callback and PKCE verifier. Validates RS256 signature against
+        issuer JWKS, issuer, audience/authorized party, expiry, issued-at and nonce.
+        Requires a nonempty subject and valid email with email_verified=true
+        (OIDC boolean or Google's documented literal string "true"; no truthy coercion).
+        Unverified Google email is rejected without creating an account or session.
+        Unique email/subject and an atomic account/bonus/session transaction prevent
+        races and duplicate credit. Existing password accounts reject Google; no
+        linking, merging or silent email reassignment. Session lifetime is seven
+        days; freeze, logout, ownership and onboarding use the existing account rules.
+        Callback replay is invalid; restart login after a lost response or failure.
+        Consumed flows are not restored after provider/database failure. All outcomes
+        clear the flow cookie. Failures preserve any existing account/session.
+        Always no-store and no-referrer. Never reflect provider errors, codes, tokens
+        or user-provided redirect destinations. Duplicate or mixed code/error rejected.
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string, maxLength: 256 } }
+        - { name: code, in: query, schema: { type: string, maxLength: 4096 } }
+        - { name: error, in: query, schema: { type: string } }
+        - { name: atlas_google_flow, in: cookie, schema: { type: string } }
+      responses:
+        '303':
+          description: |
+            Absolute APP_ORIGIN + /onboarding or /dashboard on success, or
+            /masuk?google_error=CODE on failure. Codes: google_unconfigured,
+            google_callback_invalid, google_cancelled, google_login_failed,
+            google_email_unverified, google_identity_conflict, login_method_mismatch,
+            account_frozen. Display codes are hints, never authentication evidence.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+            Set-Cookie: { schema: { type: string } }
+            Referrer-Policy: { schema: { const: no-referrer } }
+        '405': { $ref: '#/components/responses/AccountError' }
   /api/v1/auth/register:
     post:
       summary: Register one password identity and request a verification email
@@ -485,7 +552,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict]
             message: { type: string }
             request_id: { type: string }
             fields:

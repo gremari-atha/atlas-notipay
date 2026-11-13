@@ -28,6 +28,7 @@ function Dashboard() {
         <a href="#ringkasan">Ringkasan</a><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a>
       </nav>
       <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
+      <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>
       <LogoutButton />
     </aside>
     <div className="flex min-w-0 flex-col gap-6 lg:col-span-4">
