@@ -1,0 +1,7 @@
+shopeepay merchant:
+- https://github.com/ahmadzakiyox/shoppepay-api-gateway
+
+qris converter:
+- https://github.com/verssache/qris-dinamis
+- https://github.com/idlanyor/qris-api
+- https://github.com/razisek/Qris-Dinamis
