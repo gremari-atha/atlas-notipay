@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.output/
+.tanstack/
+dist/
+test-results/
+playwright-report/
+coverage/
+*.log
+/bin/

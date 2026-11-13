@@ -1,0 +1,119 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/mail"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"atlas-notipay/internal/httpapi"
+	"atlas-notipay/internal/operations"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	if err := run(); err != nil {
+		// Connection errors may contain DSNs/passwords. Never log raw errors.
+		slog.Error("notipay stopped", "reason", err.Error())
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if len(os.Args) != 2 {
+		return errors.New("usage: notipay api|worker|migrate|healthcheck")
+	}
+	mode := os.Args[1]
+	if mode == "healthcheck" {
+		return healthcheck()
+	}
+	if mode != "api" && mode != "worker" && mode != "migrate" {
+		return errors.New("unknown process mode")
+	}
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	support := os.Getenv("SUPPORT_EMAIL")
+	if support != "" {
+		parsed, err := mail.ParseAddress(support)
+		if err != nil || parsed.Address != support {
+			return errors.New("SUPPORT_EMAIL must be a plain email address")
+		}
+	}
+	if os.Getenv("DATABASE_URL") == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	config, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return errors.New("invalid database configuration")
+	}
+	config.MaxConns = 10
+	if mode == "worker" {
+		config.MaxConns = 4
+	}
+	config.ConnConfig.ConnectTimeout = 3 * time.Second
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return errors.New("database pool could not start")
+	}
+	defer pool.Close()
+	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if mode != "worker" {
+		if err := operations.Migrate(startup, pool); err != nil {
+			return errors.New("database migration failed; check database availability and schema")
+		}
+	}
+	if mode == "migrate" {
+		return nil
+	}
+	server := &http.Server{
+		Addr: addr, Handler: httpapi.Handler(pool, mode, support),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
+		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+	slog.Info("notipay started", "mode", mode)
+	// No provider client or polling is started until actual jobs are implemented.
+	select {
+	case err := <-failed:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return errors.New("HTTP listener failed")
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			return errors.New("HTTP shutdown timed out")
+		}
+	}
+	return nil
+}
+
+func healthcheck() error {
+	url := os.Getenv("HEALTHCHECK_URL")
+	if url == "" {
+		return errors.New("HEALTHCHECK_URL is required")
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get(url)
+	if err != nil {
+		return errors.New("health endpoint unavailable")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("health status %d", res.StatusCode)
+	}
+	return nil
+}

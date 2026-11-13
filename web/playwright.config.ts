@@ -1,0 +1,13 @@
+import { defineConfig, devices } from "@playwright/test"
+
+export default defineConfig({
+  testDir: "./tests",
+  outputDir: `test-results/${process.env.TEST_STAGE ?? "browser"}`,
+  testMatch: process.env.TEST_OUTAGE ? "**/outage.spec.ts" : ["**/landing.spec.ts", "**/ui.spec.ts"],
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: "list",
+  use: { baseURL: process.env.TEST_ORIGIN ?? "http://127.0.0.1:8080", trace: "retain-on-failure" },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+})

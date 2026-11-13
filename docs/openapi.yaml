@@ -1,0 +1,106 @@
+openapi: 3.1.0
+info:
+  title: Atlas Notipay — foundation HTTP API
+  version: 0.1.0
+  description: Public read-only settings and API health. No account or payment endpoints yet.
+paths:
+  /api/v1/public/settings:
+    get:
+      summary: Current persistent global settings for marketing and presentation
+      description: No authentication. No caching. Tariffs are exact decimal percent strings, not fractions.
+      responses:
+        '200':
+          description: Configuration read from PostgreSQL through Go
+          headers:
+            X-Request-ID:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [rate_percent, payment_expiry_seconds]
+                    properties:
+                      rate_percent:
+                        type: string
+                        pattern: '^\d+\.\d{6}$'
+                        example: '0.500000'
+                      payment_expiry_seconds:
+                        type: integer
+                        minimum: 1
+                        example: 900
+                      support_email:
+                        type: string
+                        format: email
+                        description: Omitted when the operator has not configured a contact.
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+  /api/health/live:
+    get:
+      summary: API process liveness, independent of database/worker availability
+      responses:
+        '200':
+          description: Process can serve HTTP
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      service: { const: api }
+                      status: { const: alive }
+  /api/health/ready:
+    get:
+      summary: API readiness, including database and settings schema
+      responses:
+        '200':
+          description: Persistent settings are readable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      service: { const: api }
+                      status: { const: ready }
+                      database: { const: ready }
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              enum: [not_found, method_not_allowed, database_unavailable]
+            message: { type: string }
+            request_id: { type: string }
+  responses:
+    Unavailable:
+      description: Database or settings unavailable; no credentials in response
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    MethodNotAllowed:
+      description: Known endpoint does not support this method
+      headers:
+        Allow:
+          schema: { type: string, example: 'GET, HEAD' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
