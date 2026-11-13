@@ -1,0 +1,54 @@
+import { createServerFn } from "@tanstack/react-start"
+import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server"
+import { AuthError } from "@/lib/session"
+
+export type PublicPayment = {
+  merchant_name: string; description: string; whatsapp: string
+  amount: number; unique_code: number; total: number; qris_payload: string
+  created_at: string; expires_at: string; checking_ends_at: string
+  status: "pending" | "verifying" | "success" | "expired"; status_version: number; server_now: string
+}
+export type Payment = PublicPayment & {
+  id: string; merchant_code: string; outlet_filter: string; mode: "payment_page"
+  rate_percent: string; fee: number; payment_url: string
+}
+export type PaymentInput = { merchant_code: string; amount: number; description: string }
+
+function identifier(data: string) {
+  if (typeof data !== "string" || !/^[A-Z2-7]{20,128}$/.test(data)) throw new Error("Pembayaran tidak ditemukan.")
+  return data
+}
+
+export const readPayment = createServerFn({ method: "GET" }).validator(identifier).handler(async ({ data }): Promise<Payment> => {
+  setResponseHeader("Cache-Control", "private, no-store")
+  if (!process.env.API_INTERNAL_URL) throw new Error("Pembayaran belum dapat dimuat.")
+  const response = await fetch(new URL(`/api/v1/dashboard/transactions/${encodeURIComponent(data)}`, process.env.API_INTERNAL_URL), {
+    headers: { Cookie: getRequestHeader("Cookie") ?? "" }, cache: "no-store", signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw new Error("Pembayaran tidak ditemukan atau akses belum tersedia.")
+  return (await response.json()).data
+})
+
+export const readPublicPayment = createServerFn({ method: "GET" }).validator(identifier).handler(async ({ data }): Promise<PublicPayment> => {
+  setResponseHeader("Cache-Control", "no-store")
+  setResponseHeader("Referrer-Policy", "no-referrer")
+  if (!process.env.API_INTERNAL_URL) throw new Error("Pembayaran belum dapat dimuat.")
+  const response = await fetch(new URL(`/api/v1/public/payments/${encodeURIComponent(data)}`, process.env.API_INTERNAL_URL), {
+    cache: "no-store", signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw new Error("Pembayaran tidak ditemukan atau layanan belum tersedia.")
+  return (await response.json()).data
+})
+
+export async function createPayment(key: string, input: PaymentInput): Promise<Payment> {
+  let response: Response
+  try {
+    response = await fetch("/api/v1/dashboard/transactions", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify(input), signal: AbortSignal.timeout(10000),
+    })
+  } catch { throw new AuthError("network_error", "Koneksi terputus. Coba lagi dengan key yang sama; pembayaran yang sudah tersimpan tidak dibuat ulang.") }
+  const result = await response.json()
+  if (!response.ok) throw new AuthError(result.error.code, result.error.message, result.error.fields)
+  return result.data
+}

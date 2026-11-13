@@ -3,6 +3,7 @@ import { AccountUnavailable, LogoutButton } from "@/components/account"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { readDashboard } from "@/lib/merchant"
 import { requireAccount } from "@/lib/session"
 
@@ -20,12 +21,12 @@ const entryKind: Record<string, string> = { registration_bonus: "Bonus registras
 const number = (value: number) => value.toLocaleString("id-ID")
 
 function Dashboard() {
-  const { user, merchants, credits } = Route.useLoaderData()
+  const { user, merchants, credits, payments } = Route.useLoaderData()
   return <main id="main" className="page-section grid gap-8 lg:grid-cols-5">
     <aside className="flex min-w-0 flex-col items-start gap-5">
       <p className="eyebrow">RUANG PENGGUNA</p>
       <nav aria-label="Dashboard" className="flex flex-wrap gap-4 lg:flex-col">
-        <a href="#ringkasan">Ringkasan</a><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
+        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
       </nav>
       <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
       <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>
@@ -40,6 +41,14 @@ function Dashboard() {
         <CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan dari akun Anda, bukan dana yang dapat dicairkan.</CardDescription></CardHeader>
         <CardContent><strong data-testid="credit-balance">{number(credits.balance)} Kredit</strong></CardContent>
       </Card>
+      <section id="pembayaran" className="flex min-w-0 flex-col gap-4" aria-labelledby="payments-heading">
+        <h2 id="payments-heading" className="font-heading text-xl font-semibold">Pembayaran terbaru</h2>
+        <p className="text-sm text-muted-foreground">Hingga 50 pembayaran terbaru, termasuk hasil final. Detail dan link dibaca dari penyimpanan, bukan browser.</p>
+        {payments.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Belum ada pembayaran</EmptyTitle><EmptyDescription>Payment link yang Anda buat akan tersimpan di sini.</EmptyDescription></EmptyHeader><EmptyContent><Link to="/transaksi/baru" className="underline">Buat payment link pertama</Link></EmptyContent></Empty> : <ul className="flex flex-col gap-3">{payments.map(payment => <li key={payment.id}><Card>
+          <CardHeader><CardTitle>{payment.merchant_name} · Rp{number(payment.total)}</CardTitle><CardDescription>{payment.status} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
+          <CardContent><Link to="/transaksi/$id" params={{ id: payment.id }} className="underline">Detail pembayaran <span className="break-all">{payment.id}</span></Link></CardContent>
+        </Card></li>)}</ul>}
+      </section>
       <section id="merchant" className="flex min-w-0 flex-col gap-4" aria-labelledby="merchant-heading">
         <h2 id="merchant-heading" className="font-heading text-xl font-semibold">Merchant Anda</h2>
         {merchants.map(merchant => <Card key={merchant.id}>
@@ -66,7 +75,7 @@ function Dashboard() {
         </ul>
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>
       </section>
-      <Alert><AlertTitle>Pembayaran belum tersedia</AlertTitle><AlertDescription>Konfigurasi ini belum menguji akses Shopee. Pembuatan pembayaran, pengelolaan Merchant tambahan, dan pengiriman webhook tersedia pada tahap berikutnya.</AlertDescription></Alert>
+      <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Payment link menyimpan nominal dan tenggat. Konfirmasi pembayaran dari provider, pengelolaan Merchant tambahan, dan pengiriman webhook tersedia pada tahap berikutnya; jangan gunakan untuk menerima pembayaran nyata dahulu.</AlertDescription></Alert>
     </div>
   </main>
 }

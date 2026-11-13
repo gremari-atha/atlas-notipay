@@ -17,6 +17,7 @@ import (
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
+	"atlas-notipay/internal/payment"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -27,7 +28,14 @@ type APIError struct {
 	Fields    map[string]string `json:"fields,omitempty"`
 }
 
-func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service, merchants *merchant.Service, administrator *admin.Service) http.Handler {
+func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.Service, merchants *merchant.Service, administrator *admin.Service, paymentServices ...*payment.Service) http.Handler {
+	var payments *payment.Service
+	if accounts != nil {
+		payments = payment.New(pool, accounts.Origin(), nil)
+	}
+	if len(paymentServices) > 0 {
+		payments = paymentServices[0]
+	}
 	prefix := "/api"
 	state := "ready"
 	if mode == "worker" {
@@ -58,7 +66,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 	}
 	accountMethods := map[string]string{
 		"/api/v1/auth/register": "POST", "/api/v1/auth/login": "POST", "/api/v1/auth/me": "GET", "/api/v1/auth/verify": "POST",
-		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/dashboard/transactions": "POST", "/api/v1/onboarding": "GET",
+		"/api/v1/credits": "GET", "/api/v1/dashboard": "GET", "/api/v1/onboarding": "GET",
 		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
 		"/api/v1/auth/forgot-password": "POST", "/api/v1/auth/reset-password": "POST",
 		"/api/v1/auth/google/start": "POST", identity.GoogleCallbackPath: "GET",
@@ -75,6 +83,9 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
 		}
 		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, fail) {
+			return
+		}
+		if mode == "api" && accounts != nil && servePayments(w, r, accounts, payments, requestID, fail) {
 			return
 		}
 		path, resourceID := r.URL.Path, ""
@@ -185,7 +196,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				}
 				err = accounts.Verify(ctx, input.Token)
 				data = map[string]any{"email_verified": true, "next_path": "/onboarding"}
-			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/dashboard/transactions", "/api/v1/onboarding", "/api/v1/auth/resend-verification", "/api/v1/merchants", "/api/v1/merchants/{id}", "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
+			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/onboarding", "/api/v1/auth/resend-verification", "/api/v1/merchants", "/api/v1/merchants/{id}", "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
 				cookie, _ := r.Cookie("atlas_session")
 				token := ""
 				if cookie != nil {
@@ -240,23 +251,25 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 							data, err = merchants.CompleteOnboarding(ctx, u, input)
 							status = 201
 						}
-					case "/api/v1/dashboard", "/api/v1/dashboard/transactions":
-						err = identity.RequireDashboard(u, method == "POST")
-						if err == nil && method == "POST" {
-							err = &identity.Error{Status: 501, Code: "payments_unavailable", Message: "Pembuatan pembayaran belum tersedia."}
-						}
+					case "/api/v1/dashboard":
+						err = identity.RequireDashboard(u, false)
 						if err == nil {
 							var items []merchant.Merchant
 							var credits credit.History
+							var recent []payment.Payment
 							items, err = merchants.ReadMerchants(ctx, u.ID, "")
 							if err == nil {
 								credits, err = credit.Read(ctx, pool, u.ID)
+							}
+							if err == nil {
+								recent, err = payments.Recent(ctx, u.ID)
 							}
 							data = struct {
 								User      identity.User       `json:"user"`
 								Merchants []merchant.Merchant `json:"merchants"`
 								Credits   credit.History      `json:"credits"`
-							}{u, items, credits}
+								Payments  []payment.Payment   `json:"payments"`
+							}{u, items, credits, recent}
 						}
 					}
 				}

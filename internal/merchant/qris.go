@@ -80,6 +80,10 @@ func validateTemplate(tag, payload string, gui bool) error {
 }
 
 func validateStaticQRIS(payload string) error {
+	return validateQRIS(payload, "11")
+}
+
+func validateQRIS(payload, initiation string) error {
 	if payload == "" || len(payload) > 4096 || !utf8.ValidString(payload) {
 		return fmt.Errorf("Tempel payload QRIS statis lengkap (maksimal 4.096 byte).")
 	}
@@ -100,21 +104,10 @@ func validateStaticQRIS(payload string) error {
 		return fmt.Errorf("QRIS harus diakhiri CRC tag 63 sepanjang empat digit heksadesimal.")
 	}
 	want, _ := strconv.ParseUint(last.value, 16, 16)
-	var crc uint16 = 0xFFFF
-	for _, b := range []byte(payload[:len(payload)-4]) {
-		crc ^= uint16(b) << 8
-		for range 8 {
-			if crc&0x8000 != 0 {
-				crc = crc<<1 ^ 0x1021
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-	if uint16(want) != crc {
+	if uint16(want) != crc16CCITT(payload[:len(payload)-4]) {
 		return fmt.Errorf("CRC QRIS tidak cocok. Salin ulang payload asli tanpa perubahan.")
 	}
-	if values["01"] != "11" {
+	if values["01"] != initiation {
 		return fmt.Errorf("Gunakan QRIS statis (tag 01=11), bukan QRIS dinamis.")
 	}
 	if values["53"] != "360" || values["58"] != "ID" {
@@ -145,4 +138,58 @@ func validateStaticQRIS(payload string) error {
 		return fmt.Errorf("Informasi akun Merchant (tag 26–51) wajib tersedia.")
 	}
 	return nil
+}
+
+// PaymentQRIS changes only initiation, amount, and CRC; nested fields and their
+// original order survive unchanged. Conversion is local and deterministic.
+func PaymentQRIS(payload string, total int64) (string, error) {
+	if err := validateStaticQRIS(payload); err != nil {
+		return "", err
+	}
+	if total < 1 || total > 10000000 {
+		return "", fmt.Errorf("Nominal QRIS di luar batas kanal.")
+	}
+	fields, _, _ := parseTLV(payload)
+	var out strings.Builder
+	amountWritten := false
+	for _, f := range fields {
+		if f.tag == "63" {
+			continue
+		}
+		if !amountWritten && f.tag > "54" {
+			value := strconv.FormatInt(total, 10)
+			fmt.Fprintf(&out, "54%02d%s", len(value), value)
+			amountWritten = true
+		}
+		if f.tag == "01" {
+			f.value = "12"
+		}
+		if f.tag == "54" {
+			if amountWritten {
+				continue
+			}
+			f.value = strconv.FormatInt(total, 10)
+			amountWritten = true
+		}
+		fmt.Fprintf(&out, "%s%02d%s", f.tag, utf8.RuneCountInString(f.value), f.value)
+	}
+	out.WriteString("6304")
+	fmt.Fprintf(&out, "%04X", crc16CCITT(out.String()))
+	result := out.String()
+	return result, validateQRIS(result, "12")
+}
+
+func crc16CCITT(payload string) uint16 {
+	var crc uint16 = 0xffff
+	for _, b := range []byte(payload) {
+		crc ^= uint16(b) << 8
+		for range 8 {
+			if crc&0x8000 != 0 {
+				crc = crc<<1 ^ 0x1021
+			} else {
+				crc <<= 1
+			}
+		}
+	}
+	return crc
 }

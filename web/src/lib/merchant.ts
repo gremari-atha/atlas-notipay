@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server"
 import { AuthError, type Account } from "@/lib/session"
+import type { Payment } from "@/lib/payment"
 
 export type Merchant = {
   id: string
@@ -19,6 +20,7 @@ export type Merchant = {
 export type Dashboard = {
   user: Account
   merchants: Merchant[]
+  payments: Payment[]
   credits: {
     balance: number
     entries: { id: string; kind: string; delta: number; balance_after: number; created_at: string }[]

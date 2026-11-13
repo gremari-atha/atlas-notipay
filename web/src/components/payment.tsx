@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
+import type { Dashboard } from "@/lib/merchant"
+import { createPayment, type Payment, type PaymentInput, type PublicPayment } from "@/lib/payment"
+import { AuthError } from "@/lib/session"
+
+export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
+const statusLabel = { pending: "Menunggu pembayaran", verifying: "Pengecekan tambahan", success: "Pembayaran berhasil", expired: "Tidak terkonfirmasi" }
+const draftKey = "atlas-payment-intent"
+
+export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
+  const eligible = dashboard.merchants.filter(m => !m.archived && m.connection.status !== "credentials_rejected")
+  const [merchant, setMerchant] = useState(eligible[0]?.code ?? "")
+  const [amount, setAmount] = useState("")
+  const [description, setDescription] = useState("")
+  const [pending, setPending] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const [error, setError] = useState<AuthError | null>(null)
+  const key = useRef("")
+  const submitting = useRef(false)
+  useEffect(() => {
+    key.current = crypto.randomUUID()
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as { owner: string; key: string; input: PaymentInput } | null
+      if (saved?.owner === dashboard.user.id && typeof saved.key === "string" && saved.input && typeof saved.input.amount === "number" && typeof saved.input.merchant_code === "string" && typeof saved.input.description === "string") {
+        key.current = saved.key; setMerchant(saved.input.merchant_code); setAmount(String(saved.input.amount)); setDescription(saved.input.description); setUncertain(true)
+      }
+    } catch { /* Storage unavailable: keep the in-memory intent for retries. */ }
+  }, [dashboard.user.id])
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitting.current) return
+    if (!/^[0-9]+$/.test(amount) || Number(amount) < 1 || Number(amount) > 10000000) {
+      setError(new AuthError("validation_error", "Periksa Nominal pokok.", { amount: "Isi rupiah bulat dari 1 sampai 10.000.000." })); return
+    }
+    submitting.current = true; setPending(true); setError(null)
+    const input = { merchant_code: merchant, amount: Number(amount), description }
+    if (!key.current) key.current = crypto.randomUUID()
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ owner: dashboard.user.id, key: key.current, input })) } catch { /* Retry still uses the same ref. */ }
+    try {
+      const result = await createPayment(key.current, input)
+      try { sessionStorage.removeItem(draftKey) } catch { /* The committed key remains idempotent. */ }
+      window.location.assign(`/transaksi/${result.id}`)
+    } catch (caught) {
+      const error = caught instanceof AuthError ? caught : new AuthError("network_error", "Koneksi bermasalah. Coba lagi dengan key yang sama.")
+      setError(error)
+      const ambiguous = ["network_error", "database_unavailable", "idempotency_conflict"].includes(error.code)
+      setUncertain(ambiguous)
+      if (!ambiguous) { try { sessionStorage.removeItem(draftKey) } catch { /* No committed intent on validation failure. */ } }
+      submitting.current = false; setPending(false)
+    }
+  }
+  return <Card>
+    <CardHeader><CardTitle>Payment link baru</CardTitle><CardDescription>Biaya diperiksa server dari Nominal pokok. Tidak ada hold atau pemotongan Kredit saat dibuat.</CardDescription></CardHeader>
+    <CardContent><form onSubmit={submit} noValidate><FieldGroup>
+      {error && <Alert variant="destructive"><AlertTitle>Pembayaran belum dibuat</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
+      {uncertain && <p role="status">Maksud pembayaran dipertahankan. Ulangi permintaan yang sama untuk memulihkan hasil tersimpan.</p>}
+      <Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-merchant">Merchant</FieldLabel>
+        <NativeSelect id="payment-merchant" name="merchant_code" value={merchant} onChange={e => setMerchant(e.target.value)} disabled={pending || uncertain}>
+          <NativeSelectOption value="">Pilih Merchant</NativeSelectOption>
+          {eligible.map(m => <NativeSelectOption key={m.id} value={m.code}>{m.name} ({m.code})</NativeSelectOption>)}
+        </NativeSelect>
+      </Field>
+      <Field data-invalid={!!error?.fields.amount} data-disabled={pending || uncertain}>
+        <FieldLabel htmlFor="payment-amount">Nominal pokok (Rp)</FieldLabel>
+        <Input id="payment-amount" name="amount" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} disabled={pending || uncertain} aria-invalid={!!error?.fields.amount} aria-describedby={error?.fields.amount ? "payment-amount-error" : "payment-amount-help"} />
+        <FieldDescription id="payment-amount-help">Rupiah bulat. Total pembayaran termasuk Kode unik maksimal Rp10.000.000.</FieldDescription>
+        {error?.fields.amount && <FieldError id="payment-amount-error">{error.fields.amount}</FieldError>}
+      </Field>
+      <Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-description">Deskripsi publik</FieldLabel>
+        <Textarea id="payment-description" name="description" value={description} onChange={e => setDescription(e.target.value)} maxLength={255} disabled={pending || uncertain} />
+        <FieldDescription>Opsional; terlihat oleh siapa pun yang memiliki link. Jangan masukkan data rahasia.</FieldDescription>
+      </Field>
+      <p>Saldo saat dimuat: {dashboard.credits.balance.toLocaleString("id-ID")} Kredit. Server memeriksa tarif, saldo, dan kesiapan terbaru.</p>
+      <Button type="submit" disabled={pending || (!uncertain && (eligible.length === 0 || dashboard.user.payments_blocked))}>{pending ? "Memproses…" : "Buat payment link"}</Button>
+      {eligible.length === 0 && <p>Tidak ada Merchant siap membuat pembayaran. Perbaiki konfigurasi atau kredensial koneksi.</p>}
+      {dashboard.user.payments_blocked && <p>Pembuatan transaksi baru diblokir; hasil pembayaran yang sudah tersimpan tetap dapat dipulihkan.</p>}
+    </FieldGroup></form></CardContent>
+  </Card>
+}
+
+// Server timestamps anchor a monotonic elapsed clock, never the browser wall
+// clock. Transport failures retain the last status, but cannot extend QR display.
+export function usePaymentStatus<T extends PublicPayment>(initial: T, path: string) {
+  const [payment, setPayment] = useState(initial)
+  const [serverNow, setServerNow] = useState(Date.parse(initial.server_now))
+  const [error, setError] = useState("")
+  const [synchronized, setSynchronized] = useState(false)
+  useEffect(() => {
+    let active = true
+    let terminal = initial.status === "success" || initial.status === "expired"
+    let anchor = { server: Date.parse(initial.server_now), local: performance.now() }
+    let controller: AbortController | null = null
+    let poll: ReturnType<typeof setInterval> | undefined
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    const updateTime = () => setServerNow(anchor.server + performance.now() - anchor.local)
+    async function refresh() {
+      if (!active || terminal || document.visibilityState !== "visible" || controller) return
+      const request = new AbortController()
+      controller = request
+      const started = performance.now()
+      try {
+        const response = await fetch(path, { cache: "no-store", credentials: "same-origin", signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) })
+        if (!response.ok) throw new Error("status unavailable")
+        const latest: T = (await response.json()).data
+        if (!active || request.signal.aborted) return
+        // Count the round trip conservatively: a slow response cannot extend
+        // the display deadline. Never rewind the previously established time.
+        anchor = { server: Math.max(anchor.server + performance.now() - anchor.local, Date.parse(latest.server_now) + performance.now() - started), local: performance.now() }
+        if (deadline) clearTimeout(deadline)
+        const untilExpiry = Date.parse(latest.expires_at) - anchor.server
+        if (untilExpiry > 0) deadline = setTimeout(updateTime, untilExpiry)
+        setPayment(current => latest.status_version >= current.status_version ? latest : current)
+        setSynchronized(true)
+        terminal = latest.status === "success" || latest.status === "expired"
+        if (terminal && poll) clearInterval(poll)
+        setError(""); updateTime()
+      } catch {
+        if (active && !request.signal.aborted) setError("Koneksi bermasalah. Status terakhir dipertahankan; Atlas akan mencoba lagi.")
+      } finally { if (controller === request) controller = null }
+    }
+    function visibility() {
+      if (document.visibilityState !== "visible") { controller?.abort(); controller = null }
+      else { updateTime(); void refresh() }
+    }
+    const tick = setInterval(updateTime, 250)
+    if (!terminal) { poll = setInterval(() => void refresh(), 10000); void refresh() }
+    document.addEventListener("visibilitychange", visibility)
+    return () => { active = false; controller?.abort(); clearInterval(tick); if (poll) clearInterval(poll); if (deadline) clearTimeout(deadline); document.removeEventListener("visibilitychange", visibility) }
+  }, [initial, path])
+  return { payment, serverNow, error, synchronized }
+}
+
+export function PaymentAmounts({ payment }: { payment: PublicPayment }) {
+  return <dl className="grid gap-3 sm:grid-cols-3">
+    <div><dt className="text-sm text-muted-foreground">Nominal pokok</dt><dd>{rupiah(payment.amount)}</dd></div>
+    <div><dt className="text-sm text-muted-foreground">Kode unik</dt><dd>{rupiah(payment.unique_code)}</dd></div>
+    <div><dt className="text-sm text-muted-foreground">Total pembayaran</dt><dd className="font-semibold">{rupiah(payment.total)}</dd></div>
+  </dl>
+}
+
+export function PublicCheckout({ initial, token }: { initial: PublicPayment; token: string }) {
+  const { payment, serverNow, error, synchronized } = usePaymentStatus(initial, `/api/v1/public/payments/${encodeURIComponent(token)}`)
+  const remaining = Math.max(0, Math.ceil((Date.parse(payment.expires_at) - serverNow) / 1000))
+  // Do not render an invitation to pay from a possibly delayed SSR response.
+  const showQRIS = synchronized && payment.status === "pending" && remaining > 0 && !!payment.qris_payload
+  const checking = payment.status === "verifying" || (payment.status === "pending" && remaining === 0)
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
+    <p className="eyebrow">PEMBAYARAN QRIS</p><h1 className="section-heading">{payment.merchant_name}</h1>
+    <Card>
+      <CardHeader><CardTitle>{statusLabel[payment.status]}</CardTitle><CardDescription>{payment.description || "Bayar langsung ke QRIS Merchant."}</CardDescription></CardHeader>
+      <CardContent className="flex flex-col gap-6">
+        <Badge variant="outline">{checking ? statusLabel.verifying : statusLabel[payment.status]}</Badge>
+        <PaymentAmounts payment={payment} />
+        <p>Tenggat: <time dateTime={payment.expires_at}>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></p>
+        {showQRIS && <><p aria-label="Sisa waktu pembayaran">Sisa waktu: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p>
+          <img src={`/api/v1/public/payments/${encodeURIComponent(token)}/qris.png`} alt="QRIS pembayaran" className="size-72 max-w-full self-center object-contain" width="288" height="288" />
+          <p>Pindai QRIS dengan aplikasi pembayaran. Bayar tepat {rupiah(payment.total)} sebelum tenggat; jangan ubah nominal.</p>
+        </>}
+        {checking && <p role="status">Masih memeriksa pembayaran tepat waktu.</p>}
+        {payment.status === "expired" && <p role="status">Pembayaran tidak terkonfirmasi dalam batas waktu.</p>}
+        {payment.status === "success" && <p role="status">Pembayaran berhasil dikonfirmasi.</p>}
+        {error && <Alert variant="destructive"><AlertTitle>Koneksi terputus</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+        <p className="text-sm text-muted-foreground">Tenggat Atlas tidak menghentikan QRIS di provider. Jika sudah membayar tetapi belum terkonfirmasi, hubungi Merchant; ini bukan kepastian bahwa uang tidak masuk.</p>
+        <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Merchant via WhatsApp</a>
+      </CardContent>
+    </Card>
+  </main>
+}
+
+export function PaymentDetail({ initial }: { initial: Payment }) {
+  const { payment, error } = usePaymentStatus(initial, `/api/v1/dashboard/transactions/${encodeURIComponent(initial.id)}`)
+  const [copied, setCopied] = useState("")
+  async function copy(value: string, label: string) {
+    try { await navigator.clipboard.writeText(value); setCopied(`${label} disalin.`) }
+    catch { setCopied("Clipboard belum tersedia. Pilih dan salin teks dari kolom tersimpan.") }
+  }
+  return <Card>
+    <CardHeader><CardTitle>{payment.merchant_name}</CardTitle><CardDescription><span className="break-all">{payment.id}</span> · {statusLabel[payment.status]} · versi {payment.status_version}</CardDescription></CardHeader>
+    <CardContent className="flex flex-col gap-6">
+      <PaymentAmounts payment={payment} />
+      <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>
+      <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+      <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+      {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      <FieldGroup>
+        <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><Button variant="outline" onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button></Field>
+        <Field><FieldLabel htmlFor="saved-qris">Payload QRIS tersimpan</FieldLabel><Textarea id="saved-qris" value={payment.qris_payload} readOnly /><Button variant="outline" onClick={() => void copy(payment.qris_payload, "Payload")}>Salin payload QRIS</Button><FieldDescription>Payload historis tidak dapat dicabut. Jangan tampilkan untuk mengajak pembayaran setelah tenggat.</FieldDescription></Field>
+      </FieldGroup>
+      {copied && <p role="status">{copied}</p>}
+      <a href={payment.payment_url} className="underline">Buka halaman Pembayar</a>
+    </CardContent>
+  </Card>
+}
+
+export function PaymentUnavailable() {
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><h1 className="section-heading">Pembayaran belum dapat dimuat</h1><p>Link tidak ditemukan atau layanan sedang terganggu. Kegagalan koneksi bukan hasil pembayaran.</p><a href="" className="underline">Coba muat ulang</a></main>
+}

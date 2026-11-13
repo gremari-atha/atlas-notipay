@@ -92,6 +92,39 @@ async function expiredLinkFixture() {
   env.TEST_EXPIRED_RESET_LINK = resetMessages.find(message => message.subject === "Reset password Atlas Notipay").text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))
 }
 
+async function paymentFixture() {
+  const email = `checkout.${randomBytes(8).toString("hex")}@example.test`
+  let cookie = ""
+  async function post(path, data, extra = {}) {
+    const response = await fetch(`${env.TEST_ORIGIN}/api/v1/${path}`, {
+      method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: cookie, ...extra }, body: JSON.stringify(data),
+    })
+    if (!response.ok) throw new Error(`Payment fixture ${path} failed (${response.status})`)
+    if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
+    return (await response.json()).data
+  }
+  await post("auth/register", { email, password: "correct horse battery staple" })
+  const delivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const messages = await delivery.json()
+  const token = new URL(messages[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
+  await post("auth/verify", { token })
+  await post("onboarding", { name: "Toko Fixture", code: "checkout", provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const payment = await post("dashboard/transactions", { merchant_code: "checkout", amount: 25001 }, { "Idempotency-Key": randomBytes(16).toString("hex") })
+  env.TEST_PAYMENT_URL = payment.payment_url
+  // Arrange a persisted overdue payment as after process downtime. This inserts
+  // fixture state, never edits an immutable production payment or event.
+  const expiredID = randomBytes(16).toString("hex")
+  const publicToken = randomBytes(20).toString("hex").toUpperCase().replaceAll("0", "A").replaceAll("1", "B").replaceAll("8", "C").replaceAll("9", "D")
+  env.TEST_EXPIRED_PAYMENT_URL = `${env.TEST_ORIGIN}/pay/${publicToken}`
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `BEGIN;
+    INSERT INTO payments(id,user_id,merchant_id,connection_id,public_token,status,status_version,amount,unique_code,total,snapshot,created_at,expires_at,checking_ends_at)
+    SELECT '${expiredID}',user_id,merchant_id,connection_id,'${publicToken}','pending',1,1,0,1,
+      snapshot || jsonb_build_object('id','${expiredID}','amount',1,'unique_code',0,'total',1,'fee',0,'qris_payload','00020101021226330016ID.CO.SHOPEE.WWW0109123456789520458125303360540115802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-016304AAA2','payment_url','${env.TEST_EXPIRED_PAYMENT_URL}','created_at',now()-interval '20 minutes','expires_at',now()-interval '5 minutes','checking_ends_at',now()-interval '3 minutes'),
+      now()-interval '20 minutes',now()-interval '5 minutes',now()-interval '3 minutes' FROM payments WHERE id='${payment.id}';
+    INSERT INTO payment_allocations(connection_id,total,payment_id) SELECT connection_id,total,id FROM payments WHERE id='${expiredID}';
+    INSERT INTO payment_deadline_jobs(payment_id,due_at) VALUES('${expiredID}',now()-interval '5 minutes'); COMMIT;`)
+}
+
 try {
   compose("up", "--build", "--detach", "--wait", "--wait-timeout", "120")
   env.TEST_ORIGIN = publicOrigin()
@@ -100,6 +133,7 @@ try {
   adminEnrollment("admin-totp-init")
   adminEnrollment("admin-totp-reset")
   await expiredLinkFixture()
+  await paymentFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
@@ -113,6 +147,7 @@ try {
   env.APP_ORIGIN = env.TEST_ORIGIN
   compose("up", "--detach", "--wait", "api")
   await expiredLinkFixture()
+  await paymentFixture()
   env.TEST_RATE_PERCENT = "0.875000"
   env.TEST_EXPIRY_SECONDS = "1200"
   env.TEST_STAGE = "restarted"

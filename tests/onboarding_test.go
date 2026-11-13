@@ -297,7 +297,7 @@ func TestMerchantConfigurationReadsAreOwnerScopedAndDashboardStaysUnlocked(t *te
 			t.Fatalf("configuration leaked a reusable credential: %s", encoded)
 		}
 	}
-	owner.call("POST", "/api/v1/dashboard/transactions", `{}`, 501)
+	owner.call("POST", "/api/v1/dashboard/transactions", `{}`, 400)
 }
 
 func TestMerchantSetupRequiresVerifiedUnfrozenSessionAndEncryptionConfiguration(t *testing.T) {

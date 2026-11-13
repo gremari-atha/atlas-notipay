@@ -5,6 +5,7 @@ import (
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
+	"atlas-notipay/internal/payment"
 	"context"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -346,7 +347,7 @@ func (f *identityFixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, nil))
+	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, nil, payment.New(f.pool, "http://atlas.example.test", func() time.Time { return time.Unix(0, f.clock.Load()).UTC() })))
 }
 
 func (f *identityFixture) restart() {

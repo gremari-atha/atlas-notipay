@@ -24,6 +24,9 @@ import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
+import { Route as PayTokenRouteImport } from './routes/pay.$token'
+import { Route as TransaksiIdRouteImport } from './routes/transaksi.$id'
+import { Route as TransaksiBaruRouteImport } from './routes/transaksi.baru'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -100,6 +103,21 @@ const AdminMasukRoute = AdminMasukRouteImport.update({
   path: '/admin/masuk',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PayTokenRoute = PayTokenRouteImport.update({
+  id: '/pay/$token',
+  path: '/pay/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransaksiIdRoute = TransaksiIdRouteImport.update({
+  id: '/transaksi/$id',
+  path: '/transaksi/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransaksiBaruRoute = TransaksiBaruRouteImport.update({
+  id: '/transaksi/baru',
+  path: '/transaksi/baru',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -117,6 +135,9 @@ export interface FileRoutesByFullPath {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/masuk': typeof AdminMasukRoute
+  '/pay/$token': typeof PayTokenRoute
+  '/transaksi/$id': typeof TransaksiIdRoute
+  '/transaksi/baru': typeof TransaksiBaruRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -134,6 +155,9 @@ export interface FileRoutesByTo {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/masuk': typeof AdminMasukRoute
+  '/pay/$token': typeof PayTokenRoute
+  '/transaksi/$id': typeof TransaksiIdRoute
+  '/transaksi/baru': typeof TransaksiBaruRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -152,6 +176,9 @@ export interface FileRoutesById {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin_/masuk': typeof AdminMasukRoute
+  '/pay/$token': typeof PayTokenRoute
+  '/transaksi/$id': typeof TransaksiIdRoute
+  '/transaksi/baru': typeof TransaksiBaruRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -171,6 +198,9 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/masuk'
+    | '/pay/$token'
+    | '/transaksi/$id'
+    | '/transaksi/baru'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -188,6 +218,9 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/masuk'
+    | '/pay/$token'
+    | '/transaksi/$id'
+    | '/transaksi/baru'
   id:
     | '__root__'
     | '/'
@@ -205,6 +238,9 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin_/masuk'
+    | '/pay/$token'
+    | '/transaksi/$id'
+    | '/transaksi/baru'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -223,6 +259,9 @@ export interface RootRouteChildren {
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
   AdminMasukRoute: typeof AdminMasukRoute
+  PayTokenRoute: typeof PayTokenRoute
+  TransaksiIdRoute: typeof TransaksiIdRoute
+  TransaksiBaruRoute: typeof TransaksiBaruRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -332,6 +371,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMasukRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pay/$token': {
+      id: '/pay/$token'
+      path: '/pay/$token'
+      fullPath: '/pay/$token'
+      preLoaderRoute: typeof PayTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transaksi/$id': {
+      id: '/transaksi/$id'
+      path: '/transaksi/$id'
+      fullPath: '/transaksi/$id'
+      preLoaderRoute: typeof TransaksiIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transaksi/baru': {
+      id: '/transaksi/baru'
+      path: '/transaksi/baru'
+      fullPath: '/transaksi/baru'
+      preLoaderRoute: typeof TransaksiBaruRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -351,6 +411,9 @@ const rootRouteChildren: RootRouteChildren = {
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
   AdminMasukRoute: AdminMasukRoute,
+  PayTokenRoute: PayTokenRoute,
+  TransaksiIdRoute: TransaksiIdRoute,
+  TransaksiBaruRoute: TransaksiBaruRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

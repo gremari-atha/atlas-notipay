@@ -17,6 +17,7 @@ import (
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
+	"atlas-notipay/internal/payment"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -116,7 +117,15 @@ func run() error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	slog.Info("notipay started", "mode", mode)
-	// No provider client or polling is started until actual jobs are implemented.
+	// Deadline processing is browser-independent. Provider jobs remain durable
+	// but are not fetched until the provider settlement ticket is implemented.
+	workerDone := make(chan struct{})
+	if mode == "worker" {
+		go func() { defer close(workerDone); payment.New(pool, "", nil).Run(ctx) }()
+	} else {
+		close(workerDone)
+	}
+	defer func() { stop(); <-workerDone }()
 	select {
 	case err := <-failed:
 		if !errors.Is(err, http.ErrServerClosed) {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -10,8 +10,9 @@ info:
     identifier. POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB and reject unknown fields. Account IDs never select a different owner.
-    Additional Merchant management, QRIS images,
-    provider credential testing, webhook delivery and payment creation are later tickets.
+    Dashboard payment creation, public QRIS and persistent deadline processing are available.
+    Additional Merchant management, QRIS image upload, provider confirmation and
+    webhook delivery are later tickets. Do not use for live payment collection yet.
 paths:
   /api/v1/admin/auth/login:
     post:
@@ -515,27 +516,142 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [user, merchants, credits]
+                    required: [user, merchants, credits, payments]
                     properties:
                       user: { $ref: '#/components/schemas/Account' }
                       merchants: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Merchant' } }
                       credits: { $ref: '#/components/schemas/CreditHistory' }
+                      payments: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Payment' }, description: Newest first by created_at and ID. }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard/transactions:
     post:
-      summary: Reserved payment-creation boundary with backend eligibility guards
+      summary: Create a payment link without holding or deducting Kredit
       description: |
-        Unauthenticated, frozen, unverified, incomplete-onboarding and payment-blocked
-        callers are rejected before creation. Eligible callers get 501 until payment
-        implementation arrives. This is not an integration API-key endpoint.
+        Requires an unfrozen session, verified email and completed onboarding.
+        A new intent additionally checks payment block, Merchant ownership/readiness
+        and current balance against half-up fee on principal only. Default tariff
+        is 0.500000 percent, expiry 900 seconds, additional checking 120 seconds.
+        All snapshots, active amount allocation, account/operation-scoped idempotency,
+        immutable initial event and durable work commit atomically. No Kredit hold.
+        Total is unique per connection across Merchants while pending or verifying,
+        at most IDR 10000000. Allocation exhaustively searches gaps, not random draws.
+        Key is case-sensitive, nonempty, at most 128 characters, scoped to owner and
+        create_payment operation. Failed validation/rollback never binds it.
+        Identical retry returns latest status with original snapshot/deadlines and
+        does not recheck balance, block, archive or credential readiness. Different
+        intent with bound key returns idempotency_conflict. Authentication/freeze
+        always applies. This is a dashboard endpoint, not an API-key endpoint.
       security: [{ userSession: [] }]
-      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      parameters:
+        - { $ref: '#/components/parameters/Origin' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [merchant_code, amount]
+              properties:
+                merchant_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+                amount: { type: integer, minimum: 1, maximum: 10000000, description: Principal in whole IDR. }
+                description: { type: string, maxLength: 255, default: '', description: Optional public plain text. }
       responses:
+        '201': { $ref: '#/components/responses/Payment' }
+        '200': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
-        '501': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/transactions/{id}:
+    get:
+      summary: Read owner's saved payment, latest status and original payload/link
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: Other owners' IDs and absent IDs both return 404. No provider request.
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/transactions/{id}/events:
+    get:
+      summary: Read immutable event bodies in ascending status version
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Event body is serialized once, never replaced with current status on retry.
+        Initial pending version is 1, verifying 2, expired 3. The foundation records
+        delivery runs only if a webhook URL exists at the event time; no webhook
+        is sent by this ticket. Automatic run deadline is one hour from event time.
+      responses:
+        '200':
+          description: Saved events and count of durable delivery runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        status_version: { type: integer }
+                        occurred_at: { type: string, format: date-time }
+                        body: { type: string, description: Immutable JSON with id/type/contract_version/occurred_at/payment. }
+                        delivery_runs: { type: integer }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/public/payments/{token}:
+    get:
+      summary: Read a minimal public checkout projection without login
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      description: |
+        Opaque unguessable token, no account/metadata/fee/credentials. Public status
+        reads never call the provider. QRIS payload is empty at expires_at or any
+        non-pending status, even when a delayed worker still stores pending.
+        server_now is UTC; browser calibrates monotonic elapsed time against it,
+        polls every 10s while visible/active, refreshes on return and stops on final.
+        Worker deadlines are persistent and independent of browsers and account
+        blocks/freezes. Expired means unconfirmed, not proof money never arrived.
+      responses:
+        '200':
+          description: Public payment snapshot with server time
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/PublicPayment' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/public/payments/{token}/qris.png:
+    get:
+      summary: Render saved payment QRIS with a white quiet zone while payment is open
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: PNG of the deterministic saved QRIS; no-store
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '410': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/credits:
     get:
@@ -674,6 +790,37 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    PublicPayment:
+      type: object
+      required: [merchant_name, description, whatsapp, amount, unique_code, total, qris_payload, created_at, expires_at, checking_ends_at, status, status_version, server_now]
+      properties:
+        merchant_name: { type: string }
+        description: { type: string }
+        whatsapp: { type: string }
+        amount: { type: integer, minimum: 1, maximum: 10000000 }
+        unique_code: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 1, maximum: 10000000 }
+        qris_payload: { type: string, description: Empty after payment deadline or non-pending status. }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        checking_ends_at: { type: string, format: date-time }
+        status: { type: string, enum: [pending, verifying, success, expired] }
+        status_version: { type: integer, minimum: 1 }
+        server_now: { type: string, format: date-time }
+    Payment:
+      allOf:
+        - { $ref: '#/components/schemas/PublicPayment' }
+        - type: object
+          required: [id, merchant_code, outlet_filter, mode, rate_percent, fee, payment_url]
+          properties:
+            id: { type: string }
+            merchant_code: { type: string }
+            outlet_filter: { type: string }
+            mode: { const: payment_page }
+            rate_percent: { type: string, description: Exact decimal percentage at creation. }
+            fee: { type: integer, format: int64, description: Half-up principal times tariff; no hold or deduction at creation/expiry. }
+            payment_url: { type: string, format: uri }
+            qris_payload: { type: string, description: Original saved dynamic QRIS retained for history even after expiry; never regenerate on retry. }
     AdminSession:
       type: object
       required: [authenticated, totp_initialized, generation, expires_at]
@@ -772,13 +919,21 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, payments_unavailable, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict, admin_unauthorized, admin_rate_limited, admin_unavailable]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, merchant_not_ready, insufficient_credit, amount_unavailable, idempotency_conflict, payment_deadline_passed, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict, admin_unauthorized, admin_rate_limited, admin_unavailable]
             message: { type: string }
             request_id: { type: string }
             fields:
               type: object
               additionalProperties: { type: string }
   responses:
+    Payment:
+      description: Saved payment snapshot and latest status/version
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Payment' }
     Merchant:
       description: Owned Merchant configuration with masked secrets
       content:
