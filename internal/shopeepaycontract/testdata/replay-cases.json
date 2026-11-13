@@ -31,7 +31,7 @@
     {"name": "missing application code", "pages": [{"http_status": 200, "body": {"data": {"list": [], "next_position": ""}}}], "failure": "incomplete"},
     {"name": "wrong code type", "pages": [{"http_status": 200, "body": {"code": "0", "data": {"list": [], "next_position": ""}}}], "failure": "incomplete"},
     {"name": "unknown app error", "pages": [{"http_status": 200, "body": {"code": 123456, "msg": "SENSITIVE-EXAMPLE-DO-NOT-ECHO"}}], "failure": "unclassified"},
-    {"name": "third-party token code is not verified", "pages": [{"http_status": 200, "body": {"code": 200020, "msg": "SENSITIVE-EXAMPLE-DO-NOT-ECHO"}}], "failure": "unclassified"},
+    {"name": "observed invalid token code rejects credentials", "pages": [{"http_status": 200, "body": {"code": 200020, "msg": "SENSITIVE-EXAMPLE-DO-NOT-ECHO"}}], "failure": "credential_rejected"},
     {"name": "401 alone is not credential proof", "pages": [{"http_status": 401, "body": {"code": 200020}}], "failure": "unclassified"},
     {"name": "403 alone is not credential proof", "pages": [{"http_status": 403, "body": {}}], "failure": "unclassified"},
     {"name": "rate limited", "pages": [{"http_status": 429, "body": {}}], "failure": "temporary"},

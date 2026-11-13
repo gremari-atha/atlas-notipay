@@ -50,3 +50,26 @@ berjalan dengan provider uji terkontrol.
   fixture + 1 ketika database berhenti.
 - Tidak ada kredensial diberikan atau request Shopee dijalankan. Status tetap
   needs-info sampai bukti berwenang tersedia.
+
+### 2026-11-13 — Hasil uji manual akun real pemilik
+
+Pemilik memberikan [laporan asli](../../../research-docs/uji-manual-api-shopeepay.md)
+tanpa token nyata, berisi body respons list 30 record, request halaman 1/2,
+serta respons invalid token HTTP 200 + integer code 200020. Berkas dipertahankan
+tanpa perubahan; tes membaca blok respons langsung dan memeriksa hash. Pola
+200020 sekarang dikenali sebagai credential_rejected, menggantikan kesimpulan
+awal yang hanya bersumber pada dokumentasi gateway. Error lain tidak ditebak.
+
+Kontrak request disepakati: pageSize 30; QRIS paymentMethodList [80058001];
+transactionTypeList [1] pembayaran masuk; serviceList [1,3] tanpa menebak arti;
+sorter createTime descend; cursor berurutan; header Origin/Referer/User-Agent/
+X-Timestamp-Ms; semua outlet diambil lalu filter storeName tepat di Atlas.
+Jalur normal list-only, bukan memanggil detail untuk issuer/dekorasi.
+
+InspectPage memungkinkan inspeksi capture satu halaman tanpa mengarang terminal
+pagination. Replay tetap incomplete dan tidak mengembalikan kandidat parsial
+karena respons halaman 2/terakhir belum diberikan. merchantId/storeId disimpan
+sebagai observasi tepat, bukan langsung namespace permanen. Bruto pembayaran,
+status sukses dibanding receipt, makna createTime, waktu data muncul, scope akun
+dan kestabilan lintas rotasi masih memerlukan konfirmasi. Status tetap needs-info;
+lihat [dokumen kontrak](../../../docs/shopeepay-contract.md) untuk bukti/unknown.

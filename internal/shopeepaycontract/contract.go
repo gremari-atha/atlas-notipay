@@ -1,5 +1,6 @@
 // Package shopeepaycontract is an offline investigation tool, not a production
-// ShopeePay adapter. All field mappings are explicit, unverified hypotheses.
+// ShopeePay adapter. Observed response shapes and error codes are distinguished
+// from unverified payment semantics in docs/shopeepay-contract.md.
 package shopeepaycontract
 
 import (
@@ -39,6 +40,7 @@ type Source struct {
 	Provider         string `json:"provider"`
 	Namespace        string `json:"namespace"`
 	IdentityVerified bool   `json:"identity_verified"`
+	MerchantID       string `json:"merchant_id,omitempty"`
 }
 
 type Amount struct {
@@ -89,6 +91,76 @@ type Report struct {
 	Transactions []Transaction `json:"transactions,omitempty"`
 }
 
+// PageObservation exposes a page for investigation, never a complete search.
+// Replay alone checks that the entire cursor sequence has terminated.
+type PageObservation struct {
+	Hypotheses   Rules         `json:"hypotheses"`
+	NextCursor   string        `json:"next_cursor"`
+	Failure      string        `json:"failure,omitempty"`
+	Transactions []Transaction `json:"transactions,omitempty"`
+}
+
+// InspectPage decodes one sanitized response without inventing missing pages or
+// changing its cursor. A successful parse does not verify payment semantics.
+func InspectPage(page Page, rules Rules, namespace string) PageObservation {
+	if strings.TrimSpace(namespace) == "" {
+		return PageObservation{Failure: "invalid_source"}
+	}
+	if !validEvidence(page.Evidence) {
+		return PageObservation{Failure: "invalid_evidence"}
+	}
+	if page.TransportFailure || page.HTTPStatus == 408 || page.HTTPStatus == 429 || (page.HTTPStatus >= 500 && page.HTTPStatus <= 599) {
+		return PageObservation{Failure: "temporary"}
+	}
+	if page.HTTPStatus != 200 {
+		return PageObservation{Failure: "unclassified"}
+	}
+	incomplete := PageObservation{Failure: "incomplete"}
+	if len(page.Body) > 1<<20 || !uniqueJSON(page.Body) {
+		return incomplete
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(page.Body, &envelope) != nil {
+		return incomplete
+	}
+	code, err := strconv.ParseInt(string(envelope["code"]), 10, 64)
+	if err != nil {
+		return incomplete
+	}
+	// Owner-authorized manual capture: HTTP 200, integer code 200020.
+	// Other HTTP/application errors are not evidence of rejected credentials.
+	if code == 200020 {
+		return PageObservation{Failure: "credential_rejected"}
+	}
+	if code != 0 {
+		return PageObservation{Failure: "unclassified"}
+	}
+	var data map[string]json.RawMessage
+	if json.Unmarshal(envelope["data"], &data) != nil {
+		return incomplete
+	}
+	var items []json.RawMessage
+	if string(data["list"]) == "null" || json.Unmarshal(data["list"], &items) != nil {
+		return incomplete
+	}
+	var cursor string
+	if string(data["next_position"]) == "null" || json.Unmarshal(data["next_position"], &cursor) != nil {
+		return incomplete
+	}
+	hash := sha256.Sum256(page.Body)
+	evidence := page.Evidence
+	evidence.BodySHA256 = hex.EncodeToString(hash[:])
+	var transactions []Transaction
+	for _, item := range items {
+		var record map[string]json.RawMessage
+		if json.Unmarshal(item, &record) != nil || record == nil {
+			return incomplete
+		}
+		transactions = append(transactions, inspect(record, rules, namespace, evidence))
+	}
+	return PageObservation{Hypotheses: rules, NextCursor: cursor, Transactions: transactions}
+}
+
 // Replay inspects a finite sequence of sanitized HTTP responses. Completeness
 // means only that the hypothesized cursor protocol terminated, not that the
 // actual ShopeePay search is complete or any payment has been proved.
@@ -104,53 +176,15 @@ func Replay(pages []Page, rules Rules, namespace string) Report {
 	seen := map[string]bool{}
 	var transactions []Transaction
 	for index, page := range pages {
-		if !validEvidence(page.Evidence) {
-			return Report{Failure: "invalid_evidence"}
-		}
 		if page.RequestCursor != cursor {
 			return incomplete
 		}
-		if page.TransportFailure || page.HTTPStatus == 408 || page.HTTPStatus == 429 || (page.HTTPStatus >= 500 && page.HTTPStatus <= 599) {
-			return Report{Failure: "temporary"}
+		observation := InspectPage(page, rules, namespace)
+		if observation.Failure != "" {
+			return Report{Failure: observation.Failure}
 		}
-		if page.HTTPStatus != 200 {
-			return Report{Failure: "unclassified"}
-		}
-		if len(page.Body) > 1<<20 || !uniqueJSON(page.Body) {
-			return incomplete
-		}
-		var envelope map[string]json.RawMessage
-		if json.Unmarshal(page.Body, &envelope) != nil {
-			return incomplete
-		}
-		code, err := strconv.ParseInt(string(envelope["code"]), 10, 64)
-		if err != nil {
-			return incomplete
-		}
-		if code != 0 {
-			return Report{Failure: "unclassified"}
-		}
-		var data map[string]json.RawMessage
-		if json.Unmarshal(envelope["data"], &data) != nil {
-			return incomplete
-		}
-		var items []json.RawMessage
-		if string(data["list"]) == "null" || json.Unmarshal(data["list"], &items) != nil {
-			return incomplete
-		}
-		hash := sha256.Sum256(page.Body)
-		evidence := page.Evidence
-		evidence.BodySHA256 = hex.EncodeToString(hash[:])
-		for _, item := range items {
-			var record map[string]json.RawMessage
-			if json.Unmarshal(item, &record) != nil || record == nil {
-				return incomplete
-			}
-			transactions = append(transactions, inspect(record, rules, namespace, evidence))
-		}
-		if string(data["next_position"]) == "null" || json.Unmarshal(data["next_position"], &cursor) != nil {
-			return incomplete
-		}
+		transactions = append(transactions, observation.Transactions...)
+		cursor = observation.NextCursor
 		if cursor == "" {
 			if index != len(pages)-1 {
 				return incomplete
@@ -235,6 +269,8 @@ func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, e
 		tx.Blockers = append(tx.Blockers, "id_invalid")
 	}
 	_ = json.Unmarshal(fields["displayTransactionId"], &tx.DisplayID)
+	tx.Source.MerchantID = observedIdentifier(fields["merchantId"])
+	tx.Outlet.ID = observedIdentifier(fields["storeId"])
 	_ = json.Unmarshal(fields["storeName"], &tx.Outlet.Name)
 	tx.Amount.Rupiah = parseAmount(tx.Amount.Raw, rules)
 	if tx.Amount.Rupiah == nil {
@@ -260,6 +296,16 @@ func inspect(fields map[string]json.RawMessage, rules Rules, namespace string, e
 		tx.Blockers = append(tx.Blockers, "time_invalid")
 	}
 	return tx
+}
+
+// Optional merchant/store IDs are observed as numeric JSON in the manual
+// capture. Preserve their integer lexeme without float64 or int64 conversion;
+// observing them does not establish uniqueness or stability across credentials.
+func observedIdentifier(raw json.RawMessage) string {
+	if amountPatterns["integer"].Match(raw) {
+		return string(raw)
+	}
+	return ""
 }
 
 func validEvidence(evidence Evidence) bool {
