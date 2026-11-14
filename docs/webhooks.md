@@ -138,9 +138,57 @@ terima secret sebelumnya secara terbatas selama transisi.
 
 Pengiriman tidak memegang transaksi DB domain dan tidak memotong Kredit atau
 mengubah status pembayaran. Pembelian Kredit diposting oleh settlement internal,
-bukan callback eksternal. Kirim ulang manual tetap tiket 17; notifikasi ringkasan
-kegagalan tetap tiket 26. Kebijakan pembersihan log 30 hari mengikuti tiket
+bukan callback eksternal. Notifikasi ringkasan kegagalan tetap tiket 26.
+Kebijakan pembersihan log 30 hari mengikuti tiket
 retensi, bukan menghapus body event immutable.
+
+## Pemulihan dan kirim ulang manual
+
+1. Di detail transaksi → **Riwayat webhook**, periksa tujuan, versi konfigurasi,
+   HTTP/error dan hasil run. **Perbaiki konfigurasi webhook** membuka Kelola
+   Merchant: ubah URL dan/atau rotasi secret, lalu pasang secret baru di server
+   penerima. Request yang sudah terkirim tidak dapat ditarik kembali; secret baru
+   hanya memengaruhi upaya berikutnya. Jangan mengganti snapshot event.
+2. Jika run masih aktif, tunggu retry dalam sisa deadline yang ditampilkan.
+   Menghapus URL menghentikan request baru ke tujuan lama, bukan membatalkan
+   request yang sudah dimulai. Memasang URL baru tidak memperpanjang deadline.
+3. Jika tidak ada run aktif, pilih **Kirim ulang event**. Event lama, termasuk
+   event yang dibuat tanpa URL, memakai run **manual** baru maksimal satu jam
+   sejak replay, dengan ID/body/`occurred_at`/status snapshot asli. Header timestamp
+   baru membuat event lama tetap dapat diverifikasi memakai toleransi 5 menit.
+4. Tanpa URL, kirim ulang tetap boleh diantrekan. UI menjelaskan konfigurasi
+   belum lengkap; run menunggu tanpa request sampai diperbaiki atau waktunya
+   habis. Tidak ada backfill otomatis karena perubahan URL/secret.
+5. Respons hanya memastikan antrean, bukan penerimaan. Pantau hasil run dan
+   upaya. **Pastikan hasil kirim ulang** memakai key yang sama jika respons
+   hilang, termasuk bila worker sudah selesai. Key tersimpan sementara di komponen,
+   bukan storage browser; setelah reload, periksa riwayat sebelum membuat maksud
+   replay baru. Klik ganda/request bersamaan tidak menumpuk run aktif identik.
+
+Endpoint dashboard (sesi pemilik terverifikasi/onboarded dan Origin tepat):
+
+```http
+POST /api/v1/dashboard/transactions/{payment_id}/events/{event_id}/replay
+Origin: https://atlas.example
+Idempotency-Key: recovery-order-123-event-2
+```
+
+Tidak memerlukan body. Key wajib 1–128 karakter UTF-8, bukan whitespace saja,
+tanpa NUL; ruang key per Pengguna untuk operasi replay. Respons `data` berisi
+`run_id`, `deadline`, `status` dan `webhook_configured`. HTTP **201** berarti run
+manual baru; **200** berarti key sudah terikat atau memakai run aktif yang sama
+(otomatis maupun manual), tanpa reset upaya/deadline. Key yang sama tetap menunjuk
+run asal setelah terkirim/kedaluwarsa/restart; event berbeda dengan key sama
+mendapat **409**. Maksud replay baru setelah run selesai memerlukan key baru.
+Event yang bukan milik Pengguna atau tidak berada pada transaksi tersebut mendapat
+**404**. Blokir transaksi/arsip Merchant tidak menghentikan pemulihan; pembekuan
+akses akun menolak operasi manual. Replay tidak mengubah status, biaya, saldo
+Kredit, bukti atau deduplikasi provider. Penerima tetap wajib deduplikasi event ID.
+
+Riwayat menambahkan `kind: automatic | manual`, `active` (pending dan belum
+deadline menurut jam server), serta `webhook_configured` pada event. Konfigurasi
+lengkap bukan bukti penerima dapat dijangkau. Status pending tersimpan yang sudah
+melewati deadline tidak dilabeli aktif atau menghalangi replay baru.
 
 ## Bukti otomatis
 
@@ -149,7 +197,13 @@ HTTP API dan worker produksi dengan waktu/receiver terkontrol: signature
 valid/invalid/tamper/stale, retry, konfigurasi, tanpa URL, rollback outbox,
 restart/lease, duplikasi, event terbalik, timeout/respons hilang/redirect, dan
 penolakan tujuan privat oleh worker proses produksi.
+`tests/webhook_recovery_test.go` menambah event lama tanpa URL, replay idempoten
+setelah terkirim/restart, konkurensi lintas key, tidak memperpanjang deadline,
+otorisasi/conflict/Origin, rotasi saat request in-flight lalu URL dihapus/diganti,
+dan settlement/biaya/Kredit/deduplikasi provider yang tidak berubah.
 `node web/scripts/test-stack.mjs webhook.spec.ts` membuktikan riwayat request
-nyata, secret sekali tampil, tanpa URL, error riwayat, aksesibilitas dan layout
+nyata, secret sekali tampil, antrean tanpa URL → URL salah secret (401) → rotasi
+→ diterima, replay setelah respons hilang tanpa run tambahan, tanpa URL,
+error riwayat, aksesibilitas dan layout
 mobile/desktop melalui Caddy sebelum/sesudah restart stack. Endpoint uji bukan
 bukti penerimaan pada infrastruktur pihak ketiga atau pembayaran Shopee live.

@@ -14,6 +14,8 @@ type Run struct {
 	NextAttemptAt time.Time `json:"next_attempt_at"`
 	Attempts      int       `json:"attempts"`
 	Status        string    `json:"status"`
+	Kind          string    `json:"kind"`
+	Active        bool      `json:"active"`
 	History       []Attempt `json:"history"`
 }
 type Attempt struct {
@@ -27,15 +29,15 @@ type Attempt struct {
 }
 
 // History is called only after the payment boundary has authorized its owner.
-func History(ctx context.Context, pool *pgxpool.Pool, eventID string) ([]Run, error) {
-	rows, err := pool.Query(ctx, `SELECT id,created_at,deadline,next_attempt_at,attempts,status FROM webhook_runs WHERE event_id=$1 ORDER BY created_at,id`, eventID)
+func History(ctx context.Context, pool *pgxpool.Pool, eventID string, now time.Time) ([]Run, error) {
+	rows, err := pool.Query(ctx, `SELECT id,created_at,deadline,next_attempt_at,attempts,status,kind,status='pending' AND deadline>$2 FROM webhook_runs WHERE event_id=$1 ORDER BY created_at,id`, eventID, now)
 	if err != nil {
 		return nil, err
 	}
 	runs := []Run{}
 	for rows.Next() {
 		var run Run
-		if err = rows.Scan(&run.ID, &run.CreatedAt, &run.Deadline, &run.NextAttemptAt, &run.Attempts, &run.Status); err != nil {
+		if err = rows.Scan(&run.ID, &run.CreatedAt, &run.Deadline, &run.NextAttemptAt, &run.Attempts, &run.Status, &run.Kind, &run.Active); err != nil {
 			rows.Close()
 			return nil, err
 		}

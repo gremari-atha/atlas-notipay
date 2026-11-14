@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.16.0
+  version: 0.17.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -1017,12 +1017,15 @@ paths:
                         occurred_at: { type: string, format: date-time }
                         body: { type: string, description: Immutable JSON with id/type/contract_version/occurred_at/payment. }
                         delivery_runs: { type: integer }
+                        webhook_configured: { type: boolean, description: Current Merchant has a URL and stored secret; not proof of receiver reachability. }
                         runs:
                           type: array
                           items:
                             type: object
                             properties:
                               id: { type: string }
+                              kind: { type: string, enum: [automatic, manual] }
+                              active: { type: boolean, description: 'Pending and before its absolute deadline, using server time.' }
                               created_at: { type: string, format: date-time }
                               deadline: { type: string, format: date-time }
                               next_attempt_at: { type: string, format: date-time }
@@ -1043,6 +1046,48 @@ paths:
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/transactions/{id}/events/{eventId}/replay:
+    post:
+      operationId: replayWebhookEvent
+      summary: Manually resend an immutable owned event without financial effects
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: eventId, in: path, required: true, schema: { type: string } }
+        - { name: Origin, in: header, required: true, schema: { type: string }, description: Exact configured APP_ORIGIN. }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Nonblank UTF-8 without NUL. Scoped to the owner across webhook replay requests. Reuse on uncertain responses. }
+      description: |
+        Verified/onboarded unfrozen owning session only. Both payment and event
+        must belong to the owner and each other; foreign/mismatched IDs return 404.
+        Blocks and Merchant archival do not prevent recovery. No request body needed.
+        Creates a manual run with a one-hour absolute deadline from this request,
+        preserving original event ID/body/status snapshot/occurred_at. Signing uses
+        a new send timestamp and the current URL/secret on every attempt.
+        Missing URL is allowed: the run waits for configuration in the same window.
+        No backfill or deadline extension occurs on URL/secret changes.
+        Concurrent keys join the same active run (automatic or manual), without
+        resetting attempts/deadline. A key stays bound to that run even after it
+        finishes or expires and across restarts. A different event with the same
+        key returns 409. After completion/deadline, a fresh intent needs a new key.
+        Never changes payment status, provider evidence/deduplication, fees or Kredit.
+      responses:
+        '201':
+          description: New one-hour manual run committed, not a delivery receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookReplayResponse' }
+        '200':
+          description: Previously bound run or joined active run, original deadline unchanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookReplayResponse' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard/merchants/{id}/webhook-secret:
     post:
@@ -1305,6 +1350,18 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    WebhookReplayResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [run_id, deadline, status, webhook_configured]
+          properties:
+            run_id: { type: string }
+            deadline: { type: string, format: date-time }
+            status: { type: string, enum: [pending, delivered, failed] }
+            webhook_configured: { type: boolean, description: Current URL and stored secret exist; not proof of reachability. }
     PaymentPage:
       type: object
       additionalProperties: false
@@ -1517,7 +1574,7 @@ components:
         unique_code_max: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
         whatsapp: { type: string }
         webhook_url: { type: string }
-        webhook_secret: { const: '********', description: System-generated and always masked; rotation/reveal remains a later webhook ticket. }
+        webhook_secret: { const: '********', description: System-generated and always masked; obtain a newly rotated secret through the owning dashboard rotation endpoint. }
         archived: { type: boolean }
         has_active_payments: { type: boolean, description: 'Pending/verifying payments lock changes to QRIS, connection and outlet filter.' }
         configuration_ready: { type: boolean, description: Locally valid and neither archived nor credentials-rejected. Account/credit eligibility is checked separately on payment creation. }

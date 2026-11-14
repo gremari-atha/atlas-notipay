@@ -3,8 +3,11 @@ package payment
 import (
 	"atlas-notipay/internal/webhook"
 	"context"
+	"errors"
 	"net/url"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Recent is a bounded dashboard preview. Integration filtering/cursor pagination
@@ -79,16 +82,22 @@ func (s *Service) Public(ctx context.Context, token string) (PublicPayment, erro
 }
 
 type Event struct {
-	ID            string        `json:"id"`
-	StatusVersion int           `json:"status_version"`
-	OccurredAt    time.Time     `json:"occurred_at"`
-	Body          string        `json:"body"`
-	DeliveryRuns  int           `json:"delivery_runs"`
-	Runs          []webhook.Run `json:"runs"`
+	ID                string        `json:"id"`
+	StatusVersion     int           `json:"status_version"`
+	OccurredAt        time.Time     `json:"occurred_at"`
+	Body              string        `json:"body"`
+	DeliveryRuns      int           `json:"delivery_runs"`
+	Runs              []webhook.Run `json:"runs"`
+	WebhookConfigured bool          `json:"webhook_configured"`
 }
 
 func (s *Service) Events(ctx context.Context, userID, id string) ([]Event, error) {
-	if _, err := s.Read(ctx, userID, id); err != nil {
+	var configured bool
+	err := s.pool.QueryRow(ctx, `SELECT m.webhook_url<>'' AND octet_length(m.webhook_secret_encrypted)>1 FROM payments p JOIN merchants m ON m.id=p.merchant_id WHERE p.id=$1 AND p.user_id=$2`, id, userID).Scan(&configured)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, notFound()
+	}
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT e.id,e.status_version,e.occurred_at,e.body,(SELECT count(*) FROM webhook_runs r WHERE r.event_id=e.id) FROM payment_events e WHERE e.payment_id=$1 ORDER BY e.status_version`, id)
@@ -99,6 +108,7 @@ func (s *Service) Events(ctx context.Context, userID, id string) ([]Event, error
 	items := []Event{}
 	for rows.Next() {
 		var e Event
+		e.WebhookConfigured = configured
 		if err := rows.Scan(&e.ID, &e.StatusVersion, &e.OccurredAt, &e.Body, &e.DeliveryRuns); err != nil {
 			return nil, err
 		}
@@ -109,7 +119,7 @@ func (s *Service) Events(ctx context.Context, userID, id string) ([]Event, error
 	}
 	rows.Close()
 	for i := range items {
-		items[i].Runs, err = webhook.History(ctx, s.pool, items[i].ID)
+		items[i].Runs, err = webhook.History(ctx, s.pool, items[i].ID, s.now().UTC())
 		if err != nil {
 			return nil, err
 		}

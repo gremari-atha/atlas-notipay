@@ -27,6 +27,13 @@ func servePayments(w http.ResponseWriter, r *http.Request, accounts *identity.Se
 		return false
 	}
 	method := "GET"
+	replayPayment, replayEvent := "", ""
+	if tail, ok := strings.CutPrefix(r.URL.Path, base+"/"); ok {
+		parts := strings.Split(tail, "/")
+		if len(parts) == 4 && parts[0] != "" && parts[1] == "events" && parts[2] != "" && parts[3] == "replay" {
+			method, replayPayment, replayEvent = "POST", parts[0], parts[2]
+		}
+	}
 	if r.URL.Path == base && r.Method != "GET" {
 		method = "POST"
 	}
@@ -86,6 +93,12 @@ func servePayments(w http.ResponseWriter, r *http.Request, accounts *identity.Se
 			}
 		} else if r.URL.Path == base && method == "GET" {
 			data, err = payments.List(ctx, u.ID, r.URL.Query())
+		} else if replayEvent != "" {
+			var created bool
+			data, created, err = payments.ReplayWebhook(ctx, u, replayPayment, replayEvent, r.Header.Get("Idempotency-Key"))
+			if created {
+				status = 201
+			}
 		} else if method == "POST" {
 			var input payment.Input
 			if decode(w, r, &input) != nil {
