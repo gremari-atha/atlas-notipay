@@ -20,13 +20,12 @@ func diagnose(status int, failure provider.Failure, body []byte, codes []string)
 			if diagnosticInteger.Match(envelope["code"]) {
 				projection["code"] = envelope["code"]
 			}
-			var data struct {
-				List []map[string]json.RawMessage `json:"list"`
-			}
-			if json.Unmarshal(envelope["data"], &data) == nil && data.List != nil {
-				projection["record_count"] = len(data.List)
+			var data map[string]json.RawMessage
+			var records []map[string]json.RawMessage
+			if json.Unmarshal(envelope["data"], &data) == nil && json.Unmarshal(data["list"], &records) == nil && records != nil {
+				projection["record_count"] = len(records)
 				items := []map[string]json.RawMessage{}
-				for _, record := range data.List[:min(5, len(data.List))] {
+				for _, record := range records[:min(5, len(records))] {
 					item := map[string]json.RawMessage{}
 					for _, key := range []string{"status", "createTime", "paymentMethod", "transactionType", "service"} {
 						if diagnosticInteger.Match(record[key]) {

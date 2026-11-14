@@ -89,12 +89,16 @@ func (h HTTP) Fetch(ctx context.Context, request provider.Request) (provider.Pag
 	page := provider.Page{NextCursor: observation.NextCursor, Complete: observation.NextCursor == ""}
 	// Record-level channel checks are mandatory even when server-side filters
 	// were sent. Offline Blockers are evidence limits, not settlement permission.
-	var raw struct {
-		Data struct {
-			List []map[string]json.RawMessage `json:"list"`
-		} `json:"data"`
+	// Maps preserve exact JSON key spelling, matching the strict wire codec.
+	// A struct decoder would let e.g. "List" overwrite "list" after validation.
+	var envelope, data map[string]json.RawMessage
+	var items []map[string]json.RawMessage
+	if json.Unmarshal(body, &envelope) != nil || json.Unmarshal(envelope["data"], &data) != nil {
+		return provider.Page{Diagnostic: diagnostic(res.StatusCode, provider.Incomplete, nil, nil)}, provider.Incomplete
 	}
-	_ = json.Unmarshal(body, &raw)
+	if len(observation.Transactions) > 0 && (json.Unmarshal(data["list"], &items) != nil || len(items) != len(observation.Transactions)) {
+		return provider.Page{Diagnostic: diagnostic(res.StatusCode, provider.Incomplete, nil, nil)}, provider.Incomplete
+	}
 	var codes []string
 	for i, tx := range observation.Transactions {
 		r := provider.Record{
@@ -132,7 +136,7 @@ func (h HTTP) Fetch(ctx context.Context, request provider.Request) (provider.Pag
 		if tx.Status.Value != "unknown" {
 			r.RawStatus = string(tx.Status.Raw)
 		}
-		fields := raw.Data.List[i]
+		fields := items[i]
 		if string(fields["paymentMethod"]) != "80058001" || string(fields["transactionType"]) != "1" || (string(fields["service"]) != "1" && string(fields["service"]) != "3") {
 			r.Status = "unknown"
 			codes = append(codes, "channel_invalid")

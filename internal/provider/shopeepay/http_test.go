@@ -272,3 +272,17 @@ func TestHTTPFailureDiagnosticsRedactCredentialsEvenInAllowlistedScalars(t *test
 		t.Fatal("failed response diagnostic echoed the credential")
 	}
 }
+
+func TestHTTPCaseVariantsCannotReplaceExactListOrData(t *testing.T) {
+	for _, body := range []string{
+		strings.TrimSuffix(list, "}") + `,"Data":{"list":[]}}`,
+		strings.Replace(list, `"next_position":"same"`, `"List":[],"next_position":"same"`, 1),
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
+		page, failure := (shopeepay.HTTP{Endpoint: server.URL}).Fetch(context.Background(), searchRequest())
+		server.Close()
+		if failure != "" || len(page.Records) != 1 || page.Records[0].Amount != 25107 || page.Records[0].Status != "success" {
+			t.Fatalf("case-variant field replaced exact-key evidence: %+v %s", page, failure)
+		}
+	}
+}

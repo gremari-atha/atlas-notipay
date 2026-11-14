@@ -197,7 +197,9 @@ func TestShopeeHTTPRequiresExactOutletAmountChannelAndCompleteSearch(t *testing.
 	config["outlet_filter"] = "Toko Atlas"
 	c.call("POST", "/api/v1/onboarding", jsonInput(config), 201)
 	p := paymentCall(t, c, "filter", map[string]any{"merchant_code": "toko-01_A", "amount": 25100}, 201)["data"].(map[string]any)
-	var mode atomic.Int64
+	const stuckPagination = "stuck_pagination"
+	var scenario atomic.Value
+	scenario.Store("outlet_prefix")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Data struct {
@@ -205,43 +207,43 @@ func TestShopeeHTTPRequiresExactOutletAmountChannelAndCompleteSearch(t *testing.
 			} `json:"data"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Data.Cursor != "" && mode.Load() != 6 {
+		if req.Data.Cursor != "" && scenario.Load() != stuckPagination {
 			_, _ = io.WriteString(w, shopeeTerminal)
 			return
 		}
 		record := shopeeRecord(p, "same-record", "Toko Atlas")
-		switch mode.Load() {
-		case 0:
+		switch scenario.Load().(string) {
+		case "outlet_prefix":
 			record["storeName"] = "Toko Atlas extra"
-		case 1:
+		case "missing_outlet":
 			delete(record, "storeName")
-		case 2:
+		case "wrong_amount":
 			record["amount"] = "1.000"
-		case 3:
+		case "wrong_channel":
 			record["paymentMethod"] = 1
-		case 4:
+		case "processing":
 			record["status"] = 1
-		case 5:
+		case "failed":
 			record["status"] = 5
-			// Mode 6 has a valid candidate but repeats the same ID/cursor forever.
+			// Stuck pagination has a valid candidate but repeats the same ID/cursor.
 		}
 		writeShopeeList(w, record)
 	}))
 	defer server.Close()
 	worker := shopeeWorker(t, f, server.URL)
-	for i := range int64(7) {
-		mode.Store(i)
+	for _, name := range []string{"outlet_prefix", "missing_outlet", "wrong_amount", "wrong_channel", "processing", "failed", stuckPagination} {
+		scenario.Store(name)
 		f.clock.Add(int64(10 * time.Second))
 		if err := worker.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		got := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
 		if got["status"] != "pending" {
-			t.Fatalf("invalid/partial evidence settled in case %d", i)
+			t.Fatalf("invalid/partial evidence settled in scenario %s", name)
 		}
 	}
 	assertRegistrationBonus(t, c)
-	mode.Store(7)
+	scenario.Store("valid_complete")
 	f.clock.Add(int64(10 * time.Second))
 	if err := worker.Poll(context.Background()); err != nil {
 		t.Fatal(err)
