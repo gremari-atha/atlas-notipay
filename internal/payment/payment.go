@@ -41,27 +41,28 @@ type Input struct {
 }
 
 type Payment struct {
-	ID               string           `json:"id"`
-	MerchantCode     string           `json:"merchant_code"`
-	MerchantName     string           `json:"merchant_name"`
-	WhatsApp         string           `json:"whatsapp"`
-	OutletFilter     string           `json:"outlet_filter"`
-	Mode             string           `json:"mode"`
-	Description      string           `json:"description"`
-	Amount           int64            `json:"amount"`
-	UniqueCode       int64            `json:"unique_code"`
-	Total            int64            `json:"total"`
-	RatePercent      string           `json:"rate_percent"`
-	Fee              int64            `json:"fee"`
-	QRISPayload      string           `json:"qris_payload"`
-	PaymentURL       string           `json:"payment_url"`
-	CreatedAt        time.Time        `json:"created_at"`
-	ExpiresAt        time.Time        `json:"expires_at"`
-	CheckingEndsAt   time.Time        `json:"checking_ends_at"`
-	Status           string           `json:"status"`
-	StatusVersion    int              `json:"status_version"`
-	ServerNow        time.Time        `json:"server_now,omitzero"`
-	ProviderEvidence *provider.Record `json:"provider_evidence,omitempty"`
+	ID               string               `json:"id"`
+	MerchantCode     string               `json:"merchant_code"`
+	MerchantName     string               `json:"merchant_name"`
+	WhatsApp         string               `json:"whatsapp"`
+	OutletFilter     string               `json:"outlet_filter"`
+	Mode             string               `json:"mode"`
+	Description      string               `json:"description"`
+	Amount           int64                `json:"amount"`
+	UniqueCode       int64                `json:"unique_code"`
+	Total            int64                `json:"total"`
+	RatePercent      string               `json:"rate_percent"`
+	Fee              int64                `json:"fee"`
+	QRISPayload      string               `json:"qris_payload"`
+	PaymentURL       string               `json:"payment_url"`
+	CreatedAt        time.Time            `json:"created_at"`
+	ExpiresAt        time.Time            `json:"expires_at"`
+	CheckingEndsAt   time.Time            `json:"checking_ends_at"`
+	Status           string               `json:"status"`
+	StatusVersion    int                  `json:"status_version"`
+	ServerNow        time.Time            `json:"server_now,omitzero"`
+	ProviderEvidence *provider.Record     `json:"provider_evidence,omitempty"`
+	Connection       *merchant.Connection `json:"connection,omitempty"`
 }
 
 func failure(status int, code, message string) error {

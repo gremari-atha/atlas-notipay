@@ -18,6 +18,7 @@ import (
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"atlas-notipay/internal/payment"
+	"atlas-notipay/internal/provider/shopeepay"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -117,12 +118,12 @@ func run() error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	slog.Info("notipay started", "mode", mode)
-	// No synthetic adapter is linked here; ticket 10 supplies the real adapter.
+	// Only the real list-only HTTP adapter is linked into production.
 	workerDone := make(chan struct{})
 	if mode == "worker" {
 		go func() {
 			defer close(workerDone)
-			payment.NewWorker(payment.New(pool, "", nil), merchants, nil, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
+			payment.NewWorker(payment.New(pool, "", nil), merchants, shopeepay.HTTP{}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
 		}()
 	} else {
 		close(workerDone)

@@ -40,9 +40,14 @@ type claim struct {
 // Poll claims at most Concurrency connections, each at most once per due time.
 // It is also the harness entry to the exact same production loop and DB fencing.
 func (w *Worker) Poll(ctx context.Context) error {
+	// Retention also runs when all connections are idle/rejected. Only transient
+	// diagnostic payloads are cleared; the timestamp distinguishes expiry from none.
+	if _, err := w.payments.pool.Exec(ctx, `UPDATE provider_connections SET diagnostic=NULL WHERE id IN (SELECT id FROM provider_connections WHERE diagnostic IS NOT NULL AND diagnostic_expires_at<=$1 ORDER BY diagnostic_expires_at,id LIMIT 100)`, w.payments.now().UTC()); err != nil {
+		return err
+	}
 	if w.adapter == nil {
 		return nil
-	} // Ticket 10 wires the real adapter, never a fake success fallback.
+	} // No adapter means no provider work, never a fake success fallback.
 	var wg sync.WaitGroup
 	errorsOut := make(chan error, w.concurrency)
 	for range w.concurrency {
@@ -144,6 +149,16 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4 WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {
 		return err
 	}
+	if result.Diagnostic != nil {
+		result.Diagnostic.Failure = result.Failure
+		body, encodeErr := json.Marshal(result.Diagnostic)
+		if encodeErr != nil {
+			return encodeErr
+		}
+		if _, err = tx.Exec(ctx, `UPDATE provider_connections SET diagnostic=$2,diagnostic_recorded_at=$3,diagnostic_expires_at=$4 WHERE id=$1 AND (diagnostic IS DISTINCT FROM $2::jsonb OR diagnostic_expires_at<=$3)`, c.connection, body, now, now.Add(7*24*time.Hour)); err != nil {
+			return err
+		}
+	}
 	_, err = tx.Exec(ctx, `UPDATE connection_jobs SET lease_until=NULL,due_at=$2,attempts=CASE WHEN $3 THEN 0 ELSE attempts END WHERE connection_id=$1`, c.connection, now.Add(backoff), result.Complete && result.Failure == "")
 	if err != nil {
 		return err
@@ -164,7 +179,7 @@ func validRecord(r provider.Record, c claim, p Payment) bool {
 	}
 	return r.Provider == c.provider && r.ConnectionID == c.connection && provider.ValidID(r.ID) && r.Currency == "IDR" && r.AmountBasis == "gross" && r.Amount == p.Total && r.Status == "success" && r.RawStatus != "" &&
 		!r.ReceivedAt.Before(p.CreatedAt) && r.ReceivedAt.Before(p.ExpiresAt) && r.TimeMeaning == "provider_received" && r.TimePrecision != "" && r.RawTime != "" &&
-		(p.OutletFilter == "" || r.OutletName == p.OutletFilter) && (r.Evidence.Kind == "synthetic" || r.Evidence.Kind == "authorized_capture") && r.Evidence.Reference != "" && len(r.Evidence.BodySHA256) == 64
+		(p.OutletFilter == "" || r.OutletName == p.OutletFilter) && (r.Evidence.Kind == "synthetic" || r.Evidence.Kind == "authorized_capture" || r.Evidence.Kind == "provider_http") && r.Evidence.Reference != "" && len(r.Evidence.BodySHA256) == 64
 }
 
 func (w *Worker) settle(ctx context.Context, tx pgx.Tx, c claim, records []provider.Record, validUntil *time.Time) error {

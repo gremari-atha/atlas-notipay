@@ -151,7 +151,7 @@ func TestSettlementConcurrentFeesNegativeBalanceAndAtomicNotification(t *testing
 	}
 }
 
-func sealFixtureConnection(t *testing.T, f *identityFixture, userID, id string) {
+func sealFixtureConnection(t *testing.T, f *identityFixture, userID, id string, tokens ...string) {
 	t.Helper()
 	key, _ := hex.DecodeString(fixtureEncryptionKey)
 	block, err := aes.NewCipher(key)
@@ -162,7 +162,11 @@ func sealFixtureConnection(t *testing.T, f *identityFixture, userID, id string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	envelope := append([]byte{1}, aead.Seal(nil, nil, []byte("private-provider-token"), []byte("provider_token/"+userID+"/"+id))...)
+	token := "private-provider-token"
+	if len(tokens) > 0 {
+		token = tokens[0]
+	}
+	envelope := append([]byte{1}, aead.Seal(nil, nil, []byte(token), []byte("provider_token/"+userID+"/"+id))...)
 	f.h.sql(fmt.Sprintf(`UPDATE provider_connections SET token_encrypted=decode('%s','hex') WHERE id='%s'`, hex.EncodeToString(envelope), id))
 }
 

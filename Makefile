@@ -8,7 +8,7 @@ test-http:
 	go test -race ./... -count=1
 
 test-provider:
-	go test -race ./internal/shopeepaycontract -count=1
+	go test -race ./internal/shopeepaycontract ./internal/provider/shopeepay -count=1
 
 test-browser:
 	node web/scripts/test-stack.mjs

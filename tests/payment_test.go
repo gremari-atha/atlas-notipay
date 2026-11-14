@@ -443,10 +443,10 @@ func TestPaymentProductionWorkerRunsWithoutAnOpenBrowserAndAfterRestart(t *testi
 	p := paymentCall(t, c, "process", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
 	// No browser/status read is needed to schedule the persisted work. Start the
 	// actual process twice; both use the same production Run/AdvanceDeadlines.
-	f.h.start("worker")
+	f.h.start("worker", "SECRETS_ENCRYPTION_KEY=")
 	f.h.stop("worker")
 	time.Sleep(1100 * time.Millisecond)
-	f.h.start("worker")
+	f.h.start("worker", "SECRETS_ENCRYPTION_KEY=")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		got := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)

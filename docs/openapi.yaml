@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.8.0
+  version: 0.10.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -11,8 +11,10 @@ info:
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
-    Additional Merchant management, QRIS image upload, provider confirmation and
-    webhook delivery are later tickets. Do not use for live payment collection yet.
+    The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
+    A controlled live payment of Atlas-converted QRIS is still required before general collection;
+    HTTP fixtures are not live verification. Additional Merchant management, QRIS
+    image upload and webhook delivery are later tickets.
 paths:
   /api/v1/admin/auth/login:
     post:
@@ -822,6 +824,7 @@ components:
             payment_url: { type: string, format: uri }
             qris_payload: { type: string, description: Original saved dynamic QRIS retained for history even after expiry; never regenerate on retry. }
             provider_evidence: { $ref: '#/components/schemas/ProviderEvidence' }
+            connection: { $ref: '#/components/schemas/ProviderConnection' }
     ProviderEvidence:
       type: object
       description: Immutable minimum evidence retained on success, owner-only. Synthetic provenance is controlled test data, never live Shopee verification. Identity consumption uses provider + persistent connection_id + exact string id.
@@ -834,6 +837,12 @@ components:
         outlet_id: { type: string }
         outlet_name: { type: string }
         amount: { type: integer, format: int64 }
+        raw_amount: { type: string, description: Original validated JSON string lexeme for grouped-dot gross rupiah. }
+        payment_method: { type: integer, description: Shopee HTTP evidence requires 80058001. }
+        transaction_type: { type: integer, description: Shopee HTTP evidence requires incoming code 1. }
+        service: { type: integer, enum: [1, 3], description: Captured service filter codes; no invented semantic names. }
+        semantics_reference: { type: string }
+        source_identity_verified: { type: boolean, description: False for Shopee under the accepted persistent-connection assumption in ADR 0001. }
         currency: { const: IDR }
         amount_basis: { const: gross }
         status: { const: success }
@@ -846,7 +855,7 @@ components:
           type: object
           required: [kind, reference, body_sha256]
           properties:
-            kind: { type: string, enum: [synthetic, authorized_capture] }
+            kind: { type: string, enum: [synthetic, authorized_capture, provider_http], description: Transport provenance only; HTTP fixture tests do not prove live payments. }
             reference: { type: string }
             body_sha256: { type: string, pattern: '^[0-9a-fA-F]{64}$' }
     AdminSession:
@@ -893,6 +902,19 @@ components:
         token: { const: '********', description: Always masked; not a reusable credential. }
         last_checked_at: { type: [string, 'null'], format: date-time }
         last_failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified], description: Safe normalized failure code only; cleared after complete successful access. }
+        diagnostic_state: { type: string, enum: [unavailable, available, expired], description: Expiry differs from never having recorded a diagnostic. }
+        diagnostic_recorded_at: { type: [string, 'null'], format: date-time }
+        diagnostic_expires_at: { type: [string, 'null'], format: date-time }
+        diagnostic:
+          description: Owner-only bounded allowlist projection, not the full response. One snapshot per connection, identical snapshots keep their original seven-day retention. Absent/expired data is null. No request credentials, messages, names, IDs or cursors.
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                http_status: { type: integer, description: Zero if no response was received. }
+                failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified] }
+                codes: { type: array, items: { type: string } }
+                body: { type: object, description: At most five records with bounded numeric observations and amount strings; redacted true. }
     Merchant:
       type: object
       required: [id, name, code, qris_payload, connection, outlet_filter, unique_code_min, unique_code_max, whatsapp, webhook_url, webhook_secret, archived]

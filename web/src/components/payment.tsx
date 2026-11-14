@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
 import type { Dashboard } from "@/lib/merchant"
 import { createPayment, type Payment, type PaymentInput, type ProviderEvidence, type PublicPayment } from "@/lib/payment"
+import { ProviderConnectionDetail } from "@/components/provider-connection"
 import { AuthError } from "@/lib/session"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
@@ -190,6 +191,7 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       {payment.provider_evidence && <ProviderEvidenceDetail evidence={payment.provider_evidence} />}
+      {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <FieldGroup>
         <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><Button variant="outline" onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button></Field>
@@ -209,8 +211,10 @@ function ProviderEvidenceDetail({ evidence }: { evidence: ProviderEvidence }) {
       <div><dt className="text-sm text-muted-foreground">Provider / koneksi</dt><dd className="break-all">{evidence.provider} / {evidence.connection_id}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Outlet</dt><dd>{evidence.outlet_name || "Tidak tersedia"} · {evidence.outlet_id || "Tanpa ID outlet"}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Nominal bruto / status provider</dt><dd>{rupiah(evidence.amount)} · {evidence.status} ({evidence.raw_status})</dd></div>
+      {evidence.raw_amount && <div><dt className="text-sm text-muted-foreground">Nominal mentah / kanal</dt><dd>{evidence.raw_amount} · metode {evidence.payment_method} · jenis {evidence.transaction_type} · service {evidence.service}</dd></div>}
       <div><dt className="text-sm text-muted-foreground">Waktu diterima provider</dt><dd><time dateTime={evidence.received_at}>{new Date(evidence.received_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time> · presisi {evidence.time_precision}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Sumber bukti</dt><dd className="break-all">{evidence.provenance.reference}</dd></div>
+      {evidence.semantics_reference && <div><dt className="text-sm text-muted-foreground">Dasar pemetaan nominal dan waktu</dt><dd className="break-all">{evidence.semantics_reference} · identitas permanen akun belum terverifikasi; namespace memakai koneksi persisten.</dd></div>}
       <div><dt className="text-sm text-muted-foreground">SHA-256 bukti</dt><dd className="break-all">{evidence.provenance.body_sha256}</dd></div>
     </dl></CardContent>
   </Card>

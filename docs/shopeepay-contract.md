@@ -19,6 +19,11 @@ asli oleh pemilik. Sesuai [ADR 0001](adr/0001-shopeepay-http-dengan-bukti-terbat
 HTTP langsung tetap dipakai berdasarkan uji terbatas; ketidakpastian provider
 bukan gate tambahan tiket 02/awal implementasi. Adapter live dan QRIS tetap tiket 10.
 
+**Pembaruan tiket 10:** adapter HTTP kini terpasang pada worker produksi, memakai
+codec ketat bersama di `internal/shopeepaywire`; probe offline tetap terpisah dan
+tidak memutus settlement. Status/deskripsi di bawah mencatat bukti saat tiket 02,
+bukan klaim pembayaran live. Lihat [implementasi dan panduan uji manual](shopeepay-testing.md).
+
 ## Verifikasi mandiri
 
 ```sh
@@ -270,7 +275,7 @@ pengikatan invoice/QRIS resmi.
 - Bukti baru menggantikan kesimpulan awal bahwa `200020` hanya klaim gateway.
   Hanya pola yang diamati tersebut dikenali; HTTP 401, pesan mengandung kata
   token, atau unknown/parsing error tidak cukup untuk memblokir kredensial.
-  Diagnostik gagal hanya kode tetap, tidak menyalin `msg`, body, atau token.
+  Diagnostik gagal probe hanya kode tetap, tidak menyalin `msg`, body, atau token.
 
 ## Yang sudah dijawab dan batas bukti lanjutan
 

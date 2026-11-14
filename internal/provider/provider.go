@@ -1,10 +1,10 @@
-// Package provider defines the network seam. It contains no Shopee HTTP client
-// or credential configuration. Adapters must explicitly normalize evidence;
+// Package provider defines the network seam. Adapters explicitly normalize evidence;
 // payment recognition never interprets a provider's raw response.
 package provider
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,22 +17,28 @@ type Provenance struct {
 }
 
 type Record struct {
-	Provider         string     `json:"provider"`
-	ConnectionID     string     `json:"connection_id"`
-	ID               string     `json:"id"`
-	SourceMerchantID string     `json:"source_merchant_id"`
-	OutletID         string     `json:"outlet_id"`
-	OutletName       string     `json:"outlet_name"`
-	Amount           int64      `json:"amount"`
-	Currency         string     `json:"currency"`
-	AmountBasis      string     `json:"amount_basis"`
-	Status           string     `json:"status"`
-	RawStatus        string     `json:"raw_status"`
-	ReceivedAt       time.Time  `json:"received_at"`
-	RawTime          string     `json:"raw_time"`
-	TimeMeaning      string     `json:"time_meaning"`
-	TimePrecision    string     `json:"time_precision"`
-	Evidence         Provenance `json:"provenance"`
+	Provider               string     `json:"provider"`
+	ConnectionID           string     `json:"connection_id"`
+	ID                     string     `json:"id"`
+	SourceMerchantID       string     `json:"source_merchant_id"`
+	OutletID               string     `json:"outlet_id"`
+	OutletName             string     `json:"outlet_name"`
+	Amount                 int64      `json:"amount"`
+	RawAmount              string     `json:"raw_amount,omitempty"`
+	PaymentMethod          int        `json:"payment_method,omitempty"`
+	TransactionType        int        `json:"transaction_type,omitempty"`
+	Service                int        `json:"service,omitempty"`
+	SemanticsReference     string     `json:"semantics_reference,omitempty"`
+	SourceIdentityVerified bool       `json:"source_identity_verified"`
+	Currency               string     `json:"currency"`
+	AmountBasis            string     `json:"amount_basis"`
+	Status                 string     `json:"status"`
+	RawStatus              string     `json:"raw_status"`
+	ReceivedAt             time.Time  `json:"received_at"`
+	RawTime                string     `json:"raw_time"`
+	TimeMeaning            string     `json:"time_meaning"`
+	TimePrecision          string     `json:"time_precision"`
+	Evidence               Provenance `json:"provenance"`
 }
 
 type Request struct {
@@ -56,17 +62,28 @@ const (
 // Complete means the adapter observed a proven terminal response, not simply a
 // short or empty page. Complete and a next cursor are mutually exclusive.
 type Page struct {
-	Records    []Record `json:"records"`
-	NextCursor string   `json:"next_cursor"`
-	Complete   bool     `json:"complete"`
+	Records    []Record    `json:"records"`
+	NextCursor string      `json:"next_cursor"`
+	Complete   bool        `json:"complete"`
+	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+}
+
+// Diagnostic contains only the adapter's bounded, allowlisted response projection,
+// never a request or arbitrary provider messages. It expires separately from evidence.
+type Diagnostic struct {
+	HTTPStatus int             `json:"http_status"`
+	Failure    Failure         `json:"failure"`
+	Codes      []string        `json:"codes"`
+	Body       json.RawMessage `json:"body"`
 }
 type Adapter interface {
 	Fetch(context.Context, Request) (Page, Failure)
 }
 type Result struct {
-	Records  []Record
-	Complete bool
-	Failure  Failure
+	Records    []Record
+	Complete   bool
+	Failure    Failure
+	Diagnostic *Diagnostic
 }
 
 // ValidID preserves exact provider strings, including leading zeros. Invalid
@@ -82,19 +99,24 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 	seenCursors := map[string]bool{"": true}
 	seenRecords := map[[3]string]bool{}
 	var records []Record
+	var diagnostic *Diagnostic
+	fail := func(failure Failure) Result { return Result{Failure: failure, Diagnostic: diagnostic} }
 	for range 100 {
 		if ctx.Err() != nil {
-			return Result{Failure: Temporary}
+			return fail(Temporary)
 		}
 		page, failure := adapter.Fetch(ctx, request)
+		if page.Diagnostic != nil && (diagnostic == nil || len(page.Diagnostic.Codes) > 0 || failure != "") {
+			diagnostic = page.Diagnostic
+		}
 		if failure != "" {
-			return Result{Failure: failure}
+			return fail(failure)
 		}
 		if ctx.Err() != nil {
-			return Result{Failure: Temporary}
+			return fail(Temporary)
 		}
 		if len(records)+len(page.Records) > 10000 {
-			return Result{Failure: Incomplete}
+			return fail(Incomplete)
 		}
 		progress := false
 		for _, r := range page.Records {
@@ -106,15 +128,15 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 		}
 		records = append(records, page.Records...)
 		if page.Complete && page.NextCursor == "" {
-			return Result{Records: records, Complete: true}
+			return Result{Records: records, Complete: true, Diagnostic: diagnostic}
 		}
 		// A new cursor may accompany an empty page (ticket 02 contract). Only
 		// a repeated cursor needs a new valid record tuple to prove progress.
 		if page.Complete || page.NextCursor == "" || (seenCursors[page.NextCursor] && !progress) {
-			return Result{Failure: Incomplete}
+			return fail(Incomplete)
 		}
 		seenCursors[page.NextCursor] = true
 		request.Cursor = page.NextCursor
 	}
-	return Result{Failure: Incomplete}
+	return fail(Incomplete)
 }

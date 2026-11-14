@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/provider"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -73,12 +74,16 @@ type Input struct {
 }
 
 type Connection struct {
-	ID            string     `json:"id"`
-	Provider      string     `json:"provider"`
-	Status        string     `json:"status"`
-	Token         string     `json:"token"`
-	LastCheckedAt *time.Time `json:"last_checked_at"`
-	LastFailure   string     `json:"last_failure"`
+	ID                   string               `json:"id"`
+	Provider             string               `json:"provider"`
+	Status               string               `json:"status"`
+	Token                string               `json:"token"`
+	LastCheckedAt        *time.Time           `json:"last_checked_at"`
+	LastFailure          string               `json:"last_failure"`
+	Diagnostic           *provider.Diagnostic `json:"diagnostic"`
+	DiagnosticState      string               `json:"diagnostic_state"`
+	DiagnosticRecordedAt *time.Time           `json:"diagnostic_recorded_at"`
+	DiagnosticExpiresAt  *time.Time           `json:"diagnostic_expires_at"`
 }
 
 type Merchant struct {
@@ -109,7 +114,7 @@ func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, in
 	}
 	m = Merchant{
 		ID: rand.Text(), Name: input.Name, Code: input.Code, QRISPayload: input.QRISPayload,
-		Connection:   Connection{ID: rand.Text(), Provider: input.Provider, Status: "untested", Token: "********"},
+		Connection:   Connection{ID: rand.Text(), Provider: input.Provider, Status: "untested", Token: "********", DiagnosticState: "unavailable"},
 		OutletFilter: input.OutletFilter, UniqueCodeMin: *input.UniqueCodeMin, UniqueCodeMax: *input.UniqueCodeMax,
 		WhatsApp: input.WhatsApp, WebhookURL: input.WebhookURL, WebhookSecret: "********",
 	}

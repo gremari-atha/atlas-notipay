@@ -79,7 +79,8 @@ services:
       HTTP_ADDR: :8080
       HEALTHCHECK_URL: http://127.0.0.1:8080/health/ready
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
-    networks: [internal]
+    # Outbound HTTPS to Shopee; PostgreSQL remains internal-only.
+    networks: [edge, internal]
     depends_on:
       api: { condition: service_healthy }
     healthcheck:

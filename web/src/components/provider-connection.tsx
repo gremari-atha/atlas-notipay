@@ -1,0 +1,27 @@
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import type { ProviderConnection } from "@/lib/merchant"
+
+export const connectionStatus = { untested: "Belum diuji", healthy: "Berhasil digunakan", temporary_failure: "Gangguan sementara", credentials_rejected: "Kredensial ditolak" }
+const connectionFailure = { temporary: "Gangguan sementara; pengecekan akan dicoba kembali.", credential_rejected: "Kredensial ditolak provider; perbarui token sebelum membuat pembayaran baru.", incomplete: "Pencarian belum lengkap; hasil parsial tidak dipakai.", unclassified: "Respons provider belum dikenali; bukan penolakan kredensial terkonfirmasi." }
+const diagnosticCode: Record<string, string> = { amount_invalid: "Format nominal belum dikenali", status_unknown: "Status provider belum dikenali", id_invalid: "ID provider tidak valid", time_invalid: "Format waktu belum dikenali", channel_invalid: "Kanal atau jenis transaksi tidak sesuai kontrak", transport_failure: "Koneksi HTTP gagal" }
+const wib = (instant: string) => `${new Date(instant).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`
+
+export function ProviderConnectionDetail({ connection }: { connection: ProviderConnection }) {
+  return <Card>
+    <CardHeader><CardTitle>Kondisi koneksi</CardTitle><CardDescription>{connectionStatus[connection.status]} · bukan verifikasi kepemilikan QRIS</CardDescription></CardHeader>
+    <CardContent className="flex min-w-0 flex-col gap-3">
+      {connection.last_checked_at && <p>Pengecekan terakhir: {wib(connection.last_checked_at)}</p>}
+      {connection.last_failure && <p>{connectionFailure[connection.last_failure]}</p>}
+      {connection.diagnostic_state === "expired" && <p>Diagnostik telah dibersihkan setelah tujuh hari. Bukti minimum pembayaran tetap disimpan.</p>}
+      {connection.diagnostic_state === "unavailable" && <p>Belum ada diagnostik tersimpan.</p>}
+      {connection.diagnostic && <>
+        <p>Diagnostik respons tersanitasi · HTTP {connection.diagnostic.http_status || "tidak diterima"}</p>
+        {connection.diagnostic.codes.length > 0 && <ul>{connection.diagnostic.codes.map(code => <li key={code}>{diagnosticCode[code] ?? code}</li>)}</ul>}
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(connection.diagnostic.body, null, 2)}</pre>
+        <p>Hanya proyeksi terbatas tanpa token, pesan mentah, atau identitas pribadi; bukan salinan respons lengkap.</p>
+        {connection.diagnostic_recorded_at && <p>Dicatat: {wib(connection.diagnostic_recorded_at)}</p>}
+        {connection.diagnostic_expires_at && <p>Dihapus setelah: {wib(connection.diagnostic_expires_at)}</p>}
+      </>}
+    </CardContent>
+  </Card>
+}

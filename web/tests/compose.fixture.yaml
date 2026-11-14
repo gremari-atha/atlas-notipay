@@ -1,5 +1,10 @@
 # Only the isolated browser harness uses host-controlled email/Google transports.
 services:
+  # The host-side synthetic worker exclusively owns browser fixture jobs. Never
+  # start the production Shopee adapter against fixture credentials/data.
+  worker:
+    deploy:
+      replicas: 0
   # Only the host-side fixture worker can reach this ephemeral loopback port.
   postgres:
     networks: [edge, internal]

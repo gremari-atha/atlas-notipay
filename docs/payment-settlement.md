@@ -1,10 +1,11 @@
-# Settlement pembayaran — tiket 09
+# Settlement pembayaran — tiket 09–10
 
-Implementasi ini menguji pengenalan pembayaran memakai **provider sintetis
-terkontrol**, bukan memverifikasi integrasi Shopee. Adapter Shopee HTTP tetap
-tiket 10. Binary/image produksi tidak mengimpor `provider/synthetic`, tidak
-menerima URL fixture, dan tidak menyediakan endpoint paksa sukses. Sampai
-adapter nyata tersedia, worker deployment hanya menjalankan deadline.
+Settlement diuji melalui provider sintetis dan **adapter Shopee HTTP nyata
+terhadap fixture**. Keduanya bukan pengujian pembayaran live. Worker deployment
+memakai `provider/shopeepay`, HTTP list-only sesuai ADR 0001. Binary/image produksi
+tidak mengimpor `provider/synthetic`, tidak menerima URL fixture lewat environment,
+dan tidak menyediakan endpoint paksa sukses. Lihat [panduan manual](shopeepay-testing.md)
+untuk pembayaran QRIS Atlas yang masih perlu diuji pengguna.
 
 ## Batas modul
 
@@ -18,7 +19,7 @@ adapter nyata tersedia, worker deployment hanya menjalankan deadline.
   merchant/outlet/ID valid baru. Tuple progres bukan namespace konsumsi.
 - Timeout, penolakan kredensial, respons belum lengkap, dan error tidak dikenal
   dibedakan. Data parsial dibuang. Batas pencarian: 100 halaman, 10.000 record,
-  20 detik; transport fixture membatasi body tiap halaman hingga 1 MiB.
+  20 detik; adapter HTTP membatasi body tiap halaman hingga 1 MiB.
 - `payment.Worker.Poll` menjalankan satu batch konkurensi terbatas (1–32,
   melalui `WorkerConfig`; wiring produksi memilih 4). `Run` menjalankan batch
   tersebut dan loop deadline secara independen. Browser/API baca tidak memanggil
@@ -45,8 +46,17 @@ memakai backoff 10, 20, 40, 80, 160, maksimal 320 detik. Kredensial ditolak
 menghentikan pengambilan token yang sama; rotasi pada modul pengelolaan koneksi
 harus menaikkan `credential_version` dan mengembalikan kondisi `untested`.
 Kondisi sehat hanya ditetapkan setelah pencarian lengkap berhasil. API privat
-menyajikan `status`, `last_checked_at`, dan `last_failure` tanpa error/body/token
+menyajikan `status`, `last_checked_at`, dan `last_failure` tanpa error/token
 mentah. Kegagalan satu koneksi tidak membatalkan hasil koneksi lain.
+
+Tiket 10 menambah satu diagnostik respons tersanitasi per koneksi, maksimal 8 KiB,
+tanpa pesan, nama, ID, cursor, atau field tidak dikenal. Snapshot identik tidak
+diakumulasi atau diperpanjang retensinya. Payload dihapus setelah tujuh hari
+dalam batch maksimal 100 pada `Poll`, juga ketika koneksi idle/ditolak; read API
+menyembunyikan payload kedaluwarsa walau worker mati. Timestamp/status retensi
+tetap tersedia. Bukti minimum/konsumsi provider tidak ikut dihapus. Detail
+pembayaran menyertakan kondisi koneksi terkini hanya pada proyeksi privat, bukan
+snapshot event atau halaman Pembayar.
 
 Rentang pencarian selalu mengulang minimum waktu dibuat sampai maksimum expiry
 transaksi aktif, dengan overlap satu detik di kedua sisi. Tidak ada checkpoint
@@ -82,6 +92,8 @@ privat. Label sintetis ditampilkan jelas pada detail; bukan klaim Shopee nyata.
 ```sh
 go test -race ./tests -run '^TestSettlement' -count=1
 go test -race ./internal/provider/synthetic -count=1
+go test -race ./internal/provider/shopeepay -count=1
+go test -race ./tests -run '^TestShopee' -count=1
 node web/scripts/test-stack.mjs tests/payment.spec.ts
 make test
 ```
@@ -93,7 +105,9 @@ race expiry, retry setelah rollback/restart, saldo negatif dan fault notifikasi,
 isolasi gangguan koneksi, serta idle/read tanpa polling provider.
 
 Harness browser membangun `tests/fixtures/settlement-worker` pada host dan
-memasangnya ke database Compose tes melalui port loopback ephemeral. Konfigurasi
+memasangnya ke database Compose tes melalui port loopback ephemeral. Worker
+produksi di-scale nol hanya pada override tes agar tidak mengirim token fixture
+ke provider live. Konfigurasi
 `web/tests/compose.fixture.yaml` saja yang menambah jaringan/port database itu;
 Compose produksi tetap internal tanpa port PostgreSQL. Endpoint fixture hanya
 terikat loopback dan konfigurasi record memakai kunci disposable. Setelah

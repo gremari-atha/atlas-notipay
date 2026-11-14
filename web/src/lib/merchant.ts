@@ -3,11 +3,19 @@ import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/serve
 import { AuthError, type Account } from "@/lib/session"
 import type { Payment } from "@/lib/payment"
 
+export type ProviderConnection = {
+  id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
+  last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
+  diagnostic: { http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
+  diagnostic_state: "unavailable" | "available" | "expired"
+  diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
+}
+
 export type Merchant = {
   id: string
   name: string
   code: string
-  connection: { id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string; last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified" }
+  connection: ProviderConnection
   outlet_filter: string
   unique_code_min: string
   unique_code_max: string
