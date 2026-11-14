@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.15.0
+  version: 0.16.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -16,7 +16,8 @@ info:
     HTTP fixtures are not live verification. Named API keys authenticate integration
     payment creation/detail and Merchant/Kredit reads; no Origin is required for Bearer
     operations. Dashboard Merchant management uses /dashboard/merchants.
-    QRIS image decoding is local to the browser. Webhook delivery is a later ticket.
+    QRIS image decoding is local to the browser. Immutable signed webhook events
+    are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
   /api/v1/transactions:
     get:
@@ -989,12 +990,18 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       description: |
         Event body is serialized once, never replaced with current status on retry.
-        Initial pending version is 1, verifying 2, expired 3. The foundation records
-        delivery runs only if a webhook URL exists at the event time; no webhook
-        is sent by this ticket. Automatic run deadline is one hour from event time.
+        Initial pending version is 1; versions increase on actual transitions.
+        A URL at event creation produces an automatic run with a one-hour absolute
+        deadline. No URL means no run; adding a URL never backfills events.
+        Attempts use the latest URL/secret, sign timestamp.body with HMAC-SHA256,
+        and persist configuration version, sanitized destination and outcome.
+        Retry gaps are 10,20,40,80,... seconds after each failed attempt. No starts
+        at/after deadline; default timeout 10s bounded by remaining time. No redirects.
+        Delivery can duplicate/reorder; deduplicate event ID and compare status_version.
+        Blocks/archive do not stop delivery; read requires current unfrozen owner.
       responses:
         '200':
-          description: Saved events and count of durable delivery runs
+          description: Saved events, durable runs and attempt history
           content:
             application/json:
               schema:
@@ -1010,9 +1017,63 @@ paths:
                         occurred_at: { type: string, format: date-time }
                         body: { type: string, description: Immutable JSON with id/type/contract_version/occurred_at/payment. }
                         delivery_runs: { type: integer }
+                        runs:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string }
+                              created_at: { type: string, format: date-time }
+                              deadline: { type: string, format: date-time }
+                              next_attempt_at: { type: string, format: date-time }
+                              attempts: { type: integer }
+                              status: { type: string, enum: [pending, delivered, failed] }
+                              history:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    number: { type: integer }
+                                    started_at: { type: string, format: date-time }
+                                    finished_at: { type: [string, 'null'], format: date-time }
+                                    destination: { type: string, description: URL without query/userinfo/fragment. }
+                                    configuration_version: { type: integer }
+                                    http_status: { type: [integer, 'null'] }
+                                    outcome: { type: string, enum: [sending, accepted, http_error, timeout, network_error, interrupted, credential_unavailable, deadline_elapsed] }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/merchants/{id}/webhook-secret:
+    post:
+      operationId: rotateWebhookSecret
+      summary: Generate and reveal a new Merchant webhook secret once
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      description: |
+        Requires exact Origin and verified/onboarded unfrozen owning session.
+        Returns only the newly generated secret; normal configuration reads remain
+        masked. Secret UTF-8 bytes are the HMAC key, without hex/base64 decoding.
+        Updates the encrypted credential and configuration version atomically.
+        Subsequent delivery attempts use this secret; already-started requests may
+        use the old one. Lost response requires another rotation, not readback.
+      responses:
+        '200':
+          description: Newly generated secret, no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      secret: { type: string }
+                      configuration_version: { type: integer }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/public/payments/{token}:
     get:

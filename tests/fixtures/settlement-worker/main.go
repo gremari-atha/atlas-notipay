@@ -7,8 +7,10 @@ import (
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/payment"
 	"atlas-notipay/internal/provider/synthetic"
+	"atlas-notipay/internal/webhook"
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -38,5 +40,11 @@ func main() {
 	}
 	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: 2})
 	fmt.Println("ready")
+	deliveryDone := make(chan struct{})
+	go func() {
+		defer close(deliveryDone)
+		webhook.NewWorker(pool, credentials, nil, webhook.Config{Concurrency: 2, Transport: http.DefaultTransport}).Run(ctx)
+	}()
 	worker.Run(ctx)
+	<-deliveryDone
 }

@@ -20,6 +20,8 @@ func serveMerchantMutations(w http.ResponseWriter, r *http.Request, accounts *id
 	if tail, ok := strings.CutPrefix(r.URL.Path, "/api/v1/dashboard/merchants/"); ok {
 		if merchantID, ok := strings.CutSuffix(tail, "/archive"); ok && merchantID != "" && !strings.Contains(merchantID, "/") {
 			method, operation, id = "POST", "archive", merchantID
+		} else if merchantID, ok := strings.CutSuffix(tail, "/webhook-secret"); ok && merchantID != "" && !strings.Contains(merchantID, "/") {
+			method, operation, id = "POST", "webhook_secret", merchantID
 		} else if tail != "" && !strings.Contains(tail, "/") && r.Method == "PATCH" {
 			method, operation, id = "PATCH", "update", tail
 		}
@@ -70,6 +72,8 @@ func serveMerchantMutations(w http.ResponseWriter, r *http.Request, accounts *id
 			data, err = merchants.Update(ctx, u, id, input)
 		case "archive":
 			data, err = merchants.Archive(ctx, u, id)
+		case "webhook_secret":
+			data, err = merchants.RotateWebhookSecret(ctx, u, id)
 		case "token":
 			var input merchant.TokenInput
 			if decode(w, r, &input) != nil {

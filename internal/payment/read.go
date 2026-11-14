@@ -1,6 +1,7 @@
 package payment
 
 import (
+	"atlas-notipay/internal/webhook"
 	"context"
 	"net/url"
 	"time"
@@ -78,11 +79,12 @@ func (s *Service) Public(ctx context.Context, token string) (PublicPayment, erro
 }
 
 type Event struct {
-	ID            string    `json:"id"`
-	StatusVersion int       `json:"status_version"`
-	OccurredAt    time.Time `json:"occurred_at"`
-	Body          string    `json:"body"`
-	DeliveryRuns  int       `json:"delivery_runs"`
+	ID            string        `json:"id"`
+	StatusVersion int           `json:"status_version"`
+	OccurredAt    time.Time     `json:"occurred_at"`
+	Body          string        `json:"body"`
+	DeliveryRuns  int           `json:"delivery_runs"`
+	Runs          []webhook.Run `json:"runs"`
 }
 
 func (s *Service) Events(ctx context.Context, userID, id string) ([]Event, error) {
@@ -102,5 +104,15 @@ func (s *Service) Events(ctx context.Context, userID, id string) ([]Event, error
 		}
 		items = append(items, e)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range items {
+		items[i].Runs, err = webhook.History(ctx, s.pool, items[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
 }

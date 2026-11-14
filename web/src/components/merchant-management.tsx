@@ -43,6 +43,7 @@ export function MerchantManagement({ initialMerchants, connections }: { initialM
         <p className="break-words">Filter outlet: {merchant.outlet_filter || "Semua outlet"}</p>
         <p className="break-words">Rentang Kode unik: {merchant.unique_code_min}–{merchant.unique_code_max}</p>
         <p className="break-all">WhatsApp: {merchant.whatsapp}</p>
+        <WebhookSecret merchant={merchant} />
         {merchant.has_active_payments && <p>Transaksi aktif sedang diproses. QRIS, koneksi, dan filter outlet dikunci; nama dan WhatsApp baru hanya berlaku untuk pembayaran berikutnya.</p>}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-3">
@@ -59,6 +60,27 @@ export function MerchantManagement({ initialMerchants, connections }: { initialM
     </Card>)}
     <p>Kesiapan konfigurasi bukan verifikasi kepemilikan QRIS. Saldo, blokir akun, dan kelayakan pembayaran diperiksa kembali oleh server saat membuat pembayaran.</p>
   </>
+}
+
+function WebhookSecret({ merchant }: { merchant: Merchant }) {
+  const [secret, setSecret] = useState("")
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  async function rotate() {
+    if (pending) return
+    setPending(true); setError(""); setSecret("")
+    try {
+      const result = await merchantRequest<{ secret: string }>(`/api/v1/dashboard/merchants/${merchant.id}/webhook-secret`, "POST", "{}")
+      setSecret(result.secret)
+    } catch { setError("Rotasi belum dipastikan. Secret tidak dapat dibaca ulang; rotasi lagi bila respons hilang.") }
+    finally { setPending(false) }
+  }
+  return <FieldGroup>
+    <p>Secret baru hanya ditampilkan sekali. Rotasi mengganti secret untuk upaya berikutnya, termasuk retry aktif; request yang sudah dikirim dapat memakai secret lama. Simpan di server integrasi, bukan browser.</p>
+    {error && <Alert variant="destructive"><AlertTitle>Secret belum tersedia</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+    <Button variant="outline" className="self-start" disabled={pending} onClick={() => void rotate()} aria-label={`Buat / rotasi secret webhook ${merchant.code}`}>{pending ? "Membuat secret…" : "Buat / rotasi secret webhook"}</Button>
+    {secret && <Field><FieldLabel htmlFor={`webhook-secret-${merchant.id}`}>Secret webhook baru {merchant.code}</FieldLabel><Input id={`webhook-secret-${merchant.id}`} value={secret} readOnly autoComplete="off" /><FieldDescription>Salin sekarang ke secret manager Anda. Tidak disimpan di browser storage, URL, atau loader SSR.</FieldDescription><Button variant="outline" className="self-start" onClick={() => setSecret("")}>Tutup secret</Button></Field>}
+  </FieldGroup>
 }
 
 function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?: Merchant; connections: ProviderConnection[]; onSaved: (saved: Merchant) => void; onCancel: () => void }) {

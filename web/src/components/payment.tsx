@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { Dashboard } from "@/lib/merchant"
 import { createPayment, type Payment, type PaymentInput, type ProviderEvidence, type PublicPayment } from "@/lib/payment"
 import { ProviderConnectionDetail } from "@/components/provider-connection"
+import { WebhookHistory } from "@/components/webhook-history"
 import { AuthError } from "@/lib/session"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
@@ -213,6 +214,7 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
+      <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <FieldGroup>
         <p>Status saat ini: {statusLabel[payment.status]}. Salinan memakai hasil asli, tidak membuat transaksi atau Kode unik baru dan tidak memperpanjang tenggat. Jangan mengajak pembayaran setelah tenggat atau hasil final.</p>

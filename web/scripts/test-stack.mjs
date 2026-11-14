@@ -13,6 +13,8 @@ const googleFixture = fork(fileURLToPath(new URL("./google-fixture.mjs", import.
 const [{ port: googlePort }] = await once(googleFixture, "message")
 const providerFixture = fork(fileURLToPath(new URL("./provider-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
 const [{ port: providerPort }] = await once(providerFixture, "message")
+const webhookFixture = fork(fileURLToPath(new URL("./webhook-fixture.mjs", import.meta.url)), { env: { ...process.env, FIXTURE_KEY: fixtureKey }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
+const [{ port: webhookPort }] = await once(webhookFixture, "message")
 const workerDir = mkdtempSync("/tmp/opencode/atlas-browser-worker-")
 let fixtureWorker
 const env = {
@@ -41,6 +43,7 @@ const env = {
   TEST_GOOGLE_URL: `http://127.0.0.1:${googlePort}`,
   TEST_PROVIDER_URL: `http://127.0.0.1:${providerPort}`,
   SYNTHETIC_PROVIDER_URL: `http://127.0.0.1:${providerPort}/search`,
+  TEST_WEBHOOK_URL: `http://127.0.0.1:${webhookPort}`,
 }
 
 function run(command, args, options = {}) {
@@ -206,6 +209,7 @@ try {
   fixture.kill("SIGTERM")
   googleFixture.kill("SIGTERM")
   providerFixture.kill("SIGTERM")
+  webhookFixture.kill("SIGTERM")
   rmSync(workerDir, { recursive: true, force: true })
   // This unique test project owns these containers and volumes, never dev data.
   compose("down", "--volumes", "--remove-orphans")
