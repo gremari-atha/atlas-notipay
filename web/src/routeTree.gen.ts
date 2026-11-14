@@ -14,8 +14,10 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AkunRouteImport } from './routes/akun'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as KoneksiRouteImport } from './routes/koneksi'
 import { Route as LupaPasswordRouteImport } from './routes/lupa-password'
 import { Route as MasukRouteImport } from './routes/masuk'
+import { Route as MerchantRouteImport } from './routes/merchant'
 import { Route as MulaiRouteImport } from './routes/mulai'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivasiRouteImport } from './routes/privasi'
@@ -53,6 +55,11 @@ const HealthRoute = HealthRouteImport.update({
   path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const KoneksiRoute = KoneksiRouteImport.update({
+  id: '/koneksi',
+  path: '/koneksi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LupaPasswordRoute = LupaPasswordRouteImport.update({
   id: '/lupa-password',
   path: '/lupa-password',
@@ -61,6 +68,11 @@ const LupaPasswordRoute = LupaPasswordRouteImport.update({
 const MasukRoute = MasukRouteImport.update({
   id: '/masuk',
   path: '/masuk',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MerchantRoute = MerchantRouteImport.update({
+  id: '/merchant',
+  path: '/merchant',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MulaiRoute = MulaiRouteImport.update({
@@ -125,8 +137,10 @@ export interface FileRoutesByFullPath {
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/koneksi': typeof KoneksiRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
+  '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
@@ -145,8 +159,10 @@ export interface FileRoutesByTo {
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/koneksi': typeof KoneksiRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
+  '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
@@ -166,8 +182,10 @@ export interface FileRoutesById {
   '/akun': typeof AkunRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
+  '/koneksi': typeof KoneksiRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
+  '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
@@ -188,8 +206,10 @@ export interface FileRouteTypes {
     | '/akun'
     | '/dashboard'
     | '/health'
+    | '/koneksi'
     | '/lupa-password'
     | '/masuk'
+    | '/merchant'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
@@ -208,8 +228,10 @@ export interface FileRouteTypes {
     | '/akun'
     | '/dashboard'
     | '/health'
+    | '/koneksi'
     | '/lupa-password'
     | '/masuk'
+    | '/merchant'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
@@ -228,8 +250,10 @@ export interface FileRouteTypes {
     | '/akun'
     | '/dashboard'
     | '/health'
+    | '/koneksi'
     | '/lupa-password'
     | '/masuk'
+    | '/merchant'
     | '/mulai'
     | '/onboarding'
     | '/privasi'
@@ -249,8 +273,10 @@ export interface RootRouteChildren {
   AkunRoute: typeof AkunRoute
   DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
+  KoneksiRoute: typeof KoneksiRoute
   LupaPasswordRoute: typeof LupaPasswordRoute
   MasukRoute: typeof MasukRoute
+  MerchantRoute: typeof MerchantRoute
   MulaiRoute: typeof MulaiRoute
   OnboardingRoute: typeof OnboardingRoute
   PrivasiRoute: typeof PrivasiRoute
@@ -301,6 +327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/koneksi': {
+      id: '/koneksi'
+      path: '/koneksi'
+      fullPath: '/koneksi'
+      preLoaderRoute: typeof KoneksiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lupa-password': {
       id: '/lupa-password'
       path: '/lupa-password'
@@ -313,6 +346,13 @@ declare module '@tanstack/react-router' {
       path: '/masuk'
       fullPath: '/masuk'
       preLoaderRoute: typeof MasukRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/merchant': {
+      id: '/merchant'
+      path: '/merchant'
+      fullPath: '/merchant'
+      preLoaderRoute: typeof MerchantRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mulai': {
@@ -401,8 +441,10 @@ const rootRouteChildren: RootRouteChildren = {
   AkunRoute: AkunRoute,
   DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
+  KoneksiRoute: KoneksiRoute,
   LupaPasswordRoute: LupaPasswordRoute,
   MasukRoute: MasukRoute,
+  MerchantRoute: MerchantRoute,
   MulaiRoute: MulaiRoute,
   OnboardingRoute: OnboardingRoute,
   PrivasiRoute: PrivasiRoute,

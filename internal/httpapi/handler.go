@@ -88,6 +88,9 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		if mode == "api" && accounts != nil && servePayments(w, r, accounts, payments, requestID, fail) {
 			return
 		}
+		if mode == "api" && accounts != nil && serveMerchantMutations(w, r, accounts, merchants, requestID, fail) {
+			return
+		}
 		path, resourceID := r.URL.Path, ""
 		for _, resource := range []string{"/api/v1/merchants/", "/api/v1/provider-connections/"} {
 			if id, ok := strings.CutPrefix(path, resource); ok && id != "" && !strings.Contains(id, "/") {
@@ -104,6 +107,12 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				allow := method
 				if path == "/api/v1/onboarding" {
 					allow = "GET, POST"
+				}
+				if path == "/api/v1/merchants" {
+					allow = "GET, POST"
+				}
+				if path == "/api/v1/merchants/{id}" {
+					allow = "GET, PATCH"
 				}
 				w.Header().Set("Allow", allow)
 				fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
@@ -211,7 +220,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 						err = identity.RequireVerified(u)
 						if err == nil {
 							var items []merchant.Merchant
-							items, err = merchants.ReadMerchants(ctx, u.ID, resourceID)
+							items, err = merchants.ReadMerchants(ctx, u.ID, resourceID, r.URL.Query().Get("after"))
 							data = items
 							if err == nil && resourceID != "" {
 								if len(items) == 0 {
@@ -225,7 +234,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 						err = identity.RequireVerified(u)
 						if err == nil {
 							var items []merchant.Connection
-							items, err = merchants.ReadConnections(ctx, u.ID, resourceID)
+							items, err = merchants.ReadConnections(ctx, u.ID, resourceID, r.URL.Query().Get("after"))
 							data = items
 							if err == nil && resourceID != "" {
 								if len(items) == 0 {
@@ -257,7 +266,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 							var items []merchant.Merchant
 							var credits credit.History
 							var recent []payment.Payment
-							items, err = merchants.ReadMerchants(ctx, u.ID, "")
+							items, err = merchants.ReadMerchants(ctx, u.ID, "", "")
 							if err == nil {
 								credits, err = credit.Read(ctx, pool, u.ID)
 							}

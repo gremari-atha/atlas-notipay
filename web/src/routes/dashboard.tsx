@@ -26,7 +26,7 @@ function Dashboard() {
     <aside className="flex min-w-0 flex-col items-start gap-5">
       <p className="eyebrow">RUANG PENGGUNA</p>
       <nav aria-label="Dashboard" className="flex flex-wrap gap-4 lg:flex-col">
-        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><a href="#merchant">Merchant</a><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
+        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><a href="#merchant">Merchant</a><Link to="/merchant">Kelola Merchant</Link><Link to="/koneksi">Kelola koneksi</Link><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
       </nav>
       <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
       <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>
@@ -76,7 +76,7 @@ function Dashboard() {
         </ul>
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>
       </section>
-      <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Adapter ShopeePay memakai HTTP langsung berdasarkan kontrak terbatas, bukan API resmi. Uji pembayaran QRIS Atlas pada aplikasi Pembayar Anda secara terkontrol sebelum pemakaian umum. Fixture tidak membuktikan dukungan semua aplikasi. Pengelolaan Merchant tambahan dan pengiriman webhook tetap tahap berikutnya.</AlertDescription></Alert>
+      <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Adapter ShopeePay memakai HTTP langsung berdasarkan kontrak terbatas, bukan API resmi. Uji pembayaran QRIS Atlas pada aplikasi Pembayar Anda secara terkontrol sebelum pemakaian umum. Fixture tidak membuktikan dukungan semua aplikasi. Pengiriman webhook tetap tahap berikutnya.</AlertDescription></Alert>
     </div>
   </main>
 }

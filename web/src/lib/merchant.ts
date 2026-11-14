@@ -9,12 +9,14 @@ export type ProviderConnection = {
   diagnostic: { http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
   diagnostic_state: "unavailable" | "available" | "expired"
   diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
+  merchant_codes?: string[]
 }
 
 export type Merchant = {
   id: string
   name: string
   code: string
+  qris_payload: string
   connection: ProviderConnection
   outlet_filter: string
   unique_code_min: string
@@ -23,6 +25,9 @@ export type Merchant = {
   webhook_url: string
   webhook_secret: string
   archived: boolean
+  has_active_payments: boolean
+  configuration_ready: boolean
+  unready_reason: "" | "archived" | "credentials_rejected"
 }
 
 export type Dashboard = {
@@ -47,11 +52,19 @@ export const readDashboard = createServerFn({ method: "GET" }).handler(async ():
 })
 
 export async function saveFirstMerchant(values: FormData) {
+  await merchantRequest("/api/v1/onboarding", "POST", merchantFormBody(values))
+}
+
+export function merchantFormBody(values: FormData, editing = false) {
   const input: Record<string, string> = {}
-  for (const name of ["name", "code", "qris_payload", "provider_token", "outlet_filter", "whatsapp", "webhook_url"]) {
+  for (const name of ["name", "code", "qris_payload", "outlet_filter", "whatsapp", "webhook_url", "connection_id"]) {
+    if (!values.has(name)) continue
     input[name] = String(values.get(name) ?? "")
   }
-  input.provider = "shopeepay"
+  if (!editing) {
+    input.provider = "shopeepay"
+    if (!input.connection_id) input.provider_token = String(values.get("provider_token") ?? "")
+  }
   // Keep range integers exact all the way to Go's int64 decoder. Number() would
   // silently round values above 2^53. Only validated digit literals enter JSON.
   const bounds = ["unique_code_min", "unique_code_max"].map(name => {
@@ -61,11 +74,14 @@ export async function saveFirstMerchant(values: FormData) {
     }
     return `"${name}":${BigInt(raw).toString()}`
   })
-  const body = `${JSON.stringify(input).slice(0, -1)},${bounds.join(",")}}`
+  return `${JSON.stringify(input).slice(0, -1)},${bounds.join(",")}}`
+}
+
+export async function merchantRequest<T>(path: string, method: "POST" | "PATCH", body: string): Promise<T> {
   let response: Response
   try {
-    response = await fetch("/api/v1/onboarding", {
-      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    response = await fetch(path, {
+      method, credentials: "same-origin", headers: { "Content-Type": "application/json" },
       body, signal: AbortSignal.timeout(10000),
     })
   } catch {
@@ -73,4 +89,28 @@ export async function saveFirstMerchant(values: FormData) {
   }
   const result = await response.json()
   if (!response.ok) throw new AuthError(result.error.code, result.error.message, result.error.fields)
+  return result.data
 }
+
+export const readMerchantManagement = createServerFn({ method: "GET" }).handler(async (): Promise<{ merchants: Merchant[]; connections: ProviderConnection[] }> => {
+  setResponseHeader("Cache-Control", "private, no-store")
+  if (!process.env.API_INTERNAL_URL) throw new Error("Konfigurasi belum tersedia.")
+  const [merchants, connections] = await Promise.all(["merchants", "provider-connections"].map(async resource => {
+    const items: (Merchant | ProviderConnection)[] = []
+    let after = ""
+    do {
+      const url = new URL(`/api/v1/${resource}`, process.env.API_INTERNAL_URL)
+      if (after) url.searchParams.set("after", after)
+      const response = await fetch(url, {
+        headers: { Cookie: getRequestHeader("Cookie") ?? "" }, cache: "no-store", signal: AbortSignal.timeout(5000),
+      })
+      if (!response.ok) throw new Error("Konfigurasi belum tersedia atau akses akun dibatasi.")
+      const page: (Merchant | ProviderConnection)[] = (await response.json()).data
+      items.push(...page)
+      if (page.length < 100) break
+      after = page[page.length - 1].id
+    } while (after)
+    return items
+  }))
+  return { merchants: merchants as Merchant[], connections: connections as ProviderConnection[] }
+})

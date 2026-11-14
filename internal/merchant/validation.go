@@ -39,8 +39,11 @@ func (input *Input) validate() error {
 	if input.Provider != "shopeepay" {
 		fields["provider"] = "Pilih provider ShopeePay."
 	}
-	if input.ProviderToken == "" || len(input.ProviderToken) > 8192 || hasControl(input.ProviderToken) {
+	if input.ConnectionID == "" && (input.ProviderToken == "" || len(input.ProviderToken) > 8192 || hasControl(input.ProviderToken)) {
 		fields["provider_token"] = "Isi token ShopeePay, maksimal 8.192 byte tanpa karakter kontrol."
+	}
+	if input.ConnectionID != "" && input.ProviderToken != "" {
+		fields["provider_token"] = "Pilih koneksi yang sudah ada atau buat koneksi baru, bukan keduanya."
 	}
 	if utf8.RuneCountInString(input.OutletFilter) > 255 || hasControl(input.OutletFilter) {
 		fields["outlet_filter"] = "Filter outlet maksimal 255 karakter tanpa karakter kontrol; boleh kosong."

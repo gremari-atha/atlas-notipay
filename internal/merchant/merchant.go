@@ -6,14 +6,12 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"time"
 
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/provider"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -66,6 +64,7 @@ type Input struct {
 	QRISPayload   string `json:"qris_payload"`
 	Provider      string `json:"provider"`
 	ProviderToken string `json:"provider_token"`
+	ConnectionID  string `json:"connection_id"`
 	OutletFilter  string `json:"outlet_filter"`
 	UniqueCodeMin *int64 `json:"unique_code_min"`
 	UniqueCodeMax *int64 `json:"unique_code_max"`
@@ -84,25 +83,32 @@ type Connection struct {
 	DiagnosticState      string               `json:"diagnostic_state"`
 	DiagnosticRecordedAt *time.Time           `json:"diagnostic_recorded_at"`
 	DiagnosticExpiresAt  *time.Time           `json:"diagnostic_expires_at"`
+	MerchantCodes        []string             `json:"merchant_codes,omitempty"`
 }
 
 type Merchant struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Code          string     `json:"code"`
-	QRISPayload   string     `json:"qris_payload"`
-	Connection    Connection `json:"connection"`
-	OutletFilter  string     `json:"outlet_filter"`
-	UniqueCodeMin int64      `json:"unique_code_min,string"`
-	UniqueCodeMax int64      `json:"unique_code_max,string"`
-	WhatsApp      string     `json:"whatsapp"`
-	WebhookURL    string     `json:"webhook_url"`
-	WebhookSecret string     `json:"webhook_secret"`
-	Archived      bool       `json:"archived"`
+	ID                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Code               string     `json:"code"`
+	QRISPayload        string     `json:"qris_payload"`
+	Connection         Connection `json:"connection"`
+	OutletFilter       string     `json:"outlet_filter"`
+	UniqueCodeMin      int64      `json:"unique_code_min,string"`
+	UniqueCodeMax      int64      `json:"unique_code_max,string"`
+	WhatsApp           string     `json:"whatsapp"`
+	WebhookURL         string     `json:"webhook_url"`
+	WebhookSecret      string     `json:"webhook_secret"`
+	Archived           bool       `json:"archived"`
+	HasActivePayments  bool       `json:"has_active_payments"`
+	ConfigurationReady bool       `json:"configuration_ready"`
+	UnreadyReason      string     `json:"unready_reason"`
 }
 
 func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, input Input) (Merchant, error) {
 	var m Merchant
+	if input.ConnectionID != "" {
+		return m, &identity.Error{Status: 400, Code: "validation_error", Message: "Merchant pertama memerlukan koneksi baru.", Fields: map[string]string{"connection_id": "Selesaikan onboarding dengan token koneksi baru."}}
+	}
 	if err := identity.RequireVerified(user); err != nil {
 		return m, err
 	}
@@ -111,12 +117,6 @@ func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, in
 	}
 	if s.secrets == nil {
 		return m, &identity.Error{Status: 503, Code: "secrets_unconfigured", Message: "Penyimpanan rahasia belum dikonfigurasi. Hubungi Atlas; Merchant belum disimpan."}
-	}
-	m = Merchant{
-		ID: rand.Text(), Name: input.Name, Code: input.Code, QRISPayload: input.QRISPayload,
-		Connection:   Connection{ID: rand.Text(), Provider: input.Provider, Status: "untested", Token: "********", DiagnosticState: "unavailable"},
-		OutletFilter: input.OutletFilter, UniqueCodeMin: *input.UniqueCodeMin, UniqueCodeMax: *input.UniqueCodeMax,
-		WhatsApp: input.WhatsApp, WebhookURL: input.WebhookURL, WebhookSecret: "********",
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -136,14 +136,8 @@ func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, in
 	if complete {
 		return m, &identity.Error{Status: 409, Code: "onboarding_complete", Message: "Merchant pertama sudah tersimpan. Buka dashboard."}
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO provider_connections(id,user_id,provider,token_encrypted) VALUES($1,$2,$3,$4)`, m.Connection.ID, user.ID, input.Provider, s.seal(input.ProviderToken, "provider_token/"+user.ID+"/"+m.Connection.ID)); err != nil {
-		return m, err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO merchants(id,user_id,name,code,qris_payload,connection_id,outlet_filter,unique_code_min,unique_code_max,whatsapp,webhook_url,webhook_secret_encrypted) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, m.ID, user.ID, m.Name, m.Code, m.QRISPayload, m.Connection.ID, m.OutletFilter, m.UniqueCodeMin, m.UniqueCodeMax, m.WhatsApp, m.WebhookURL, s.seal(rand.Text(), "webhook_secret/"+user.ID+"/"+m.ID)); err != nil {
-		var conflict *pgconn.PgError
-		if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "merchants_user_id_code_key" {
-			return m, &identity.Error{Status: 409, Code: "merchant_code_taken", Message: "Kode Merchant sudah digunakan dalam akun Anda.", Fields: map[string]string{"code": "Pilih kode lain; kode Merchant yang diarsipkan tetap disimpan."}}
-		}
+	m, err = s.insert(ctx, tx, user.ID, input)
+	if err != nil {
 		return m, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE users SET onboarding_completed_at=now() WHERE id=$1`, user.ID); err != nil {

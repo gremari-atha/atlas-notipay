@@ -11,7 +11,7 @@ export function ProviderConnectionDetail({ connection }: { connection: ProviderC
     <CardHeader><CardTitle>Kondisi koneksi</CardTitle><CardDescription>{connectionStatus[connection.status]} · bukan verifikasi kepemilikan QRIS</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-3">
       {connection.last_checked_at && <p>Pengecekan terakhir: {wib(connection.last_checked_at)}</p>}
-      {connection.last_failure && <p>{connectionFailure[connection.last_failure]}</p>}
+      {connection.status === "untested" && connection.last_checked_at ? <p>Token telah diperbarui; belum ada bukti akses pulih. Hasil akses sebelumnya: {connection.last_failure ? connectionFailure[connection.last_failure] : "Berhasil digunakan."}</p> : connection.last_failure && <p>{connectionFailure[connection.last_failure]}</p>}
       {connection.diagnostic_state === "expired" && <p>Diagnostik telah dibersihkan setelah tujuh hari. Bukti minimum pembayaran tetap disimpan.</p>}
       {connection.diagnostic_state === "unavailable" && <p>Belum ada diagnostik tersimpan.</p>}
       {connection.diagnostic && <>

@@ -441,10 +441,35 @@ paths:
         '409': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/merchants:
+    post:
+      operationId: createMerchant
+      summary: Add a Merchant after onboarding, reusing an owned connection or creating a new one
+      description: >-
+        Session-only, same Origin. No provider access. Exactly one of connection_id
+        or a new provider_token; foreign and Atlas connections return not_found.
+        Codes remain reserved after archive. A conflict rolls back a new connection
+        too. After an uncertain response read the Merchant list before retrying.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MerchantCreateInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Merchant' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
     get:
-      summary: Read up to 100 owned Merchants in creation order, including archived records
+      summary: Read a page of up to 100 owned Merchants in creation order, including archived records
       description: Verified unfrozen session; no owner selector. Secrets are masked. Does not call the provider.
       security: [{ userSession: [] }]
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: 'Last Merchant ID of the previous page. Exclusive (created_at,id) cursor; foreign/absent cursor yields an empty page. Continue while a page contains 100 records.' }
       responses:
         '200':
           description: Owner's Merchants, empty array before setup
@@ -458,6 +483,34 @@ paths:
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/merchants/{id}:
+    patch:
+      operationId: updateMerchant
+      summary: Update allowed configuration without changing Merchant identity or payment snapshots
+      description: >-
+        Only supplied fields change. Code can be repeated unchanged, never replaced
+        (merchant_code_immutable). QRIS, connection and outlet changes conflict with
+        pending/verifying payments (merchant_has_active_payments). Owner locking
+        serializes the check with payment creation. Names, WhatsApp, unique-code
+        ranges and webhook URL remain editable; existing snapshots are immutable.
+        Moving to a different provider account requires selecting its separate
+        owned connection after active payments end, not rotating the old account.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Origin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MerchantUpdateInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Merchant' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
     get:
       summary: Read one owned Merchant, with the same 404 for absent and foreign records
       security: [{ userSession: [] }]
@@ -468,11 +521,27 @@ paths:
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/merchants/{id}/archive:
+    post:
+      operationId: archiveMerchant
+      summary: Idempotently archive a Merchant, preserving active work, history and dashboard access
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Origin' }
+      responses:
+        '200': { $ref: '#/components/responses/Merchant' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/provider-connections:
     get:
-      summary: Read up to 100 owned provider connections in creation order, with masked tokens
+      summary: Read a page of up to 100 owned provider connections in creation order, with masked tokens
       description: Verified unfrozen session; does not test credentials or contact the provider.
       security: [{ userSession: [] }]
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: 'Last connection ID of the previous page. Exclusive (created_at,id) cursor; foreign/absent cursor yields an empty page. Continue while a page contains 100 records.' }
       responses:
         '200':
           description: Owner's connections
@@ -499,6 +568,47 @@ paths:
                 type: object
                 properties:
                   data: { $ref: '#/components/schemas/ProviderConnection' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/provider-connections/{id}/token:
+    post:
+      operationId: rotateProviderToken
+      summary: Replace the token for the same provider account without changing the connection namespace
+      description: >-
+        Permitted during active payments. Requires explicit same-account confirmation;
+        this is an attestation, not verified identity (ADR 0001). A different account
+        requires a new connection. Encrypts the token, increments credential version,
+        fences old in-flight work, resets backoff and reopens active work. Status becomes
+        untested, never healthy just from saving; last access time/result are retained
+        as history. New payments become eligible again. Consumed IDs stay consumed.
+        Saving/reading never contacts the provider; recovery awaits real complete access.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Origin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider_token, same_account_confirmed]
+              properties:
+                provider_token: { type: string, writeOnly: true, minLength: 1, description: At most 8192 UTF-8 bytes; no control characters. }
+                same_account_confirmed: { const: true }
+      responses:
+        '200':
+          description: Same persistent connection with masked token, not proof of recovery
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/ProviderConnection' }
+        '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
@@ -892,6 +1002,35 @@ components:
         unique_code_max: { type: integer, format: int64, minimum: 0, default: 999, description: Must be greater than or equal to minimum. }
         whatsapp: { type: string, description: 'International phone number (8–15 digits), or local 08 mobile number.' }
         webhook_url: { type: string, maxLength: 2048, default: '', description: Empty or absolute HTTP/HTTPS URL without credentials or fragment. Not contacted on save. }
+    MerchantCreateInput:
+      type: object
+      additionalProperties: false
+      required: [name, code, qris_payload, provider, whatsapp]
+      properties:
+        name: { $ref: '#/components/schemas/FirstMerchantInput/properties/name' }
+        code: { $ref: '#/components/schemas/FirstMerchantInput/properties/code' }
+        qris_payload: { $ref: '#/components/schemas/FirstMerchantInput/properties/qris_payload' }
+        provider: { const: shopeepay }
+        provider_token: { $ref: '#/components/schemas/FirstMerchantInput/properties/provider_token' }
+        connection_id: { type: string, description: Existing owned connection; omit token when using it. Empty means create a new connection with a token. }
+        outlet_filter: { $ref: '#/components/schemas/FirstMerchantInput/properties/outlet_filter' }
+        unique_code_min: { $ref: '#/components/schemas/FirstMerchantInput/properties/unique_code_min' }
+        unique_code_max: { $ref: '#/components/schemas/FirstMerchantInput/properties/unique_code_max' }
+        whatsapp: { $ref: '#/components/schemas/FirstMerchantInput/properties/whatsapp' }
+        webhook_url: { $ref: '#/components/schemas/FirstMerchantInput/properties/webhook_url' }
+    MerchantUpdateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { $ref: '#/components/schemas/FirstMerchantInput/properties/name' }
+        code: { $ref: '#/components/schemas/FirstMerchantInput/properties/code' }
+        qris_payload: { $ref: '#/components/schemas/FirstMerchantInput/properties/qris_payload' }
+        connection_id: { type: string, minLength: 1 }
+        outlet_filter: { $ref: '#/components/schemas/FirstMerchantInput/properties/outlet_filter' }
+        unique_code_min: { type: integer, format: int64, minimum: 0 }
+        unique_code_max: { type: integer, format: int64, minimum: 0 }
+        whatsapp: { $ref: '#/components/schemas/FirstMerchantInput/properties/whatsapp' }
+        webhook_url: { $ref: '#/components/schemas/FirstMerchantInput/properties/webhook_url' }
     ProviderConnection:
       type: object
       required: [id, provider, status, token, last_checked_at, last_failure]
@@ -900,6 +1039,7 @@ components:
         provider: { const: shopeepay }
         status: { type: string, enum: [untested, healthy, temporary_failure, credentials_rejected] }
         token: { const: '********', description: Always masked; not a reusable credential. }
+        merchant_codes: { type: array, items: { type: string }, description: Present in the connection list/detail; includes archived Merchant codes sharing this connection. }
         last_checked_at: { type: [string, 'null'], format: date-time }
         last_failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified], description: Safe normalized failure code only; cleared after complete successful access. }
         diagnostic_state: { type: string, enum: [unavailable, available, expired], description: Expiry differs from never having recorded a diagnostic. }
@@ -929,8 +1069,11 @@ components:
         unique_code_max: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
         whatsapp: { type: string }
         webhook_url: { type: string }
-        webhook_secret: { const: '********', description: System-generated and always masked; rotation/reveal belongs to Merchant management. }
+        webhook_secret: { const: '********', description: System-generated and always masked; rotation/reveal remains a later webhook ticket. }
         archived: { type: boolean }
+        has_active_payments: { type: boolean, description: 'Pending/verifying payments lock changes to QRIS, connection and outlet filter.' }
+        configuration_ready: { type: boolean, description: Locally valid and neither archived nor credentials-rejected. Account/credit eligibility is checked separately on payment creation. }
+        unready_reason: { type: string, enum: ['', archived, credentials_rejected] }
     CreditHistory:
       type: object
       required: [balance, entries]
@@ -971,7 +1114,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, secrets_unconfigured, payments_blocked, merchant_not_ready, insufficient_credit, amount_unavailable, idempotency_conflict, payment_deadline_passed, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict, admin_unauthorized, admin_rate_limited, admin_unavailable]
+              enum: [not_found, method_not_allowed, database_unavailable, validation_error, email_registered, login_method_mismatch, invalid_credentials, unauthenticated, account_frozen, email_unverified, onboarding_incomplete, onboarding_complete, merchant_code_taken, merchant_code_immutable, merchant_has_active_payments, secrets_unconfigured, payments_blocked, merchant_not_ready, insufficient_credit, amount_unavailable, idempotency_conflict, payment_deadline_passed, origin_rejected, verification_invalid, verification_expired, verification_rate_limited, reset_invalid, reset_rate_limited, email_send_failed, google_unconfigured, google_callback_invalid, google_cancelled, google_login_failed, google_email_unverified, google_identity_conflict, admin_unauthorized, admin_rate_limited, admin_unavailable]
             message: { type: string }
             request_id: { type: string }
             fields:
