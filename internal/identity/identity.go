@@ -80,6 +80,8 @@ type User struct {
 	PaymentsBlocked    bool   `json:"payments_blocked"`
 	CreditBalance      int64  `json:"credit_balance"`
 	NextPath           string `json:"next_path"`
+	credentialHash     []byte
+	apiKey             bool
 }
 
 func (u *User) route() {
@@ -295,7 +297,26 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	if token == "" || len(token) > 256 {
 		return u, failure(401, "unauthenticated", "Silakan masuk kembali.")
 	}
-	return authenticatedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM user_sessions s JOIN users u ON u.id=s.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2`, digest(token), s.now().UTC()))
+	u, err := authenticatedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM user_sessions s JOIN users u ON u.id=s.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2`, digest(token), s.now().UTC()))
+	u.credentialHash = digest(token)
+	return u, err
+}
+
+// RevalidateCredential joins a sensitive mutation after its account row lock.
+// An HTTP authentication result is not a reusable capability: freeze/unfreeze,
+// password reset or key revocation may have invalidated it while the body read.
+func RevalidateCredential(ctx context.Context, tx pgx.Tx, u User, now time.Time) error {
+	var id string
+	var err error
+	if u.apiKey {
+		err = tx.QueryRow(ctx, `SELECT id FROM api_keys WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL FOR SHARE`, u.ID, u.credentialHash).Scan(&id)
+	} else {
+		err = tx.QueryRow(ctx, `SELECT user_id FROM user_sessions WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL AND expires_at>$3 FOR SHARE`, u.ID, u.credentialHash, now).Scan(&id)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return failure(401, "unauthenticated", "Kredensial tidak berlaku. Silakan masuk kembali atau periksa API key.")
+	}
+	return err
 }
 
 // Both credential types load current account state, including freeze and signed

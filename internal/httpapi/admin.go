@@ -16,6 +16,7 @@ import (
 func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, merchants *merchant.Service, requestID string, fail func(int, string, string)) bool {
 	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
 	userID := ""
+	userRestriction := false
 	grantID := ""
 	adjustmentID := ""
 	purchaseID := ""
@@ -23,6 +24,11 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	batchAction := ""
 	if r.URL.Path == "/api/v1/admin/users" {
 		method = "GET"
+	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && strings.HasSuffix(rest, "/restrictions") {
+		id := strings.TrimSuffix(rest, "/restrictions")
+		if id != "" && !strings.Contains(id, "/") {
+			method, userID, userRestriction = "POST", id, true
+		}
 	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && id != "" && !strings.Contains(id, "/") {
 		method, userID = "GET", id
 	}
@@ -122,7 +128,20 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		} else if r.URL.Path == "/api/v1/admin/users" {
 			data, err = service.SearchUsers(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
 		} else if userID != "" {
-			data, err = service.ReadUser(ctx, opaque, userID)
+			if userRestriction {
+				var input admin.RestrictionInput
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim tindakan pembatasan dan alasan internal sebagai JSON.")
+					return true
+				}
+				var created bool
+				data, created, err = service.RestrictAccount(ctx, opaque, userID, r.Header.Get("Idempotency-Key"), input)
+				if created {
+					status = 201
+				}
+			} else {
+				data, err = service.ReadUser(ctx, opaque, userID)
+			}
 		} else if r.URL.Path == "/api/v1/admin/credit-batches" {
 			if method == "GET" {
 				data, err = service.ListBatches(ctx, opaque, r.URL.Query().Get("cursor"))

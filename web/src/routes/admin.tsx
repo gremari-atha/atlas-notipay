@@ -3,6 +3,7 @@ import { AdminLogout, AdminUnavailable } from "@/components/admin"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { readAdmin } from "@/lib/admin"
+import { restrictionLabels } from "@/lib/account-restriction"
 
 export const Route = createFileRoute("/admin")({
   loader: async () => {
@@ -27,6 +28,7 @@ function Dashboard() {
       <AdminLogout />
     </div>
     <Link to="/admin/penyesuaian-kredit" className="underline">Penyesuaian Kredit</Link>
+    <Link to="/admin/pengguna" className="underline">Pengguna dan pembatasan akun</Link>
     <Card>
       <CardHeader><CardTitle>Keadaan autentikasi</CardTitle><CardDescription>Token tidak dikirim ulang pada operasi dashboard. Sesi tidak diperpanjang oleh aktivitas.</CardDescription></CardHeader>
       <CardContent className="flex flex-col items-start gap-4">
@@ -44,12 +46,12 @@ function Dashboard() {
       <p className="text-sm text-muted-foreground">Hingga 100 perubahan terbaru. Token dan secret TOTP tidak ditampilkan atau dicatat dalam audit.</p>
       <ol className="flex flex-col gap-4">
         {dashboard.audit.map(event => <li key={event.id}><Card>
-          <CardHeader><CardTitle>{actions[event.action] ?? event.action}</CardTitle><CardDescription><time dateTime={event.occurred_at}>{date(event.occurred_at)}</time></CardDescription></CardHeader>
+          <CardHeader><CardTitle>{actions[event.action] ?? restrictionLabels[event.action.replace(/^account_/, "") as keyof typeof restrictionLabels] ?? event.action}</CardTitle><CardDescription><time dateTime={event.occurred_at}>{date(event.occurred_at)}</time></CardDescription></CardHeader>
           <CardContent className="flex flex-col gap-3">
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
               <div><dt className="text-muted-foreground">Actor</dt><dd>{event.actor === "server_operator" ? "Operator server" : event.actor}</dd></div>
               <div><dt className="text-muted-foreground">Sasaran</dt><dd>{event.target}</dd></div>
-              <div><dt className="text-muted-foreground">Hasil</dt><dd>{event.result === "success" ? "Berhasil" : "Gagal"}</dd></div>
+              <div><dt className="text-muted-foreground">Hasil</dt><dd>{event.result === "success" ? "Berhasil" : event.result === "unchanged" ? "Tanpa perubahan" : "Gagal"}</dd></div>
             </dl>
             <p>{event.reason || "Tidak ada alasan tambahan."}</p>
           </CardContent>

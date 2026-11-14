@@ -63,10 +63,11 @@ func List(ctx context.Context, pool *pgxpool.Pool, userID, after string, unread 
 		CASE WHEN p.id IS NOT NULL THEN '/transaksi/'||p.id
 		     WHEN c.id IS NOT NULL THEN '/koneksi#connection-'||c.id
 		     WHEN m.id IS NOT NULL THEN '/merchant#merchant-'||m.id
-		     WHEN n.object_type='account' AND n.object_id='credit_history' THEN '/dashboard#kredit' ELSE '' END,
+		     WHEN n.object_type='account' AND n.object_id='credit_history' THEN '/dashboard#kredit'
+		     WHEN n.object_type='account' AND n.object_id='restrictions' THEN '/dashboard' ELSE '' END,
 		n.created_at,n.read_at,
 		CASE WHEN m.archived_at IS NOT NULL THEN 'archived'
-		     WHEN p.id IS NOT NULL OR c.id IS NOT NULL OR m.id IS NOT NULL OR (n.object_type='account' AND n.object_id='credit_history') THEN 'available'
+		     WHEN p.id IS NOT NULL OR c.id IS NOT NULL OR m.id IS NOT NULL OR (n.object_type='account' AND n.object_id IN ('credit_history','restrictions')) THEN 'available'
 		     ELSE 'unavailable' END
 		FROM (SELECT * FROM user_notifications WHERE user_id=$1 AND (NOT $2 OR read_at IS NULL)
 		      AND ($3='' OR (created_at,id)<($4,$5)) ORDER BY created_at DESC,id DESC LIMIT 21) n

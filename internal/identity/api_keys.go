@@ -31,7 +31,9 @@ func (s *Service) AuthenticateAPIKey(ctx context.Context, token string) (User, e
 	if !strings.HasPrefix(token, "atlas_") || len(token) != 49 {
 		return User{}, failure(401, "unauthenticated", "API key tidak valid atau telah dicabut.")
 	}
-	return authenticatedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM api_keys k JOIN users u ON u.id=k.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE k.token_hash=$1 AND k.revoked_at IS NULL`, digest(token)))
+	u, err := authenticatedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM api_keys k JOIN users u ON u.id=k.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE k.token_hash=$1 AND k.revoked_at IS NULL`, digest(token)))
+	u.credentialHash, u.apiKey = digest(token), true
+	return u, err
 }
 
 func (s *Service) CreateAPIKey(ctx context.Context, u User, name string) (CreatedAPIKey, error) {

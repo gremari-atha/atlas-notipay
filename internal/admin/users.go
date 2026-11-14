@@ -102,8 +102,9 @@ func (s *Service) SearchUsers(ctx context.Context, opaque, query, after string) 
 }
 
 type UserDetail struct {
-	User    User           `json:"user"`
-	Credits credit.History `json:"credits"`
+	User         User           `json:"user"`
+	Credits      credit.History `json:"credits"`
+	Restrictions []Restriction  `json:"restrictions"`
 }
 
 func (s *Service) ReadUser(ctx context.Context, opaque, id string) (UserDetail, error) {
@@ -118,6 +119,9 @@ func (s *Service) ReadUser(ctx context.Context, opaque, id string) (UserDetail, 
 	}
 	detail.User, err = scanUser(tx.QueryRow(ctx, `SELECT `+userColumns+` FROM users u JOIN credit_accounts c ON c.user_id=u.id WHERE u.id=$1`, id))
 	if err != nil {
+		return detail, err
+	}
+	if detail.Restrictions, err = readRestrictions(ctx, tx, id); err != nil {
 		return detail, err
 	}
 	if err = tx.Commit(ctx); err != nil {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.22.0
+  version: 0.23.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,61 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/users/{id}/restrictions:
+    post:
+      operationId: restrictAccount
+      summary: Independently block/unblock payments or freeze/unfreeze account access
+      description: |
+        Current Admin session and exact Origin required. State, session revocation, durable
+        result, audit and change notification commit atomically. Freeze revokes all user
+        sessions permanently and denies all API keys while active. Unfreeze permits new
+        login and unrevoked keys, not old sessions. Block denies only new ordinary payments,
+        not login, history, top-ups or retries of accepted payments. Freeze denies new
+        payments/top-ups and authenticated retries; public checkout, active processing,
+        settlement and webhook delivery remain independent from these access guards.
+        Idempotency-Key scope is the Admin restriction operation across users and sessions.
+        Identical normalized input recovers the original result without reapplying old state;
+        changed intent conflicts. Reason is internal and never included in the notification.
+        A new action against already-matching state is recorded with changed false and
+        audit result unchanged, without another change notification. See account-restrictions.md.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Nonblank Unicode operation identity without controls. }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, reason]
+              properties:
+                action: { type: string, enum: [block, unblock, freeze, unfreeze] }
+                reason: { type: string, minLength: 1, description: Trimmed internal reason, at most 1000 UTF-8 bytes without controls. Do not include secrets. }
+      responses:
+        '201':
+          description: Durable result of a new Admin intent, not necessarily a state change
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AccountRestriction' }
+        '200':
+          description: Original action result recovered without new effects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AccountRestriction' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/credit-adjustments:
     post:
       operationId: adjustCredit
@@ -286,10 +341,11 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [user, credits]
+                    required: [user, credits, restrictions]
                     properties:
                       user: { $ref: '#/components/schemas/AdminUser' }
                       credits: { $ref: '#/components/schemas/CreditHistory' }
+                      restrictions: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/AccountRestriction' } }
         '401': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
@@ -2104,7 +2160,19 @@ components:
         occurred_at: { type: string, format: date-time }
         target: { type: string }
         reason: { type: string, description: Safe domain explanation; no credentials or raw requests. }
-        result: { type: string, enum: [success, failure] }
+        result: { type: string, enum: [success, failure, unchanged] }
+    AccountRestriction:
+      type: object
+      required: [id, user_id, action, reason, changed, payments_blocked, access_frozen, created_at]
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        action: { type: string, enum: [block, unblock, freeze, unfreeze] }
+        reason: { type: string }
+        changed: { type: boolean }
+        payments_blocked: { type: boolean, description: State after this action, not a guarantee of current state on retry. }
+        access_frozen: { type: boolean, description: Independent from payments_blocked. }
+        created_at: { type: string, format: date-time }
     AdminUser:
       type: object
       required: [id, email, login_method, email_verified, onboarding_complete, payments_blocked, access_frozen, balance, balance_exact]

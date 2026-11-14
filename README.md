@@ -43,7 +43,7 @@ Isi `RESEND_API_KEY` dan `RESEND_FROM` dengan pengirim/domain yang sudah diverif
 - Kirim ulang memerlukan sesi akun terkait dan dibatasi satu penerbitan per menit secara persisten. Tautan lama mempertahankan expiry aslinya; dua tautan valid tidak menggandakan bonus. Invalid/expired link menyediakan jalur masuk dan kirim ulang.
 - **Tanpa konfigurasi email, pengiriman tidak dipalsukan berhasil.** Registrasi tetap menyimpan akun dan sesi, lalu melaporkan `email_send_failed` (503). Setelah konfigurasi diperbaiki, masuk dan kirim ulang. Error/timeout setelah commit dapat dipulihkan lewat login atau retry verifikasi. Pengiriman sinkron; tidak ada outbox yang menyimpan kredensial token mentah.
 - Sesudah verifikasi, `/onboarding` menampilkan form Merchant pertama. Penanda onboarding persisten ditetapkan atomik bersama Merchant dan Koneksi provider. Go menolak dashboard/pembuatan pembayaran langsung bila verifikasi/onboarding belum selesai.
-- Logout mencabut sesi yang disajikan saja; sesi browser lain tidak ikut dicabut. Pembekuan akses diperiksa pada **setiap** autentikasi sesi dan terpisah dari blokir transaksi. Aksi Admin dan pencabutan seluruh sesi saat freeze tetap tiket 23; belum ada endpoint mutasi pembatasan publik.
+- Logout mencabut sesi yang disajikan saja; sesi browser lain tidak ikut dicabut. Pembekuan akses diperiksa pada **setiap** autentikasi sesi dan terpisah dari blokir transaksi. Admin dapat menerapkan/membuka pembatasan melalui `/admin/pengguna`; freeze mencabut seluruh sesi secara permanen. Lihat [pembatasan akun](docs/account-restrictions.md).
 
 Lihat [OpenAPI](docs/openapi.yaml) untuk kontrak akun dan saldo/100 posting ledger terbaru. Pengujian memakai HTTP fixture kontrak Resend; ini **bukan bukti pengiriman live**. Belum ada pengiriman live yang dijalankan oleh agen. Deployment tetap memerlukan verifikasi domain/pengirim, uji inbox nyata, TLS, kebijakan anti-abuse/rate limit operasional, dan kredensial operator.
 
@@ -209,6 +209,12 @@ docker compose down
 ```
 
 `down` mempertahankan volume `postgres_data`, `caddy_data`, dan `caddy_config`. Jangan memakai `down --volumes` pada deployment yang datanya perlu disimpan. Untuk backup gunakan prosedur PostgreSQL yang sesuai; restart bukan backup.
+
+### Blokir transaksi dan pembekuan akses akun (tiket 23)
+
+- Admin → **Pengguna dan pembatasan akun** menampilkan detail Pengguna, alasan/hasil tindakan, dan riwayat. Blokir/buka blokir dan freeze/unfreeze terpisah; alasan internal wajib, hasil/audit/notifikasi atomik dan idempoten.
+- Blokir menolak pembayaran biasa baru, tetapi login, riwayat, top-up, serta retry pembayaran tersimpan tetap tersedia. Freeze mencabut semua sesi dan menolak semua API key selama berlaku, termasuk retry; login/pembayaran/top-up baru ditolak. Unfreeze mengizinkan login baru dan key yang belum dicabut, bukan sesi lama.
+- Saldo, riwayat, snapshot, halaman pembayaran publik, polling, settlement, expiry, dan webhook aktif tetap dipertahankan. Notifikasi freeze dapat dibaca setelah akses dibuka kembali. [Kontrak dan bukti pengujian](docs/account-restrictions.md); suite penuh `make test GO_TEST_TIMEOUT=90m`.
 
 ## Konfigurasi, migrasi, dan proses Go
 

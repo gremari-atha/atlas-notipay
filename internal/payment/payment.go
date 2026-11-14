@@ -165,6 +165,9 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 	if frozen {
 		return p, false, failure(403, "account_frozen", "Akses akun dibekukan.")
 	}
+	if err := identity.RevalidateCredential(ctx, tx, user, s.now().UTC()); err != nil {
+		return p, false, err
+	}
 	if !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
 		return p, false, failure(400, "validation_error", "Idempotency-Key harus UTF-8 tanpa karakter NUL.")
 	}
