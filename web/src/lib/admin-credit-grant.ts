@@ -1,9 +1,5 @@
 import { AuthError } from "@/lib/session"
-
-export type CreditHistory = {
-  balance: number; balance_exact: string
-  entries: { id: string; kind: string; delta: number; balance_after: number; balance_after_exact: string; created_at: string }[]
-}
+import type { CreditHistory } from "@/lib/credit"
 export type AdminUser = {
   id: string; email: string; login_method: string; balance: number; balance_exact: string
   email_verified: boolean; onboarding_complete: boolean; payments_blocked: boolean; access_frozen: boolean

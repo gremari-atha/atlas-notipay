@@ -17,12 +17,24 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
 	userID := ""
 	grantID := ""
+	adjustmentID := ""
+	purchaseID := ""
 	batchID := ""
 	batchAction := ""
 	if r.URL.Path == "/api/v1/admin/users" {
 		method = "GET"
 	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && id != "" && !strings.Contains(id, "/") {
 		method, userID = "GET", id
+	}
+	if r.URL.Path == "/api/v1/admin/credit-adjustments" {
+		method = "POST"
+	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/credit-adjustments/"); ok && id != "" && !strings.Contains(id, "/") {
+		method, adjustmentID = "GET", id
+	}
+	if r.URL.Path == "/api/v1/admin/credit-purchases" {
+		method = "GET"
+	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/credit-purchases/"); ok && id != "" && !strings.Contains(id, "/") {
+		method, purchaseID = "GET", id
 	}
 	if r.URL.Path == "/api/v1/admin/credit-grants" {
 		method = "POST"
@@ -90,7 +102,24 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/users" {
+		if r.URL.Path == "/api/v1/admin/credit-purchases" {
+			data, err = service.SearchPurchases(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("status"), r.URL.Query().Get("cursor"))
+		} else if purchaseID != "" {
+			data, err = service.ReadPurchase(ctx, opaque, purchaseID)
+		} else if r.URL.Path == "/api/v1/admin/credit-adjustments" {
+			var input admin.AdjustmentInput
+			if decode(w, r, &input) != nil {
+				fail(400, "validation_error", "Kirim delta integer bertanda, alasan, dan referensi sumber sebagai JSON.")
+				return true
+			}
+			var created bool
+			data, created, err = service.AdjustCredit(ctx, opaque, r.Header.Get("Idempotency-Key"), input)
+			if created {
+				status = 201
+			}
+		} else if adjustmentID != "" {
+			data, err = service.ReadAdjustment(ctx, opaque, adjustmentID)
+		} else if r.URL.Path == "/api/v1/admin/users" {
 			data, err = service.SearchUsers(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
 		} else if userID != "" {
 			data, err = service.ReadUser(ctx, opaque, userID)

@@ -80,7 +80,7 @@ function PurchaseHistory({ initial }: { initial: PurchasePage }) {
     {history.items.length === 0 ? <p>Belum ada pembelian Kredit.</p> : <ul data-testid="purchase-history" className="flex flex-col gap-3">
       {history.items.map(payment => <li key={payment.id}><Card>
         <CardHeader><CardTitle>{payment.amount.toLocaleString("id-ID")} Kredit</CardTitle><CardDescription>{statusLabel[payment.status]} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
-        <CardContent className="flex flex-col gap-3"><p>Total pembayaran: {rupiah(payment.total)}</p><a href={`/transaksi/${payment.id}`} className="underline">Detail pembelian <span className="break-all">{payment.id}</span></a></CardContent>
+        <CardContent className="flex flex-col gap-3"><p>Total pembayaran: {rupiah(payment.total)}</p>{payment.credit_adjustment && <p>Diselesaikan melalui Penyesuaian Kredit</p>}<a href={`/transaksi/${payment.id}`} className="underline">Detail pembelian <span className="break-all">{payment.id}</span></a></CardContent>
       </Card></li>)}
     </ul>}
     {error && <Alert variant="destructive"><AlertTitle>Riwayat belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}

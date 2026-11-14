@@ -182,6 +182,47 @@ async function paymentFixture() {
     FROM payments CROSS JOIN generate_series(1,23) n WHERE id='${payment.id}'`)
 }
 
+async function adjustmentFixture() {
+  // An immutable overdue purchase, as after downtime; only the production
+  // deadline worker may finalize it. No forced-success or test-only HTTP API.
+  const email = `adjustment.${randomBytes(8).toString("hex")}@example.test`
+  const headers = { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }
+  let cookie = ""
+  async function post(path, data) {
+    const response = await fetch(`${env.TEST_ORIGIN}/api/v1/${path}`, { method: "POST", headers: { ...headers, Cookie: cookie, "Idempotency-Key": randomBytes(16).toString("hex") }, body: JSON.stringify(data) })
+    if (!response.ok) throw new Error(`Adjustment fixture ${path} failed (${response.status})`)
+    if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
+    return (await response.json()).data
+  }
+  await post("auth/register", { email, password: "correct horse battery staple" })
+  const mail = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const token = new URL((await mail.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
+  await post("auth/verify", { token })
+  const qris = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
+  await post("onboarding", { name: "Penerima Penyesuaian", code: "adjustment", qris_payload: qris, provider: "shopeepay", provider_token: "synthetic-only", whatsapp: "+6281234567890" })
+  const adminHeaders = { ...headers, Cookie: `atlas_admin_session=${env.TEST_GRANT_ADMIN_SESSION}` }
+  const atlas = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/atlas-merchant`, { headers: adminHeaders })
+  if (!(await atlas.json()).data) {
+    const configured = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/atlas-merchant`, { method: "PUT", headers: adminHeaders, body: JSON.stringify({ name: "Merchant Atlas", code: "atlas", qris_payload: qris, provider: "shopeepay", provider_token: "synthetic-platform-token", whatsapp: "+6289876543210", unique_code_min: 7, unique_code_max: 999, reason: "Fixture pembelian Kredit" }) })
+    if (!configured.ok) throw new Error(`Adjustment Atlas fixture failed (${configured.status})`)
+  }
+  const identifier = () => randomBytes(20).toString("hex").toUpperCase().replaceAll("0", "A").replaceAll("1", "B").replaceAll("8", "C").replaceAll("9", "D")
+  const id = identifier(), publicToken = identifier()
+  // Build only the overdue fixture. Creating a live template purchase here
+  // would lock Atlas QRIS fields in the independent configuration journey.
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `BEGIN;
+    INSERT INTO payments(id,user_id,merchant_id,connection_id,public_token,kind,status,status_version,amount,unique_code,total,snapshot,created_at,expires_at,checking_ends_at)
+      SELECT '${id}',u.id,m.id,m.connection_id,'${publicToken}','credit_purchase','pending',1,10000,7,10007,
+        jsonb_build_object('id','${id}','kind','credit_purchase','merchant_code',m.code,'merchant_name',m.name,'whatsapp',m.whatsapp,'outlet_filter',m.outlet_filter,
+          'mode','payment_page','description','Pembelian Kredit','amount',10000,'unique_code',7,'total',10007,'rate_percent','0.000000','fee',0,'qris_payload','',
+          'payment_url','${env.TEST_ORIGIN}/pay/${publicToken}','created_at',now()-interval '20 minutes','expires_at',now()-interval '5 minutes','checking_ends_at',now()-interval '3 minutes'),
+        now()-interval '20 minutes',now()-interval '5 minutes',now()-interval '3 minutes' FROM users u CROSS JOIN merchants m WHERE u.email='${email}' AND m.owner_kind='atlas';
+    INSERT INTO payment_deadline_jobs(payment_id,due_at) VALUES('${id}',now()-interval '5 minutes'); COMMIT;`)
+  env.TEST_ADJUSTMENT_EMAIL = email
+  env.TEST_ADJUSTMENT_PURCHASE_ID = id
+  env.TEST_ADJUSTMENT_TOTAL = "10007"
+}
+
 function bulkRecipientFixture() {
   // Bounded-page UI fixture. Business behavior and snapshot races are covered by
   // the HTTP/production-worker suite, not assertions against private tables.
@@ -208,6 +249,7 @@ try {
   await expiredLinkFixture()
   await paymentFixture()
   await grantAdminSession()
+  await adjustmentFixture()
   bulkRecipientFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
@@ -230,6 +272,7 @@ try {
   env.TEST_STAGE = "restarted"
   adminEnrollment("admin-totp-reset")
   await grantAdminSession()
+  await adjustmentFixture()
   bulkRecipientFixture()
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()

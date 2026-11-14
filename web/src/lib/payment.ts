@@ -19,6 +19,7 @@ export type Payment = PublicPayment & {
   callback_url?: string; reference_id: string; metadata?: { [key: string]: JSONValue }
   provider_evidence?: ProviderEvidence
   connection?: ProviderConnection
+  credit_adjustment?: { id: string; delta: number; ledger_id: string; created_at: string }
 }
 export type ProviderEvidence = {
   provider: string; connection_id: string; id: string; source_merchant_id: string

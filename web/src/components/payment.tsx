@@ -214,6 +214,8 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
+      {payment.credit_adjustment && <Alert data-testid="purchase-resolution"><AlertTitle>Diselesaikan melalui Penyesuaian Kredit</AlertTitle><AlertDescription>Pembelian asal tetap expired. Posting terpisah menambahkan {payment.credit_adjustment.delta.toLocaleString("id-ID")} Kredit, tanpa Kode unik. ID penyesuaian: <span className="break-all">{payment.credit_adjustment.id}</span>. <a className="underline" href="/dashboard#kredit">Lihat riwayat Kredit</a></AlertDescription></Alert>}
+      {payment.kind === "credit_purchase" && payment.status !== "success" && <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Atlas via WhatsApp</a>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
       {payment.kind !== "credit_purchase" && <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}

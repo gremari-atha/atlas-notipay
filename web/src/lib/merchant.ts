@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server"
 import { AuthError, type Account } from "@/lib/session"
 import type { Payment } from "@/lib/payment"
+import type { CreditHistory } from "@/lib/credit"
 
 export type ProviderConnection = {
   id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
@@ -35,11 +36,7 @@ export type Dashboard = {
   user: Account
   merchants: Merchant[]
   payments: Payment[]
-  credits: {
-    balance: number
-    balance_exact: string
-    entries: { id: string; kind: string; delta: number; balance_after: number; balance_after_exact: string; created_at: string }[]
-  }
+  credits: CreditHistory
 }
 
 export const readDashboard = createServerFn({ method: "GET" }).handler(async (): Promise<Dashboard> => {

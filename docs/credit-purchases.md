@@ -59,8 +59,9 @@ menunggu webhook atau browser, serta tidak membuat dompet utang terpisah.
 Contoh saldo -500 + pembelian 50.000 dengan total 50.007: saldo sesudah 49.500;
 hanya 50.000 Kredit ditambahkan, tidak ada posting biaya tambahan. Kegagalan
 notifikasi membatalkan seluruh commit, termasuk bukti dan posting. Restart/retry
-tidak menggandakan efek. Pembelian expired tetap final; koreksi Admin tertaut
-merupakan pekerjaan tiket berikutnya, bukan paksa sukses.
+tidak menggandakan efek. Pembelian expired tetap final; [Penyesuaian kredit
+tertaut](credit-adjustments.md) mencatat pemeriksaan Admin dan posting terpisah,
+bukan paksa sukses.
 
 Halaman `/kredit` menampilkan form serta riwayat pembelian. Detail transaksi,
 ledger dashboard, dan inbox menunjukkan hasil tersimpan. Halaman QRIS publik

@@ -138,7 +138,9 @@ func (s *Service) List(ctx context.Context, userID string, query url.Values) (Pa
 		where = append(where, fmt.Sprintf("(p.created_at,p.id) < ($%d,$%d)", len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT p.snapshot,p.status,p.status_version FROM payments p WHERE `+strings.Join(where, " AND ")+fmt.Sprintf(" ORDER BY p.created_at DESC,p.id DESC LIMIT $%d", len(args)), args...)
+	// Filter on the original indexed snapshot, not the JSON-enriched projection.
+	// The latter includes the linked correction but must not hide history indexes.
+	rows, err := s.pool.Query(ctx, `SELECT d.snapshot,p.status,p.status_version FROM payments p JOIN payment_details d ON d.id=p.id WHERE `+strings.Join(where, " AND ")+fmt.Sprintf(" ORDER BY p.created_at DESC,p.id DESC LIMIT $%d", len(args)), args...)
 	if err != nil {
 		return page, err
 	}

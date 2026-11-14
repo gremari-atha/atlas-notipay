@@ -71,7 +71,7 @@ function Dashboard() {
         <ul data-testid="credit-history" className="flex flex-col gap-3">
           {credits.entries.map(entry => <li key={entry.id}><Card>
             <CardHeader><CardTitle>{entryKind[entry.kind] ?? entry.kind}</CardTitle><CardDescription><time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap justify-between gap-3"><p>{entry.delta > 0 ? "+" : ""}{number(entry.delta)} Kredit</p><p>Saldo sesudah: {number(entry.balance_after_exact)}</p></CardContent>
+            <CardContent className="flex flex-wrap justify-between gap-3"><p>{entry.delta > 0 ? "+" : ""}{number(entry.delta)} Kredit</p><p>Saldo sesudah: {number(entry.balance_after_exact)}</p>{entry.source_reference && <p className="break-words">Referensi: {entry.source_reference}</p>}{entry.payment_id && <a className="underline" href={`/transaksi/${entry.payment_id}`}>Pembelian asal</a>}</CardContent>
           </Card></li>)}
         </ul>
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>

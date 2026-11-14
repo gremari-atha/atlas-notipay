@@ -72,6 +72,14 @@ type Payment struct {
 	ServerNow        time.Time            `json:"server_now,omitzero"`
 	ProviderEvidence *provider.Record     `json:"provider_evidence,omitempty"`
 	Connection       *merchant.Connection `json:"connection,omitempty"`
+	CreditAdjustment *PurchaseResolution  `json:"credit_adjustment,omitempty"`
+}
+
+type PurchaseResolution struct {
+	ID        string    `json:"id"`
+	Delta     int64     `json:"delta"`
+	LedgerID  string    `json:"ledger_id"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func failure(status int, code, message string) error {

@@ -29,12 +29,15 @@ func PostRegistrationBonus(ctx context.Context, tx pgx.Tx, userID string, now ti
 }
 
 type Entry struct {
-	ID           string    `json:"id"`
-	Kind         string    `json:"kind"`
-	SourceID     string    `json:"source_id"`
-	Delta        int64     `json:"delta"`
-	BalanceAfter int64     `json:"balance_after"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID              string    `json:"id"`
+	Kind            string    `json:"kind"`
+	SourceID        string    `json:"source_id"`
+	Delta           int64     `json:"delta"`
+	BalanceAfter    int64     `json:"balance_after"`
+	CreatedAt       time.Time `json:"created_at"`
+	AdjustmentID    string    `json:"adjustment_id,omitempty"`
+	SourceReference string    `json:"source_reference,omitempty"`
+	PaymentID       string    `json:"payment_id,omitempty"`
 }
 
 type History struct {
@@ -72,14 +75,14 @@ func Read(ctx context.Context, pool *pgxpool.Pool, userID string) (History, erro
 	if err := tx.QueryRow(ctx, `SELECT balance FROM credit_accounts WHERE user_id=$1`, userID).Scan(&history.Balance); err != nil {
 		return history, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id,kind,source_id,delta,balance_after,created_at FROM credit_ledger WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`, userID)
+	rows, err := tx.Query(ctx, `SELECT l.id,l.kind,l.source_id,l.delta,l.balance_after,l.created_at,coalesce(a.id,''),coalesce(a.source_reference,''),coalesce(a.payment_id,'') FROM credit_ledger l LEFT JOIN credit_adjustments a ON a.ledger_id=l.id WHERE l.user_id=$1 ORDER BY l.created_at DESC,l.id DESC LIMIT 100`, userID)
 	if err != nil {
 		return history, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var entry Entry
-		if err := rows.Scan(&entry.ID, &entry.Kind, &entry.SourceID, &entry.Delta, &entry.BalanceAfter, &entry.CreatedAt); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Kind, &entry.SourceID, &entry.Delta, &entry.BalanceAfter, &entry.CreatedAt, &entry.AdjustmentID, &entry.SourceReference, &entry.PaymentID); err != nil {
 			return history, err
 		}
 		history.Entries = append(history.Entries, entry)

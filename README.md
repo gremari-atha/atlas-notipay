@@ -194,6 +194,12 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 - Dashboard menampilkan tahap snapshot, total, selesai, gagal, sisa, riwayat batch, dan hasil per 50 penerima. Kegagalan terisolasi dan diulang otomatis dengan backoff; **Lanjutkan penerima gagal** mempercepat retry sesudah masalah diperbaiki. Penerima sukses tidak diproses ulang.
 - [Kontrak dan operasi batch](docs/credit-batches.md). Tes HTTP/PostgreSQL/worker: `go test -race ./tests -run '^TestAdminCreditBatch' -count=1`; browser: `node web/scripts/test-stack.mjs tests/zz-admin-credit-batch.spec.ts`. Full suite: `make test GO_TEST_TIMEOUT=60m`.
 
+### Penyesuaian Kredit (tiket 22)
+
+- Admin → **Penyesuaian Kredit** (`/admin/penyesuaian-kredit`) mencari pembelian expired, memeriksa snapshot/sumber historis, lalu mencatat pemeriksaan pembayaran dengan alasan dan referensi. Penerima menerima Nominal pokok melalui posting terpisah; transaksi asal tetap `expired`. ID bukti memakai deduplikasi yang sama dengan settlement otomatis.
+- Koreksi pencatatan umum menambah atau mengurangi saldo bertanda tanpa mengubah posting lama. Saldo, ledger, bukti, hubungan penyelesaian, dan audit commit atomik; retry/input tersimpan dipulihkan menggunakan key yang sama.
+- [Panduan pemeriksaan, kontrak, dan pemulihan](docs/credit-adjustments.md), [OpenAPI](docs/openapi.yaml). Tes: `go test -race ./tests -run '^TestCreditAdjustment' -count=1`; browser: `node web/scripts/test-stack.mjs credit-adjustment.spec.ts`. Fixture bukan verifikasi pembayaran Shopee live.
+
 ```sh
 docker compose ps
 curl http://localhost:8080/api/v1/public/settings

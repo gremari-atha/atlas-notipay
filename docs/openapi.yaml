@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.21.0
+  version: 0.22.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,120 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/credit-adjustments:
+    post:
+      operationId: adjustCredit
+      summary: Append an audited signed correction or resolve a reviewed expired purchase
+      description: |
+        Current Admin session and exact Origin required. Idempotency-Key uses a separate
+        adjustment scope; identical normalized input recovers the immutable result, changed
+        intent returns idempotency_conflict. Delta is nonzero and browser-safe; resulting
+        balances may use the full signed int64 range (balance_after_exact is authoritative
+        for browser display). Source reference is required and visible in the recipient ledger;
+        reason is internal. Never include credentials in either field.
+        With payment_id, only that user's expired credit_purchase may be resolved, and delta
+        must equal its principal, not total. payment_reviewed must explicitly be true and
+        provider_id must be the exact original string, including leading zeros. This records
+        an Admin examination; a supplied reference is not automatically validated evidence.
+        Provider and connection are inferred from the immutable purchase, not current Atlas
+        settings. The shared provider consumption constraint prevents reuse by another
+        correction or automatic settlement. Original status, snapshot and events stay final.
+        Balance, ledger, consumed evidence, resolution and audit commit atomically. There is
+        no refund, withdrawal, historical-posting edit or forced-success operation.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditAdjustmentInput'
+              unevaluatedProperties: false
+      responses:
+        '201':
+          description: New correction committed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CreditAdjustment' }
+        '200':
+          description: Original correction recovered without new effects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CreditAdjustment' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { description: 'idempotency_conflict, purchase_not_adjustable, purchase_already_resolved, provider_evidence_consumed or credit_balance_overflow.' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-adjustments/{id}:
+    get:
+      operationId: readCreditAdjustment
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Immutable Admin correction result with source and ledger references
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CreditAdjustment' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-purchases:
+    get:
+      operationId: searchAdminCreditPurchases
+      summary: Inspect at most 50 purchases per page without reusable credentials
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 254 }, description: 'Literal email substring, exact user ID or exact purchase ID; empty lists recent purchases.' }
+        - { name: status, in: query, schema: { type: string, enum: [pending, verifying, success, expired] } }
+        - { name: cursor, in: query, schema: { type: string }, description: 'Last purchase ID; keyset ordered by created_at DESC,id DESC.' }
+      responses:
+        '200':
+          description: Historical snapshots and source identities, available settlement evidence and linked adjustment summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminPurchaseInspection' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-purchases/{id}:
+    get:
+      operationId: inspectAdminCreditPurchase
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Historical purchase snapshot and persistent provider namespace, never a live provider lookup
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AdminPurchaseInspection' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/credit-batches:
     get:
       operationId: listAdminCreditBatches
@@ -1794,6 +1908,47 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    CreditAdjustmentInput:
+      type: object
+      required: [user_id, delta, reason, source_reference]
+      properties:
+        user_id: { type: string }
+        delta: { type: integer, minimum: -9007199254740991, maximum: 9007199254740991, not: { const: 0 } }
+        reason: { type: string, minLength: 1, maxLength: 1000, description: Trimmed internal plain text; byte bound, no controls. }
+        source_reference: { type: string, minLength: 1, maxLength: 500, description: Trimmed plain text visible to recipient; byte bound, no controls. }
+        payment_id: { type: string, default: '' }
+        provider_id: { type: string, maxLength: 256, default: '', description: Original opaque provider transaction ID; do not parse as a number or trim. }
+        payment_reviewed: { type: boolean, default: false }
+    CreditAdjustment:
+      allOf:
+        - { $ref: '#/components/schemas/CreditAdjustmentInput' }
+        - type: object
+          properties:
+            id: { type: string }
+            actor: { const: admin }
+            email: { type: string }
+            provider: { type: string }
+            connection_id: { type: string }
+            ledger_id: { type: string }
+            balance_after: { type: integer, format: int64 }
+            balance_after_exact: { type: string, pattern: '^-?[0-9]+$' }
+            created_at: { type: string, format: date-time }
+    AdminPurchaseInspection:
+      type: object
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        user_id: { type: string }
+        email: { type: string }
+        provider: { type: string }
+        connection_id: { type: string }
+    PurchaseResolution:
+      type: object
+      description: Private owner history summary; original purchase stays expired. No internal Admin reason or manual reference masquerading as provider evidence.
+      properties:
+        id: { type: string }
+        delta: { type: integer }
+        ledger_id: { type: string }
+        created_at: { type: string, format: date-time }
     UserNotification:
       type: object
       required: [id, kind, title, body, link, created_at, read_at, object_state]
@@ -1896,6 +2051,7 @@ components:
             payment_url: { type: string, format: uri }
             qris_payload: { type: string, description: Original saved dynamic QRIS retained for history even after expiry; never regenerate on retry. }
             provider_evidence: { $ref: '#/components/schemas/ProviderEvidence' }
+            credit_adjustment: { $ref: '#/components/schemas/PurchaseResolution' }
             connection: { $ref: '#/components/schemas/ProviderConnection' }
     ProviderEvidence:
       type: object
@@ -2146,6 +2302,9 @@ components:
               balance_after: { type: integer, format: int64 }
               balance_after_exact: { type: string, pattern: '^-?[0-9]+$', description: Lossless signed decimal posting balance for browser display. }
               created_at: { type: string, format: date-time }
+              adjustment_id: { type: string, description: Separate correction operation ID when this is an adjustment. }
+              source_reference: { type: string, description: Recipient-visible source reference; internal Admin reason is never included. }
+              payment_id: { type: string, description: Original expired purchase for a linked resolution. }
     Account:
       type: object
       required: [id, email, login_method, email_verified, onboarding_complete, payments_blocked, credit_balance, next_path]
