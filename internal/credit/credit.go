@@ -4,6 +4,8 @@ package credit
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -38,6 +40,24 @@ type Entry struct {
 type History struct {
 	Balance int64   `json:"balance"`
 	Entries []Entry `json:"entries"`
+}
+
+// Numeric API fields remain compatible; exact decimal companions let browsers
+// display the full signed int64 range without rounding through Number.
+func (e Entry) MarshalJSON() ([]byte, error) {
+	type fields Entry
+	return json.Marshal(struct {
+		fields
+		BalanceAfterExact string `json:"balance_after_exact"`
+	}{fields(e), strconv.FormatInt(e.BalanceAfter, 10)})
+}
+
+func (h History) MarshalJSON() ([]byte, error) {
+	type fields History
+	return json.Marshal(struct {
+		fields
+		BalanceExact string `json:"balance_exact"`
+	}{fields(h), strconv.FormatInt(h.Balance, 10)})
 }
 
 func Read(ctx context.Context, pool *pgxpool.Pool, userID string) (History, error) {

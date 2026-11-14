@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto"
+import { totp } from "./helpers/totp.mjs"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
@@ -45,14 +45,3 @@ test("Admin requires both factors, sees protected authentication/audit state, an
   try { expect((await replay.request.get(`${origin}/api/v1/admin/dashboard`)).status()).toBe(401) }
   finally { await replay.close() }
 })
-
-function totp(secret: string) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-  const bits = [...secret].map(char => alphabet.indexOf(char).toString(2).padStart(5, "0")).join("")
-  const key = Buffer.from(bits.match(/.{8}/g)!.map(byte => parseInt(byte, 2)))
-  const counter = Buffer.alloc(8)
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
-  const digest = createHmac("sha1", key).update(counter).digest()
-  const offset = digest[digest.length - 1] & 15
-  return ((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).toString().padStart(6, "0")
-}

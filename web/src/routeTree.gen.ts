@@ -28,6 +28,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
+import { Route as AdminKreditRouteImport } from './routes/admin_.kredit'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
 import { Route as AdminMerchantAtlasRouteImport } from './routes/admin_.merchant-atlas'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
@@ -130,6 +131,11 @@ const VerifikasiEmailRoute = VerifikasiEmailRouteImport.update({
   path: '/verifikasi-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminKreditRoute = AdminKreditRouteImport.update({
+  id: '/admin_/kredit',
+  path: '/admin/kredit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminMasukRoute = AdminMasukRouteImport.update({
   id: '/admin_/masuk',
   path: '/admin/masuk',
@@ -181,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin/kredit': typeof AdminKreditRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin/kredit': typeof AdminKreditRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -236,6 +244,7 @@ export interface FileRoutesById {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/admin_/kredit': typeof AdminKreditRoute
   '/admin_/masuk': typeof AdminMasukRoute
   '/admin_/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -265,6 +274,7 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin/kredit'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
     | '/pay/$token'
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin/kredit'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
     | '/pay/$token'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/admin_/kredit'
     | '/admin_/masuk'
     | '/admin_/merchant-atlas'
     | '/pay/$token'
@@ -347,6 +359,7 @@ export interface RootRouteChildren {
   SyaratRoute: typeof SyaratRoute
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
+  AdminKreditRoute: typeof AdminKreditRoute
   AdminMasukRoute: typeof AdminMasukRoute
   AdminMerchantAtlasRoute: typeof AdminMerchantAtlasRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -490,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifikasiEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/kredit': {
+      id: '/admin_/kredit'
+      path: '/admin/kredit'
+      fullPath: '/admin/kredit'
+      preLoaderRoute: typeof AdminKreditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/masuk': {
       id: '/admin_/masuk'
       path: '/admin/masuk'
@@ -555,6 +575,7 @@ const rootRouteChildren: RootRouteChildren = {
   SyaratRoute: SyaratRoute,
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
+  AdminKreditRoute: AdminKreditRoute,
   AdminMasukRoute: AdminMasukRoute,
   AdminMerchantAtlasRoute: AdminMerchantAtlasRoute,
   PayTokenRoute: PayTokenRoute,

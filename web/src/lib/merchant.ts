@@ -37,7 +37,8 @@ export type Dashboard = {
   payments: Payment[]
   credits: {
     balance: number
-    entries: { id: string; kind: string; delta: number; balance_after: number; created_at: string }[]
+    balance_exact: string
+    entries: { id: string; kind: string; delta: number; balance_after: number; balance_after_exact: string; created_at: string }[]
   }
 }
 

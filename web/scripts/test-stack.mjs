@@ -1,6 +1,7 @@
 import { fork, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { randomBytes } from "node:crypto"
+import { totp } from "../tests/helpers/totp.mjs"
 import { fileURLToPath } from "node:url"
 import { mkdtempSync, rmSync } from "node:fs"
 
@@ -88,6 +89,17 @@ function adminEnrollment(command) {
   const enrollment = new URL(output)
   env.TEST_ADMIN_SECRET = enrollment.searchParams.get("secret")
   if (!env.TEST_ADMIN_SECRET) throw new Error("CLI enrollment fixture missing")
+}
+
+async function grantAdminSession() {
+  // A disposable session for grant browser tests avoids consuming the current
+  // or next counter reserved by the existing login and purchase journeys.
+  const code = totp(env.TEST_ADMIN_SECRET, -1)
+  const response = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/auth/login`, {
+    method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ token: env.ADMIN_TOKEN, code }),
+  })
+  if (!response.ok) throw new Error(`Grant Admin fixture login failed (${response.status})`)
+  env.TEST_GRANT_ADMIN_SESSION = response.headers.get("set-cookie").split(";")[0].split("=")[1]
 }
 
 async function expiredLinkFixture() {
@@ -181,6 +193,7 @@ try {
   adminEnrollment("admin-totp-reset")
   await expiredLinkFixture()
   await paymentFixture()
+  await grantAdminSession()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
@@ -201,6 +214,7 @@ try {
   env.TEST_EXPIRY_SECONDS = "1200"
   env.TEST_STAGE = "restarted"
   adminEnrollment("admin-totp-reset")
+  await grantAdminSession()
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()
 

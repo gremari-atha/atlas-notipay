@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.19.0
+  version: 0.20.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,105 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/users:
+    get:
+      operationId: searchAdminUsers
+      summary: Find recipients by literal case-insensitive email substring or exact case-sensitive user ID
+      description: |
+        Admin session only. Returns at most 50 matches ordered by unique email, including
+        unverified, not-yet-onboarded, blocked and frozen accounts. No credentials or provider I/O.
+        Continue with the returned next_cursor and the same q; empty cursor means end.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 254 }, description: Trimmed literal email substring or exact ID; at most 254 UTF-8 bytes without controls. Wildcards have no special meaning. }
+        - { name: cursor, in: query, schema: { type: string }, description: Last email from the preceding page; exclusive. }
+      responses:
+        '200':
+          description: Bounded recipient search
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [items, next_cursor]
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminUser' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/users/{id}:
+    get:
+      operationId: inspectAdminUser
+      summary: Inspect a recipient's identity, signed balance and latest 100 ledger entries
+      security: [{ adminSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Recipient details without credentials
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [user, credits]
+                    properties:
+                      user: { $ref: '#/components/schemas/AdminUser' }
+                      credits: { $ref: '#/components/schemas/CreditHistory' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-grants:
+    post:
+      operationId: grantIndividualCredit
+      summary: Atomically grant Kredit to one recipient with an optional inbox message
+      description: |
+        Requires current Admin session and exact Origin. Idempotency-Key is case-sensitive,
+        nonblank, at most 128 Unicode characters without controls; scope is the single Admin's grant
+        operation across sessions. Reuse after uncertain responses. Concurrent identical
+        requests return one durable result. Changed recipient, amount, trimmed internal
+        reason, title or body returns idempotency_conflict (409). Failed validation and
+        rollbacks do not bind the key. Retry still checks Admin authentication/expiry/reset.
+        Any existing recipient can receive a grant; verification/onboarding/block/freeze
+        are preserved. The admin_grant posting, signed balance increment, immutable action
+        result, audit and optional notification commit together. Integer balance overflow
+        returns credit_balance_overflow (409), never wraps or clears history.
+        Title/body must both be empty or both nonblank; plain text is preserved, not HTML.
+        Internal reason is never implicitly sent to the user. Without a message there is
+        no notification. With a message there is one per posting, linking to credit history.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, description: Stable operation identity; Unicode character limit and controls are checked by Go. }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminGrantInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminGrant' }
+        '201': { $ref: '#/components/responses/AdminGrant' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-grants/{id}:
+    get:
+      operationId: readAdminCreditGrant
+      summary: Read the persisted Admin-only result including recipient snapshot and internal reason
+      description: balance_after is the original posting result, not the recipient's current balance. Use balance_after_exact for lossless browser display.
+      security: [{ adminSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/AdminGrant' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/atlas-merchant:
     get:
       operationId: readAtlasMerchant
@@ -1737,11 +1836,50 @@ components:
       properties:
         id: { type: integer, format: int64 }
         actor: { type: string }
-        action: { type: string, description: Includes admin_totp_initialized and admin_totp_reset. }
+        action: { type: string, description: Includes admin_totp_initialized, admin_totp_reset, atlas_merchant_configured and admin_credit_granted. }
         occurred_at: { type: string, format: date-time }
         target: { type: string }
         reason: { type: string, description: Safe domain explanation; no credentials or raw requests. }
         result: { type: string, enum: [success, failure] }
+    AdminUser:
+      type: object
+      required: [id, email, login_method, email_verified, onboarding_complete, payments_blocked, access_frozen, balance, balance_exact]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        login_method: { type: string, enum: [password, google] }
+        email_verified: { type: boolean }
+        onboarding_complete: { type: boolean }
+        payments_blocked: { type: boolean }
+        access_frozen: { type: boolean }
+        balance: { type: integer, format: int64 }
+        balance_exact: { type: string, pattern: '^-?[0-9]+$', description: Exact signed decimal companion to balance for browser display with BigInt. }
+    AdminGrantInput:
+      type: object
+      additionalProperties: false
+      required: [user_id, amount, reason]
+      properties:
+        user_id: { type: string, minLength: 1 }
+        amount: { type: integer, minimum: 1, maximum: 9007199254740991, description: Positive exactly representable browser/JSON integer; balance must still fit signed int64. }
+        reason: { type: string, minLength: 1, description: Required trimmed internal reason; at most 1000 UTF-8 bytes without controls. Do not include credentials. }
+        title: { type: string, default: '', description: At most 200 UTF-8 bytes without controls. If nonempty both title and body must be nonblank. Render as plain text. }
+        body: { type: string, default: '', description: At most 4000 UTF-8 bytes. Line breaks and tabs allowed; other controls rejected. Render as plain text without active HTML. }
+    AdminGrant:
+      type: object
+      required: [id, user_id, email, amount, reason, title, body, status, ledger_id, balance_after, balance_after_exact, created_at]
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        email: { type: string, format: email, description: Recipient email snapshot at posting. }
+        amount: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        reason: { type: string, description: Internal only; never part of the recipient's inbox or ledger. }
+        title: { type: string }
+        body: { type: string }
+        status: { const: success }
+        ledger_id: { type: string }
+        balance_after: { type: integer, format: int64 }
+        balance_after_exact: { type: string, pattern: '^-?[0-9]+$', description: Exact signed decimal companion to balance_after for browser display with BigInt. }
+        created_at: { type: string, format: date-time }
     FirstMerchantInput:
       type: object
       additionalProperties: false
@@ -1840,21 +1978,23 @@ components:
         unready_reason: { type: string, enum: ['', archived, credentials_rejected] }
     CreditHistory:
       type: object
-      required: [balance, entries]
+      required: [balance, balance_exact, entries]
       properties:
         balance: { type: integer, format: int64 }
+        balance_exact: { type: string, pattern: '^-?[0-9]+$', description: Lossless signed decimal balance; existing numeric field is retained for API compatibility. }
         entries:
           type: array
           maxItems: 100
           items:
             type: object
-            required: [id, kind, source_id, delta, balance_after, created_at]
+            required: [id, kind, source_id, delta, balance_after, balance_after_exact, created_at]
             properties:
               id: { type: string }
               kind: { type: string, enum: [registration_bonus, credit_purchase, admin_grant, service_fee, credit_adjustment] }
               source_id: { type: string }
               delta: { type: integer, format: int64 }
               balance_after: { type: integer, format: int64 }
+              balance_after_exact: { type: string, pattern: '^-?[0-9]+$', description: Lossless signed decimal posting balance for browser display. }
               created_at: { type: string, format: date-time }
     Account:
       type: object
@@ -1885,6 +2025,14 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    AdminGrant:
+      description: Durable individual grant result; 201 for the first commit and 200 for an identical retry or read
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/AdminGrant' }
     NotificationRead:
       description: Marking committed; re-read list or count for the latest state
       content:

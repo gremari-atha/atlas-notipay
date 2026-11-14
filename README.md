@@ -179,6 +179,14 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 - Pembayaran memakai alokasi/QRIS/expiry/pencocokan yang sama. Pokok saja ditambahkan pada saldo pembeli dengan ledger dan notifikasi tepat sekali dalam commit sukses, bukan melalui browser/webhook. Halaman pembayaran memakai kontak bantuan Atlas dan polling status 10 detik. Riwayat pembelian, detail transaksi, ledger, serta inbox tetap persisten.
 - [Kontrak, invariants, dan batas bukti](docs/credit-purchases.md), [OpenAPI](docs/openapi.yaml). Tes HTTP/PostgreSQL: `go test -race ./tests -run '^(TestAtlasMerchant|TestCreditPurchase)' -count=1`. Browser: `node web/scripts/test-stack.mjs credit-purchase.spec.ts`. Provider terkontrol bukan uji pembayaran Shopee live.
 
+### Pemberian Kredit individual (tiket 20)
+
+- Admin → **Pemberian Kredit** (`/admin/kredit`) mencari/memilih satu Pengguna, memeriksa identitas/saldo/riwayat, lalu mengisi jumlah integer positif dan alasan internal wajib. Judul/isi pesan opsional harus diisi berpasangan; keduanya kosong tidak menghasilkan notifikasi.
+- Posting `admin_grant`, penambahan saldo bertanda, hasil persisten, audit, dan pesan inbox opsional commit atomik. Kredit pemberian sama kegunaannya dengan Kredit lain; saldo negatif ditambah, bukan direset. Alasan internal tidak dikirim otomatis dan pesan hanya teks biasa.
+- Saldo pencarian/hasil/riwayat memakai string desimal pendamping (`balance_exact` / `balance_after_exact`) dan BigInt untuk tampilan browser yang tepat, termasuk akumulasi di atas batas safe-integer JavaScript. Field integer API yang sudah ada tetap kompatibel.
+- Identitas operasi tetap pada retry/konkurensi/hasil tak pasti. Form mempertahankan key/input melewati reload dan membaca ulang hasil tersimpan; input dikunci sampai hasil dipastikan. **Pemberian baru** membuat operasi baru, bukan retry. Semua operasi khusus sesi Admin, dengan Origin tepat untuk mutasi.
+- [Kontrak, pemulihan, dan batas bukti](docs/credit-grants.md), [OpenAPI](docs/openapi.yaml). Tes HTTP/PostgreSQL: `go test -race ./tests -run '^TestAdminCreditGrant' -count=1`; browser: `node web/scripts/test-stack.mjs tests/admin-credit-grant.spec.ts`. Pemberian massal tetap tiket 21.
+
 ```sh
 docker compose ps
 curl http://localhost:8080/api/v1/public/settings

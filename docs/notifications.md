@@ -60,9 +60,14 @@ Endpoint tujuan tetap menerapkan otorisasi sendiri.
   konsumsi bukti provider, event, dan pelepasan nominal. Biaya selanjutnya ketika
   tetap negatif tidak menambah pesan. Setelah saldo pulih, crossing baru boleh
   membuat pesan baru melalui sumber posting berbeda.
+- `credit_purchase`: [pembelian Kredit](credit-purchases.md) berhasil menambah
+  pokok dan menulis satu notifikasi dalam commit yang sama.
+- `admin_grant`: [pemberian individual](credit-grants.md) hanya menulis satu
+  notifikasi bila Admin mengisi judul dan isi pesan bersama. Pesan teks biasa
+  dipertahankan tanpa alasan internal; link menuju riwayat Kredit akun. Posting,
+  saldo, hasil, audit dan notifikasi commit bersama; rollback tidak mengirim pesan.
 - Tidak ada pesan untuk setiap sukses pembayaran pelanggan, atau email
-  operasional. Pembelian/pemberian Kredit, pembatasan akun, dan ringkasan webhook
-  ditambahkan oleh tiket fitur masing-masing.
+  operasional. Pembatasan akun dan ringkasan webhook tetap tiket masing-masing.
 
 Proyeksi koneksi/dashboard/detail pembayaran menyertakan `credential_incident`
 (`id`, `opened_at`, atau null) dari record worker yang sama. Browser tidak

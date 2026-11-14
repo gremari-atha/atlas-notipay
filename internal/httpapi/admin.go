@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"atlas-notipay/internal/admin"
@@ -14,6 +15,18 @@ import (
 
 func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, merchants *merchant.Service, requestID string, fail func(int, string, string)) bool {
 	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
+	userID := ""
+	grantID := ""
+	if r.URL.Path == "/api/v1/admin/users" {
+		method = "GET"
+	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && id != "" && !strings.Contains(id, "/") {
+		method, userID = "GET", id
+	}
+	if r.URL.Path == "/api/v1/admin/credit-grants" {
+		method = "POST"
+	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/credit-grants/"); ok && id != "" && !strings.Contains(id, "/") {
+		method, grantID = "GET", id
+	}
 	if r.URL.Path == "/api/v1/admin/atlas-merchant" && r.Method == "PUT" {
 		method = "PUT"
 	}
@@ -37,6 +50,7 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	defer cancel()
 	var data any
 	var err error
+	status := 200
 	if r.URL.Path == "/api/v1/admin/auth/login" {
 		var input struct {
 			Token string `json:"token"`
@@ -57,7 +71,24 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/atlas-merchant" {
+		if r.URL.Path == "/api/v1/admin/users" {
+			data, err = service.SearchUsers(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
+		} else if userID != "" {
+			data, err = service.ReadUser(ctx, opaque, userID)
+		} else if r.URL.Path == "/api/v1/admin/credit-grants" {
+			var input admin.GrantInput
+			if decode(w, r, &input) != nil {
+				fail(400, "validation_error", "Kirim penerima, jumlah Kredit integer, alasan internal, dan pesan opsional sebagai JSON.")
+				return true
+			}
+			var created bool
+			data, created, err = service.GrantCredit(ctx, opaque, r.Header.Get("Idempotency-Key"), input)
+			if created {
+				status = 201
+			}
+		} else if grantID != "" {
+			data, err = service.ReadGrant(ctx, opaque, grantID)
+		} else if r.URL.Path == "/api/v1/admin/atlas-merchant" {
 			if method == "GET" {
 				data, err = service.ReadAtlas(ctx, opaque, merchants)
 			} else {
@@ -93,6 +124,7 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		}
 		return true
 	}
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	return true
 }

@@ -18,7 +18,7 @@ export const Route = createFileRoute("/dashboard")({
 })
 
 const entryKind: Record<string, string> = { registration_bonus: "Bonus registrasi", credit_purchase: "Pembelian Kredit", admin_grant: "Pemberian Admin", service_fee: "Biaya layanan", credit_adjustment: "Penyesuaian Kredit" }
-const number = (value: number) => value.toLocaleString("id-ID")
+const number = (value: number | string) => (typeof value === "string" ? BigInt(value) : value).toLocaleString("id-ID")
 
 function Dashboard() {
   const { user, merchants, credits, payments } = Route.useLoaderData()
@@ -39,7 +39,7 @@ function Dashboard() {
       </section>
       <Card>
         <CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan dari akun Anda, bukan dana yang dapat dicairkan.</CardDescription></CardHeader>
-        <CardContent><strong data-testid="credit-balance">{number(credits.balance)} Kredit</strong></CardContent>
+        <CardContent><strong data-testid="credit-balance">{number(credits.balance_exact)} Kredit</strong></CardContent>
       </Card>
       <section id="pembayaran" className="flex min-w-0 flex-col gap-4" aria-labelledby="payments-heading">
         <h2 id="payments-heading" className="font-heading text-xl font-semibold">Pembayaran terbaru</h2>
@@ -71,7 +71,7 @@ function Dashboard() {
         <ul data-testid="credit-history" className="flex flex-col gap-3">
           {credits.entries.map(entry => <li key={entry.id}><Card>
             <CardHeader><CardTitle>{entryKind[entry.kind] ?? entry.kind}</CardTitle><CardDescription><time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap justify-between gap-3"><p>{entry.delta > 0 ? "+" : ""}{number(entry.delta)} Kredit</p><p>Saldo sesudah: {number(entry.balance_after)}</p></CardContent>
+            <CardContent className="flex flex-wrap justify-between gap-3"><p>{entry.delta > 0 ? "+" : ""}{number(entry.delta)} Kredit</p><p>Saldo sesudah: {number(entry.balance_after_exact)}</p></CardContent>
           </Card></li>)}
         </ul>
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>

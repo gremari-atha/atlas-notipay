@@ -55,7 +55,7 @@ export function NotificationBell() {
   </Link>
 }
 
-const kindLabel: Record<string, string> = { credential_rejected: "Koneksi provider", connection_recovered: "Pemulihan koneksi", negative_balance: "Saldo Kredit", credit_purchase: "Pembelian Kredit" }
+const kindLabel: Record<string, string> = { credential_rejected: "Koneksi provider", connection_recovered: "Pemulihan koneksi", negative_balance: "Saldo Kredit", credit_purchase: "Pembelian Kredit", admin_grant: "Pemberian Admin" }
 
 export function NotificationInbox() {
   const { setCount } = useContext(NotificationContext)
