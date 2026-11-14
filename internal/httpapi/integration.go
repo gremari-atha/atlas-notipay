@@ -17,17 +17,21 @@ import (
 // are presented. Dashboard configuration has a separate session-only namespace.
 func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity.Service, merchants *merchant.Service, payments *payment.Service, requestID string, fail func(int, string, string)) bool {
 	const transactions = "/api/v1/transactions"
-	isCreate := r.URL.Path == transactions
+	isCollection := r.URL.Path == transactions
 	isDetail := strings.HasPrefix(r.URL.Path, transactions+"/")
-	if r.URL.Path != "/api/v1/merchants" && r.URL.Path != "/api/v1/credit-balance" && !isCreate && !isDetail {
+	if r.URL.Path != "/api/v1/merchants" && r.URL.Path != "/api/v1/credit-balance" && !isCollection && !isDetail {
 		return false
 	}
 	method := "GET"
-	if isCreate {
+	if isCollection && r.Method != "GET" {
 		method = "POST"
 	}
 	if r.Method != method {
-		w.Header().Set("Allow", method)
+		allow := method
+		if isCollection {
+			allow = "GET, POST"
+		}
+		w.Header().Set("Allow", allow)
 		fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 		return true
 	}
@@ -45,7 +49,9 @@ func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity
 	var data any
 	status := http.StatusOK
 	if err == nil {
-		if isCreate {
+		if isCollection && method == "GET" {
+			data, err = payments.List(ctx, u.ID, r.URL.Query())
+		} else if isCollection {
 			var input payment.Input
 			if decode(w, r, &input) != nil {
 				fail(400, "validation_error", "Kirim Merchant, Nominal pokok, dan mode sebagai JSON.")

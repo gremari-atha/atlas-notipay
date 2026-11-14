@@ -13,7 +13,7 @@ import { ProviderConnectionDetail } from "@/components/provider-connection"
 import { AuthError } from "@/lib/session"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
-const statusLabel = { pending: "Menunggu pembayaran", verifying: "Pengecekan tambahan", success: "Pembayaran berhasil", expired: "Tidak terkonfirmasi" }
+export const statusLabel = { pending: "Menunggu pembayaran", verifying: "Pengecekan tambahan", success: "Pembayaran berhasil", expired: "Tidak terkonfirmasi" }
 const draftKey = "atlas-payment-intent"
 
 export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
@@ -202,13 +202,20 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
     <CardHeader><CardTitle>{payment.merchant_name}</CardTitle><CardDescription><span className="break-all">{payment.id}</span> · {statusLabel[payment.status]} · versi {payment.status_version}</CardDescription></CardHeader>
     <CardContent className="flex flex-col gap-6">
       <PaymentAmounts payment={payment} />
+      <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <div><dt className="text-sm text-muted-foreground">Merchant historis</dt><dd className="break-all">{payment.merchant_name} ({payment.merchant_code}) · {payment.whatsapp}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Hasil pembuatan</dt><dd>Mode: {payment.mode}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Referensi tersimpan</dt><dd className="break-all">Reference ID: {payment.reference_id || "Tidak diisi"}</dd></div>
+        <div><dt className="text-sm text-muted-foreground">Waktu dibuat</dt><dd>{new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div>
+      </dl>
       <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>
       <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
-      {payment.provider_evidence && <ProviderEvidenceDetail evidence={payment.provider_evidence} />}
+      {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <FieldGroup>
+        <p>Status saat ini: {statusLabel[payment.status]}. Salinan memakai hasil asli, tidak membuat transaksi atau Kode unik baru dan tidak memperpanjang tenggat. Jangan mengajak pembayaran setelah tenggat atau hasil final.</p>
         <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><Button variant="outline" onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button></Field>
         <Field><FieldLabel htmlFor="saved-qris">Payload QRIS tersimpan</FieldLabel><Textarea id="saved-qris" value={payment.qris_payload} readOnly /><Button variant="outline" onClick={() => void copy(payment.qris_payload, "Payload")}>Salin payload QRIS</Button><FieldDescription>Payload historis tidak dapat dicabut. Jangan tampilkan untuk mengajak pembayaran setelah tenggat.</FieldDescription></Field>
       </FieldGroup>
@@ -235,6 +242,10 @@ function ProviderEvidenceDetail({ evidence }: { evidence: ProviderEvidence }) {
   </Card>
 }
 
+export function PaymentNotFound() {
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><h1 className="section-heading">Pembayaran tidak ditemukan</h1><p>Pembayaran tidak ditemukan atau bukan milik akun Anda.</p><a href="/transaksi" className="underline">Riwayat transaksi</a></main>
+}
+
 export function PaymentUnavailable() {
-  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><h1 className="section-heading">Pembayaran belum dapat dimuat</h1><p>Link tidak ditemukan atau layanan sedang terganggu. Kegagalan koneksi bukan hasil pembayaran.</p><a href="" className="underline">Coba muat ulang</a></main>
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><h1 className="section-heading">Pembayaran belum dapat dimuat</h1><p>Layanan sedang terganggu atau akses belum tersedia. Kegagalan baca bukan hasil pembayaran atau bukti yang kosong.</p><a href="" className="underline">Coba muat ulang</a></main>
 }

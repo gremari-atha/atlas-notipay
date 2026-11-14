@@ -27,11 +27,15 @@ func servePayments(w http.ResponseWriter, r *http.Request, accounts *identity.Se
 		return false
 	}
 	method := "GET"
-	if r.URL.Path == base {
+	if r.URL.Path == base && r.Method != "GET" {
 		method = "POST"
 	}
 	if r.Method != method {
-		w.Header().Set("Allow", method)
+		allow := method
+		if r.URL.Path == base {
+			allow = "GET, POST"
+		}
+		w.Header().Set("Allow", allow)
 		fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 		return true
 	}
@@ -80,6 +84,8 @@ func servePayments(w http.ResponseWriter, r *http.Request, accounts *identity.Se
 					return true
 				}
 			}
+		} else if r.URL.Path == base && method == "GET" {
+			data, err = payments.List(ctx, u.ID, r.URL.Query())
 		} else if method == "POST" {
 			var input payment.Input
 			if decode(w, r, &input) != nil {

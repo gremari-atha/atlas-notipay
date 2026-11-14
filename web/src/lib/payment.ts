@@ -29,18 +29,24 @@ export type ProviderEvidence = {
 }
 export type PaymentInput = { merchant_code: string; amount: number; description: string }
 
+function validIdentifier(data: unknown): data is string {
+  return typeof data === "string" && /^[A-Z2-7]{20,128}$/.test(data)
+}
+
 function identifier(data: string) {
-  if (typeof data !== "string" || !/^[A-Z2-7]{20,128}$/.test(data)) throw new Error("Pembayaran tidak ditemukan.")
+  if (!validIdentifier(data)) throw new Error("Pembayaran tidak ditemukan.")
   return data
 }
 
-export const readPayment = createServerFn({ method: "GET" }).validator(identifier).handler(async ({ data }): Promise<Payment> => {
+export const readPayment = createServerFn({ method: "GET" }).validator((data: string) => validIdentifier(data) ? data : null).handler(async ({ data }): Promise<Payment | null> => {
   setResponseHeader("Cache-Control", "private, no-store")
+  if (data === null) return null
   if (!process.env.API_INTERNAL_URL) throw new Error("Pembayaran belum dapat dimuat.")
   const response = await fetch(new URL(`/api/v1/dashboard/transactions/${encodeURIComponent(data)}`, process.env.API_INTERNAL_URL), {
     headers: { Cookie: getRequestHeader("Cookie") ?? "" }, cache: "no-store", signal: AbortSignal.timeout(5000),
   })
-  if (!response.ok) throw new Error("Pembayaran tidak ditemukan atau akses belum tersedia.")
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error("Pembayaran belum dapat dimuat atau akses belum tersedia.")
   return (await response.json()).data
 })
 

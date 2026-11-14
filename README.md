@@ -143,6 +143,14 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 - Scope idempotensi akun/operasi, bukan API key; retry lintas key, dashboard, dan request bersamaan menghasilkan pembayaran sama dengan snapshot asli dan status terbaru. Kegagalan validasi/rollback tidak mengikat key. Referensi tidak unik dan metadata privat maksimal 4 KiB; lihat [panduan integrasi, retry, dan error](docs/payment-api.md) serta [OpenAPI](docs/openapi.yaml).
 - Halaman publik menampilkan hasil final lima detik sebelum kembali ke callback, dengan tautan **Kembali sekarang**. Pending/verifying tidak redirect; tanpa callback hasil tetap terlihat. Query `transaction_id`/`status` di-encode dan hanya petunjuk tampilan, **bukan bukti pembayaran**; aplikasi integrator wajib memverifikasi melalui API terautentikasi atau webhook bertanda tangan saat tersedia.
 
+### Pencarian dan riwayat transaksi (tiket 15)
+
+- Dashboard → **Riwayat transaksi** (`/transaksi`) menyediakan filter tepat kode Merchant, status, waktu dibuat (input WIB), ID transaksi dan Reference ID. Referensi boleh dipakai beberapa percobaan; semua filter digabungkan. Loading, kosong, error/retry, filter aktif dan navigasi halaman ditampilkan terpisah.
+- `GET /api/v1/transactions` (Bearer) dan `GET /api/v1/dashboard/transactions` (sesi) memakai query backend yang sama: `merchant_code`, `status`, `id`, `reference_id`, `created_from` inklusif, `created_before` eksklusif, `limit` 1–100 (default 50), dan `cursor`. Waktu API memakai RFC 3339 dengan zona waktu. Respons `data.items` / `data.next_cursor`; cursor kosong berarti akhir. Lihat [kontrak pencarian](docs/payment-api.md#search-payment-history).
+- Urutan terbaru `(created_at,id)` dengan keyset dan index historis tidak menggeser halaman berikutnya saat ada transaksi baru. Cursor terikat filter dan anchor milik pemanggil, bertahan setelah restart; jangan diubah/dibuat sendiri. Status tetap dapat berubah, bukan snapshot beku. Tidak memuat seluruh riwayat ke memori atau menghubungi provider.
+- Detail mempertahankan Merchant, nominal, tarif/biaya, mode, referensi dan deadline asli. Bukti provider ditampilkan hanya bila dikaitkan dan terotorisasi; error baca tidak dianggap bukti kosong. Salin link/payload tidak membuat transaksi atau memperpanjang waktu. Blokir transaksi, saldo negatif dan arsip Merchant tidak menutup riwayat; autentikasi/freeze tetap berlaku. Data privat tetap tidak masuk halaman Pembayar.
+- Bukti otomatis: `go test -race ./tests -run '^TestPaymentHistory' -count=1` dan `node web/scripts/test-stack.mjs payment-history.spec.ts` mencakup filter, pagination/insert/restart, referensi duplikat, isolasi akun/cursor, snapshot, pencarian/detail/copy dan tampilan mobile.
+
 ```sh
 docker compose ps
 curl http://localhost:8080/api/v1/public/settings

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.14.0
+  version: 0.15.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,40 @@ info:
     QRIS image decoding is local to the browser. Webhook delivery is a later ticket.
 paths:
   /api/v1/transactions:
+    get:
+      operationId: listIntegrationPayments
+      summary: Search owned payment history with exact filters and bounded keyset pagination
+      description: |
+        Same live API-key, verification/onboarding and freeze guards as detail.
+        Combines all nonempty filters with AND; references are not unique. Time range
+        applies to creation, inclusive created_from and exclusive created_before.
+        Newest first by (created_at,id) DESC. No OFFSET or full-history memory load.
+        Pass next_cursor unchanged with the same filters; an empty cursor ends the list.
+        Cursor resolves an immutable owned payment anchor, surviving restart/status
+        changes; newer inserts do not shift continuation. This is not a frozen snapshot:
+        statuses may change between requests. Malformed, foreign/absent anchor and
+        filter-mismatched cursors all return validation_error, never another owner's data.
+        Unknown/repeated parameters, invalid times/ranges and limits are 400.
+        Empty filter values are ignored (not limit). No provider HTTP. Payment block,
+        negative Kredit and archived Merchants do not hide history. Items contain original
+        private snapshots and latest status; use detail for associated provider evidence.
+      security: [{ integrationKey: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/HistoryMerchant' }
+        - { $ref: '#/components/parameters/HistoryStatus' }
+        - { $ref: '#/components/parameters/HistoryFrom' }
+        - { $ref: '#/components/parameters/HistoryBefore' }
+        - { $ref: '#/components/parameters/HistoryID' }
+        - { $ref: '#/components/parameters/HistoryReference' }
+        - { $ref: '#/components/parameters/HistoryCursor' }
+        - { $ref: '#/components/parameters/HistoryLimit' }
+      responses:
+        '200': { $ref: '#/components/responses/PaymentPage' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
     post:
       operationId: createIntegrationPayment
       summary: Create hosted checkout or a QRIS payload through the shared payment domain
@@ -863,6 +897,30 @@ paths:
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard/transactions:
+    get:
+      operationId: listDashboardPayments
+      summary: Search private history through the same filter/cursor interface as integration
+      description: |
+        Same contract, ordering, validation and bounded query as listIntegrationPayments,
+        but requires a verified/onboarded unfrozen user session, never an API key.
+        No Origin needed for reads. Includes archived Merchant history; no provider HTTP.
+      security: [{ userSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/HistoryMerchant' }
+        - { $ref: '#/components/parameters/HistoryStatus' }
+        - { $ref: '#/components/parameters/HistoryFrom' }
+        - { $ref: '#/components/parameters/HistoryBefore' }
+        - { $ref: '#/components/parameters/HistoryID' }
+        - { $ref: '#/components/parameters/HistoryReference' }
+        - { $ref: '#/components/parameters/HistoryCursor' }
+        - { $ref: '#/components/parameters/HistoryLimit' }
+      responses:
+        '200': { $ref: '#/components/responses/PaymentPage' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
     post:
       summary: Create a payment link without holding or deducting Kredit
       description: |
@@ -1123,6 +1181,44 @@ components:
       name: atlas_session
       description: Opaque seven-day PostgreSQL session; HttpOnly, Path=/, SameSite=Lax, host-only and Secure when APP_ORIGIN is HTTPS.
   parameters:
+    HistoryMerchant:
+      name: merchant_code
+      in: query
+      schema: { type: string, maxLength: 64 }
+      description: Exact historical Merchant code in the caller's account; includes archived Merchants.
+    HistoryStatus:
+      name: status
+      in: query
+      schema: { type: string, enum: ['', pending, verifying, success, expired] }
+    HistoryFrom:
+      name: created_from
+      in: query
+      schema: { type: string, format: date-time }
+      description: Inclusive creation instant, RFC 3339 with timezone. Must precede created_before if both given.
+    HistoryBefore:
+      name: created_before
+      in: query
+      schema: { type: string, format: date-time }
+      description: Exclusive creation instant, RFC 3339 with timezone.
+    HistoryID:
+      name: id
+      in: query
+      schema: { type: string, maxLength: 128 }
+      description: Exact transaction ID; foreign/missing IDs return an empty list.
+    HistoryReference:
+      name: reference_id
+      in: query
+      schema: { type: string, maxLength: 128 }
+      description: Exact case-sensitive nonunique reference, not a substring or idempotency key.
+    HistoryCursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 1024 }
+      description: Opaque next_cursor from the preceding page, unchanged with the same filters. Do not construct or interpret.
+    HistoryLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1148,6 +1244,13 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    PaymentPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Payment' } }
+        next_cursor: { type: string, description: Empty string when no continuation exists. }
     IntegrationPaymentInput:
       type: object
       additionalProperties: false
@@ -1405,6 +1508,15 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    PaymentPage:
+      description: Bounded private snapshots, current status and opaque continuation; associated evidence is available on detail.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/PaymentPage' }
     APIKey:
       description: Safe owned key identity; no secret or hash
       content:

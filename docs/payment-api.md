@@ -97,6 +97,38 @@ read (or validate the signed webhook when delivery is available) and check the
 owned transaction, amount/reference and final status. `expired` means unconfirmed
 within Atlas's window, not proof that money did not reach the recipient.
 
+## Search payment history
+
+```http
+GET /api/v1/transactions?merchant_code=my-shop&reference_id=order-42&status=expired&limit=25
+Authorization: Bearer <API_KEY>
+```
+
+Response: `200 {"data":{"items":[...],"next_cursor":"..."}}`.
+All nonempty filters combine with AND: `merchant_code`, `status`, `id`,
+`reference_id`, `created_from` (inclusive) and `created_before` (exclusive).
+Times filter **creation**, accept RFC 3339 with a timezone, and must form a
+nonempty interval. URL-encode references/timestamps. References match exactly,
+are case-sensitive and may return several payment attempts.
+
+`limit` defaults to 50, allowed 1–100. Items sort by `(created_at,id)` descending.
+Send the returned `next_cursor` unchanged with the same filters for continuation;
+stop when it is empty. Limit may change. Cursor remains valid after restart or
+status changes. Newer inserts do not shift the next page; this is not a frozen
+status snapshot. Start again without cursor to see new activity. Unknown/repeated
+parameters, invalid ranges/limits, malformed cursors, filter changes and cursors
+whose anchor is absent or belongs to another account return `400 validation_error`.
+
+Dashboard uses the same backend contract at `GET /api/v1/dashboard/transactions`
+with its user session. Payment block, insufficient Kredit and archived Merchant
+do not prevent history access; account freeze and authentication still apply.
+No history/detail read contacts the provider. Detail includes associated normalized
+provider evidence when present, never provider credentials or full raw responses.
+Missing evidence is distinct from a `503` read failure. Link/payload copying uses
+the original snapshot, even after expiry, and never creates another payment or
+extends its deadline. Private references, metadata and evidence stay out of public
+checkout.
+
 ## Business errors
 
 Errors use `{"error":{"code","message","request_id","fields"?}}`; the identifier
