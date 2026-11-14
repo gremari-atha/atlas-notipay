@@ -16,6 +16,7 @@ import { Route as ApiKeyRouteImport } from './routes/api-key'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as KoneksiRouteImport } from './routes/koneksi'
+import { Route as KreditRouteImport } from './routes/kredit'
 import { Route as LupaPasswordRouteImport } from './routes/lupa-password'
 import { Route as MasukRouteImport } from './routes/masuk'
 import { Route as MerchantRouteImport } from './routes/merchant'
@@ -28,6 +29,7 @@ import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
+import { Route as AdminMerchantAtlasRouteImport } from './routes/admin_.merchant-atlas'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
 import { Route as TransaksiIndexRouteImport } from './routes/transaksi.index'
 import { Route as TransaksiIdRouteImport } from './routes/transaksi.$id'
@@ -66,6 +68,11 @@ const HealthRoute = HealthRouteImport.update({
 const KoneksiRoute = KoneksiRouteImport.update({
   id: '/koneksi',
   path: '/koneksi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KreditRoute = KreditRouteImport.update({
+  id: '/kredit',
+  path: '/kredit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LupaPasswordRoute = LupaPasswordRouteImport.update({
@@ -128,6 +135,11 @@ const AdminMasukRoute = AdminMasukRouteImport.update({
   path: '/admin/masuk',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminMerchantAtlasRoute = AdminMerchantAtlasRouteImport.update({
+  id: '/admin_/merchant-atlas',
+  path: '/admin/merchant-atlas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PayTokenRoute = PayTokenRouteImport.update({
   id: '/pay/$token',
   path: '/pay/$token',
@@ -157,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
+  '/kredit': typeof KreditRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
@@ -169,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/masuk': typeof AdminMasukRoute
+  '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
@@ -182,6 +196,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
+  '/kredit': typeof KreditRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
@@ -194,6 +209,7 @@ export interface FileRoutesByTo {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/masuk': typeof AdminMasukRoute
+  '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
@@ -208,6 +224,7 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
+  '/kredit': typeof KreditRoute
   '/lupa-password': typeof LupaPasswordRoute
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
@@ -220,6 +237,7 @@ export interface FileRoutesById {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin_/masuk': typeof AdminMasukRoute
+  '/admin_/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
@@ -235,6 +253,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/health'
     | '/koneksi'
+    | '/kredit'
     | '/lupa-password'
     | '/masuk'
     | '/merchant'
@@ -247,6 +266,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/masuk'
+    | '/admin/merchant-atlas'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
@@ -260,6 +280,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/health'
     | '/koneksi'
+    | '/kredit'
     | '/lupa-password'
     | '/masuk'
     | '/merchant'
@@ -272,6 +293,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/masuk'
+    | '/admin/merchant-atlas'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
@@ -285,6 +307,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/health'
     | '/koneksi'
+    | '/kredit'
     | '/lupa-password'
     | '/masuk'
     | '/merchant'
@@ -297,6 +320,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin_/masuk'
+    | '/admin_/merchant-atlas'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
@@ -311,6 +335,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
   KoneksiRoute: typeof KoneksiRoute
+  KreditRoute: typeof KreditRoute
   LupaPasswordRoute: typeof LupaPasswordRoute
   MasukRoute: typeof MasukRoute
   MerchantRoute: typeof MerchantRoute
@@ -323,6 +348,7 @@ export interface RootRouteChildren {
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
   AdminMasukRoute: typeof AdminMasukRoute
+  AdminMerchantAtlasRoute: typeof AdminMerchantAtlasRoute
   PayTokenRoute: typeof PayTokenRoute
   TransaksiIdRoute: typeof TransaksiIdRoute
   TransaksiBaruRoute: typeof TransaksiBaruRoute
@@ -378,6 +404,13 @@ declare module '@tanstack/react-router' {
       path: '/koneksi'
       fullPath: '/koneksi'
       preLoaderRoute: typeof KoneksiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/kredit': {
+      id: '/kredit'
+      path: '/kredit'
+      fullPath: '/kredit'
+      preLoaderRoute: typeof KreditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lupa-password': {
@@ -464,6 +497,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMasukRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/merchant-atlas': {
+      id: '/admin_/merchant-atlas'
+      path: '/admin/merchant-atlas'
+      fullPath: '/admin/merchant-atlas'
+      preLoaderRoute: typeof AdminMerchantAtlasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pay/$token': {
       id: '/pay/$token'
       path: '/pay/$token'
@@ -503,6 +543,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
   KoneksiRoute: KoneksiRoute,
+  KreditRoute: KreditRoute,
   LupaPasswordRoute: LupaPasswordRoute,
   MasukRoute: MasukRoute,
   MerchantRoute: MerchantRoute,
@@ -515,6 +556,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
   AdminMasukRoute: AdminMasukRoute,
+  AdminMerchantAtlasRoute: AdminMerchantAtlasRoute,
   PayTokenRoute: PayTokenRoute,
   TransaksiIdRoute: TransaksiIdRoute,
   TransaksiBaruRoute: TransaksiBaruRoute,

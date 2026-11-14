@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server"
+import type { Merchant } from "@/lib/merchant"
 
 export type AdminDashboard = {
   authenticated: true
@@ -29,3 +30,13 @@ export async function adminAction(operation: "login" | "logout", input: unknown 
   const body = await response.json()
   if (!response.ok) throw new Error(body.error.message)
 }
+
+export const readAtlasMerchant = createServerFn({ method: "GET" }).handler(async (): Promise<Merchant | null> => {
+  setResponseHeader("Cache-Control", "private, no-store")
+  if (!process.env.API_INTERNAL_URL) throw new Error("Konfigurasi Atlas belum tersedia.")
+  const response = await fetch(new URL("/api/v1/admin/atlas-merchant", process.env.API_INTERNAL_URL), {
+    headers: { Cookie: getRequestHeader("Cookie") ?? "" }, cache: "no-store", signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw new Error("Konfigurasi Atlas belum dapat dimuat atau sesi Admin berakhir.")
+  return (await response.json()).data
+})

@@ -47,6 +47,7 @@ type Input struct {
 
 type Payment struct {
 	ID               string               `json:"id"`
+	Kind             string               `json:"kind"`
 	MerchantCode     string               `json:"merchant_code"`
 	MerchantName     string               `json:"merchant_name"`
 	WhatsApp         string               `json:"whatsapp"`
@@ -92,6 +93,9 @@ func scan(row pgx.Row) (Payment, error) {
 	if err := json.Unmarshal(snapshot, &p); err != nil {
 		return p, err
 	}
+	if p.Kind == "" {
+		p.Kind = "payment"
+	}
 	p.Status, p.StatusVersion = status, version
 	return p, nil
 }
@@ -103,7 +107,23 @@ func (s *Service) Read(ctx context.Context, userID, id string) (Payment, error) 
 }
 
 func (s *Service) Create(ctx context.Context, user identity.User, key string, input Input) (Payment, bool, error) {
+	return s.create(ctx, user, key, input, "payment")
+}
+
+func (s *Service) CreatePurchase(ctx context.Context, user identity.User, key string, amount int64) (Payment, bool, error) {
+	if amount < 10000 || amount > 5000000 || amount%1000 != 0 {
+		return Payment{}, false, &identity.Error{Status: 400, Code: "validation_error", Message: "Nominal pokok pembelian Kredit Rp10.000–Rp5.000.000 dalam kelipatan Rp1.000.", Fields: map[string]string{"amount": "Isi Rp10.000–Rp5.000.000, kelipatan Rp1.000."}}
+	}
+	return s.create(ctx, user, key, Input{Amount: amount, Description: "Pembelian Kredit", Mode: "payment_page"}, "credit_purchase")
+}
+
+func (s *Service) create(ctx context.Context, user identity.User, key string, input Input, kind string) (Payment, bool, error) {
 	var p Payment
+	p.Kind = kind
+	operation := "create_payment"
+	if kind == "credit_purchase" {
+		operation = "credit_purchase"
+	}
 	if err := identity.RequireDashboard(user, false); err != nil {
 		return p, false, err
 	}
@@ -142,7 +162,7 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	}
 	var bound string
 	var same bool
-	err = tx.QueryRow(ctx, `SELECT payment_id,intent=$3::jsonb FROM payment_intents WHERE user_id=$1 AND operation='create_payment' AND key=$2`, user.ID, key, intent).Scan(&bound, &same)
+	err = tx.QueryRow(ctx, `SELECT payment_id,intent=$3::jsonb FROM payment_intents WHERE user_id=$1 AND operation=$4 AND key=$2`, user.ID, key, intent, operation).Scan(&bound, &same)
 	if err == nil {
 		if !same {
 			return p, false, failure(409, "idempotency_conflict", "Key sudah terikat pada maksud pembayaran berbeda.")
@@ -159,38 +179,56 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 		return p, false, err
 	}
 	user.EmailVerified, user.OnboardingComplete, user.PaymentsBlocked = verified, onboarded, blocked
-	if err := identity.RequireDashboard(user, true); err != nil {
+	if err := identity.RequireDashboard(user, kind != "credit_purchase"); err != nil {
 		return p, false, err
 	}
 	if !utf8.ValidString(key) || strings.TrimSpace(key) == "" || utf8.RuneCountInString(key) > 128 {
 		return p, false, failure(400, "validation_error", "Idempotency-Key wajib diisi, maksimal 128 karakter.")
 	}
-	if input.Amount < 1 || input.Amount > 10000000 || input.MerchantCode == "" || utf8.RuneCountInString(input.MerchantCode) > 64 || utf8.RuneCountInString(input.Description) > 255 {
+	if input.Amount < 1 || input.Amount > 10000000 || (input.MerchantCode == "" && kind != "credit_purchase") || utf8.RuneCountInString(input.MerchantCode) > 64 || utf8.RuneCountInString(input.Description) > 255 {
 		return p, false, failure(400, "validation_error", "Pilih Merchant dan Nominal pokok bulat Rp1–Rp10.000.000; deskripsi maksimal 255 karakter.")
 	}
 	var merchantID, connectionID, payload, webhookURL, connectionStatus string
 	var minCode, maxCode int64
 	var archived bool
-	err = tx.QueryRow(ctx, `SELECT m.id,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id WHERE m.user_id=$1 AND m.code=$2 AND m.owner_kind='user' FOR UPDATE OF m,c`, user.ID, input.MerchantCode).Scan(&merchantID, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
+	if kind == "credit_purchase" {
+		err = tx.QueryRow(ctx, `SELECT m.id,m.code,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id AND c.owner_kind='atlas' AND c.user_id IS NULL WHERE m.owner_kind='atlas' AND m.user_id IS NULL FOR UPDATE OF m,c`).Scan(&merchantID, &input.MerchantCode, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
+	} else {
+		err = tx.QueryRow(ctx, `SELECT m.id,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id WHERE m.user_id=$1 AND m.code=$2 AND m.owner_kind='user' FOR UPDATE OF m,c`, user.ID, input.MerchantCode).Scan(&merchantID, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
+		if kind == "credit_purchase" {
+			return p, false, purchaseUnavailable()
+		}
 		return p, false, notFound()
 	}
 	if err != nil {
 		return p, false, err
 	}
 	if archived || connectionStatus == "credentials_rejected" {
+		if kind == "credit_purchase" {
+			return p, false, purchaseUnavailable()
+		}
 		return p, false, failure(409, "merchant_not_ready", "Merchant diarsipkan atau kredensial koneksinya ditolak.")
 	}
 	var seconds int
 	var balance int64
-	if err := tx.QueryRow(ctx, `SELECT rate_percent::text,round($1::numeric*rate_percent/100)::bigint,payment_expiry_seconds FROM global_settings WHERE singleton`, input.Amount).Scan(&p.RatePercent, &p.Fee, &seconds); err != nil {
-		return p, false, err
-	}
-	if err := tx.QueryRow(ctx, `SELECT balance FROM credit_accounts WHERE user_id=$1`, user.ID).Scan(&balance); err != nil {
-		return p, false, err
-	}
-	if balance < p.Fee {
-		return p, false, failure(409, "insufficient_credit", "Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini.")
+	if kind == "credit_purchase" {
+		p.RatePercent = "0.000000"
+		err = tx.QueryRow(ctx, `SELECT payment_expiry_seconds FROM global_settings WHERE singleton`).Scan(&seconds)
+		if err != nil {
+			return p, false, err
+		}
+	} else {
+		if err := tx.QueryRow(ctx, `SELECT rate_percent::text,round($1::numeric*rate_percent/100)::bigint,payment_expiry_seconds FROM global_settings WHERE singleton`, input.Amount).Scan(&p.RatePercent, &p.Fee, &seconds); err != nil {
+			return p, false, err
+		}
+		if err := tx.QueryRow(ctx, `SELECT balance FROM credit_accounts WHERE user_id=$1`, user.ID).Scan(&balance); err != nil {
+			return p, false, err
+		}
+		if balance < p.Fee {
+			return p, false, failure(409, "insufficient_credit", "Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini.")
+		}
 	}
 	// Cap before addition: configured bounds may span all int64 values. Search
 	// boundaries of occupied amounts, not every integer or random collisions.
@@ -227,13 +265,13 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	if err != nil {
 		return p, false, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO payments(id,user_id,merchant_id,connection_id,public_token,status,status_version,amount,unique_code,total,snapshot,created_at,expires_at,checking_ends_at) VALUES($1,$2,$3,$4,$5,'pending',1,$6,$7,$8,$9,$10,$11,$12)`, p.ID, user.ID, merchantID, connectionID, publicToken, p.Amount, p.UniqueCode, p.Total, snapshot, p.CreatedAt, p.ExpiresAt, p.CheckingEndsAt); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO payments(id,user_id,merchant_id,connection_id,public_token,status,status_version,amount,unique_code,total,snapshot,created_at,expires_at,checking_ends_at,kind) VALUES($1,$2,$3,$4,$5,'pending',1,$6,$7,$8,$9,$10,$11,$12,$13)`, p.ID, user.ID, merchantID, connectionID, publicToken, p.Amount, p.UniqueCode, p.Total, snapshot, p.CreatedAt, p.ExpiresAt, p.CheckingEndsAt, kind); err != nil {
 		return p, false, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO payment_allocations(connection_id,total,payment_id) VALUES($1,$2,$3)`, connectionID, p.Total, p.ID); err != nil {
 		return p, false, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO payment_intents(user_id,operation,key,intent,payment_id) VALUES($1,'create_payment',$2,$3,$4)`, user.ID, key, intent, p.ID); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO payment_intents(user_id,operation,key,intent,payment_id) VALUES($1,$5,$2,$3,$4)`, user.ID, key, intent, p.ID, operation); err != nil {
 		return p, false, err
 	}
 	if err = recordEvent(ctx, tx, p, p.CreatedAt, webhookURL != ""); err != nil {

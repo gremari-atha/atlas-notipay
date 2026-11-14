@@ -32,7 +32,7 @@ function useVisibleRefresh(refresh: (signal: AbortSignal) => Promise<void>, enab
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: location => location.pathname })
-  const active = /^\/(dashboard|merchant|koneksi|api-key|akun|transaksi|notifikasi)(\/|$)/.test(pathname)
+  const active = /^\/(dashboard|merchant|koneksi|kredit|api-key|akun|transaksi|notifikasi)(\/|$)/.test(pathname)
   const [count, setCount] = useState<number | null>(null)
   useEffect(() => { if (!active) setCount(null) }, [active])
   const refresh = useCallback(async (signal: AbortSignal) => {
@@ -55,7 +55,7 @@ export function NotificationBell() {
   </Link>
 }
 
-const kindLabel: Record<string, string> = { credential_rejected: "Koneksi provider", connection_recovered: "Pemulihan koneksi", negative_balance: "Saldo Kredit" }
+const kindLabel: Record<string, string> = { credential_rejected: "Koneksi provider", connection_recovered: "Pemulihan koneksi", negative_balance: "Saldo Kredit", credit_purchase: "Pembelian Kredit" }
 
 export function NotificationInbox() {
   const { setCount } = useContext(NotificationContext)

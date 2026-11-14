@@ -56,7 +56,7 @@ export async function saveFirstMerchant(values: FormData) {
   await merchantRequest("/api/v1/onboarding", "POST", merchantFormBody(values))
 }
 
-export function merchantFormBody(values: FormData, editing = false) {
+export function merchantFormBody(values: FormData, editing = false, extraFields: Record<string, string | boolean> = {}) {
   const input: Record<string, string> = {}
   for (const name of ["name", "code", "qris_payload", "outlet_filter", "whatsapp", "webhook_url", "connection_id"]) {
     if (!values.has(name)) continue
@@ -75,10 +75,10 @@ export function merchantFormBody(values: FormData, editing = false) {
     }
     return `"${name}":${BigInt(raw).toString()}`
   })
-  return `${JSON.stringify(input).slice(0, -1)},${bounds.join(",")}}`
+  return `${JSON.stringify({ ...input, ...extraFields }).slice(0, -1)},${bounds.join(",")}}`
 }
 
-export async function merchantRequest<T>(path: string, method: "POST" | "PATCH", body: string): Promise<T> {
+export async function merchantRequest<T>(path: string, method: "POST" | "PATCH" | "PUT", body: string): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {

@@ -74,7 +74,7 @@ Authorization-code flow memakai state persisten sekali pakai (10 menit), cookie 
    ```
 
    CLI menghasilkan URI `otpauth://…` setelah commit. Impor URI itu langsung ke aplikasi authenticator tepercaya (SHA1, 6 digit, periode 30 detik); jangan masukkan ke situs QR publik, log, tiket, atau analytics. URI adalah rahasia perangkat, bukan respons API. Inisialisasi ulang ditolak agar konfigurasi lama tidak tertimpa tanpa sadar.
-3. Buka `/admin/masuk`, kirim token dan kode TOTP sekali untuk membuat sesi. `/admin` menampilkan autentikasi, expiry absolut, generasi, dan 100 audit terbaru; fitur operasional lain tetap tiket berikutnya.
+3. Buka `/admin/masuk`, kirim token dan kode TOTP sekali untuk membuat sesi. `/admin` menampilkan autentikasi, expiry absolut, generasi, dan 100 audit terbaru, serta tautan konfigurasi Merchant Atlas.
 
 Cookie `atlas_admin_session` terpisah dari `atlas_session`, host-only, `HttpOnly`, `SameSite=Lax`, `Secure` pada HTTPS. Sesi opaque acak 256 bit hanya disimpan sebagai SHA-256, berlaku **maksimal satu jam tanpa sliding expiry**; backend memeriksa waktu/generasi pada setiap pembacaan. Fingerprint SHA-256 token environment mengikat sesi ke token proses; token plaintext tetap berasal dari environment. Token tidak dikirim ulang pada pembacaan dashboard/logout, tidak disimpan di localStorage, dan bukan credential Bearer untuk endpoint Admin. Credential Pengguna tidak diterima sebagai sesi Admin, termasuk bila nama cookie diganti.
 
@@ -171,6 +171,13 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 - Penolakan kredensial terkonfirmasi memulai satu insiden/notifikasi. Tick berulang, token baru yang juga ditolak, dan gangguan sementara tidak menambah spam atau menutup insiden. Pemulihan diberitahukan sesudah akses nyata berhasil, bukan saat token disimpan. Dashboard/detail koneksi memakai insiden persisten yang sama dengan worker dan menautkan form perbaikan.
 - Saldo melintasi dari tidak negatif ke negatif menulis satu notifikasi dalam commit posting biaya yang sama. Saldo tetap negatif dan sukses pembayaran pelanggan tidak membuat pesan individual. Pemicu pembelian/pemberian/pembatasan serta ringkasan webhook tetap tiket masing-masing.
 - [Kontrak dan batas pengujian](docs/notifications.md), [OpenAPI](docs/openapi.yaml). Tautan hanya ke objek milik akun; arsip tetap dapat dibuka dan objek tidak tersedia dijelaskan. Bukti: `go test -race ./tests -run '^TestNotification|^TestSettlementConcurrentFees' -count=1` dan `node web/scripts/test-stack.mjs notification.spec.ts` sebelum/sesudah restart, termasuk polling terkontrol, read-all, isolasi, rollback, konkurensi, badge, pagination, dan pemulihan nyata melalui adapter sintetis—bukan uji Shopee live.
+
+### Pembelian Kredit (tiket 19)
+
+- Admin → **Konfigurasi Merchant Atlas** (`/admin/merchant-atlas`) mengatur satu Merchant/koneksi milik platform, QRIS, rentang kode, kontak bantuan, serta alasan audit. Token terenkripsi dan disamarkan; QRIS/koneksi/outlet dikunci saat ada transaksi aktif. Akun provider berbeda memerlukan koneksi baru setelah transaksi aktif selesai, bukan rotasi token.
+- Dashboard → **Beli Kredit** (`/kredit`) menerima pokok Rp10.000–Rp5.000.000 dalam kelipatan Rp1.000, tanpa biaya Atlas. Saldo negatif/kosong dan blokir pembayaran biasa tidak menghalangi; freeze tetap berlaku. Merchant Atlas belum siap menonaktifkan pembelian, tanpa fallback ke Merchant Pengguna.
+- Pembayaran memakai alokasi/QRIS/expiry/pencocokan yang sama. Pokok saja ditambahkan pada saldo pembeli dengan ledger dan notifikasi tepat sekali dalam commit sukses, bukan melalui browser/webhook. Halaman pembayaran memakai kontak bantuan Atlas dan polling status 10 detik. Riwayat pembelian, detail transaksi, ledger, serta inbox tetap persisten.
+- [Kontrak, invariants, dan batas bukti](docs/credit-purchases.md), [OpenAPI](docs/openapi.yaml). Tes HTTP/PostgreSQL: `go test -race ./tests -run '^(TestAtlasMerchant|TestCreditPurchase)' -count=1`. Browser: `node web/scripts/test-stack.mjs credit-purchase.spec.ts`. Provider terkontrol bukan uji pembayaran Shopee live.
 
 ```sh
 docker compose ps

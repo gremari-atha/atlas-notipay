@@ -200,3 +200,18 @@ func (s *Service) Logout(ctx context.Context, opaque string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM admin_sessions WHERE token_hash=$1`, hash[:])
 	return err
 }
+
+// Hold the auth generation lock through a privileged mutation's commit so a
+// concurrent TOTP reset cannot authorize a write from a revoked session.
+func (s *Service) authorize(ctx context.Context, tx pgx.Tx, opaque string) error {
+	if !s.enabled || opaque == "" || len(opaque) > 256 {
+		return unauthorized()
+	}
+	hash := sha256.Sum256([]byte(opaque))
+	var generation int64
+	err := tx.QueryRow(ctx, `SELECT a.generation FROM admin_auth a JOIN admin_sessions s ON s.generation=a.generation WHERE a.singleton AND a.totp_encrypted IS NOT NULL AND s.token_hash=$1 AND s.login_token_hash=$2 AND s.created_at <= $3 AND s.expires_at > $3 FOR SHARE OF a`, hash[:], s.tokenHash[:], s.now().UTC()).Scan(&generation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return unauthorized()
+	}
+	return err
+}

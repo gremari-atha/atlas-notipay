@@ -155,7 +155,7 @@ export function PublicCheckout({ initial, token }: { initial: PublicPayment; tok
   const showQRIS = synchronized && payment.status === "pending" && remaining > 0 && !!payment.qris_payload
   const checking = payment.status === "verifying" || (payment.status === "pending" && remaining === 0)
   return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
-    <p className="eyebrow">PEMBAYARAN QRIS</p><h1 className="section-heading">{payment.merchant_name}</h1>
+    <p className="eyebrow">{payment.kind === "credit_purchase" ? "PEMBELIAN KREDIT" : "PEMBAYARAN QRIS"}</p><h1 className="section-heading">{payment.merchant_name}</h1>
     <Card>
       <CardHeader><CardTitle>{statusLabel[payment.status]}</CardTitle><CardDescription>{payment.description || "Bayar langsung ke QRIS Merchant."}</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -169,10 +169,11 @@ export function PublicCheckout({ initial, token }: { initial: PublicPayment; tok
         {checking && <p role="status">Masih memeriksa pembayaran tepat waktu.</p>}
         {payment.status === "expired" && <p role="status">Pembayaran tidak terkonfirmasi dalam batas waktu.</p>}
         {payment.status === "success" && <p role="status">Pembayaran berhasil dikonfirmasi.</p>}
+        {payment.kind === "credit_purchase" && <p>{payment.status === "success" ? `${payment.amount.toLocaleString("id-ID")} Kredit ditambahkan ke saldo pembeli oleh Atlas.` : "Kredit ditambahkan setelah pembayaran berhasil dikonfirmasi."} Kode unik tidak dikreditkan; tanpa biaya Atlas.</p>}
         {(payment.status === "success" || payment.status === "expired") && payment.return_url && <FinalReturn url={payment.return_url} />}
         {error && <Alert variant="destructive"><AlertTitle>Koneksi terputus</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-        <p className="text-sm text-muted-foreground">Tenggat Atlas tidak menghentikan QRIS di provider. Jika sudah membayar tetapi belum terkonfirmasi, hubungi Merchant; ini bukan kepastian bahwa uang tidak masuk.</p>
-        <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Merchant via WhatsApp</a>
+        <p className="text-sm text-muted-foreground">Tenggat Atlas tidak menghentikan QRIS di provider. Jika sudah membayar tetapi belum terkonfirmasi, hubungi {payment.kind === "credit_purchase" ? "Atlas" : "Merchant"}; ini bukan kepastian bahwa uang tidak masuk.</p>
+        <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi {payment.kind === "credit_purchase" ? "Atlas" : "Merchant"} via WhatsApp</a>
       </CardContent>
     </Card>
   </main>
@@ -209,12 +210,12 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
         <div><dt className="text-sm text-muted-foreground">Referensi tersimpan</dt><dd className="break-all">Reference ID: {payment.reference_id || "Tidak diisi"}</dd></div>
         <div><dt className="text-sm text-muted-foreground">Waktu dibuat</dt><dd>{new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div>
       </dl>
-      <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>
+      {payment.kind === "credit_purchase" ? <p>Biaya layanan Atlas: 0 Kredit. Pembelian menambah {payment.amount.toLocaleString("id-ID")} Kredit setelah sukses; Kode unik tidak dikreditkan.</p> : <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>}
       <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
-      <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />
+      {payment.kind !== "credit_purchase" && <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
       <FieldGroup>
         <p>Status saat ini: {statusLabel[payment.status]}. Salinan memakai hasil asli, tidak membuat transaksi atau Kode unik baru dan tidak memperpanjang tenggat. Jangan mengajak pembayaran setelah tenggat atau hasil final.</p>

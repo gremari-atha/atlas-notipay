@@ -6,6 +6,7 @@ import type { ProviderConnection } from "@/lib/merchant"
 type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string]: JSONValue }
 
 export type PublicPayment = {
+	 kind?: "payment" | "credit_purchase"
   merchant_name: string; description: string; whatsapp: string
   amount: number; unique_code: number; total: number; qris_payload: string
   created_at: string; expires_at: string; checking_ends_at: string

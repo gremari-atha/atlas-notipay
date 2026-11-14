@@ -26,6 +26,7 @@ import (
 	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/httpapi"
 	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -407,7 +408,11 @@ func (f *adminFixture) start(token, key, origin string) *httptest.Server {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	server := httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, nil, s))
+	merchants, err := merchant.New(f.pool, key)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	server := httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, s))
 	f.t.Cleanup(server.Close)
 	return server
 }

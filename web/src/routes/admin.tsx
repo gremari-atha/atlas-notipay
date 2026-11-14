@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { AdminLogout, AdminUnavailable } from "@/components/admin"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,14 +16,14 @@ export const Route = createFileRoute("/admin")({
   component: Dashboard,
 })
 
-const actions: Record<string, string> = { admin_totp_initialized: "Inisialisasi TOTP", admin_totp_reset: "Pemulihan TOTP" }
+const actions: Record<string, string> = { admin_totp_initialized: "Inisialisasi TOTP", admin_totp_reset: "Pemulihan TOTP", atlas_merchant_configured: "Konfigurasi Merchant Atlas" }
 const date = (value: string) => new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB"
 
 function Dashboard() {
   const dashboard = Route.useLoaderData()
   return <main id="main" className="page-section flex flex-col gap-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Satu Admin penuh. Pengelolaan operasional tersedia pada tahap berikutnya.</p></div>
+      <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Satu Admin penuh.</p><Link to="/admin/merchant-atlas" className="underline">Konfigurasi Merchant Atlas</Link></div>
       <AdminLogout />
     </div>
     <Card>

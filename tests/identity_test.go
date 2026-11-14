@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/httpapi"
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
@@ -347,7 +348,11 @@ func (f *identityFixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, nil, payment.New(f.pool, "http://atlas.example.test", func() time.Time { return time.Unix(0, f.clock.Load()).UTC() })))
+	administrator, err := admin.New(f.pool, admin.Config{Token: adminTestToken, EncryptionKey: fixtureEncryptionKey, Origin: "http://atlas.example.test", Now: func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, administrator, payment.New(f.pool, "http://atlas.example.test", func() time.Time { return time.Unix(0, f.clock.Load()).UTC() })))
 }
 
 func (f *identityFixture) restart() {

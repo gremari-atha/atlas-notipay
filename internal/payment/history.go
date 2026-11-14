@@ -56,6 +56,13 @@ func (s *Service) List(ctx context.Context, userID string, query url.Values) (Pa
 			filterValues.Set(key, value)
 		}
 		switch key {
+		case "kind":
+			if value != "" {
+				if value != "payment" && value != "credit_purchase" {
+					return page, invalid()
+				}
+				add("p.kind=$%d", value)
+			}
 		case "merchant_code", "id", "reference_id":
 			maxLength := 128
 			if key == "merchant_code" {

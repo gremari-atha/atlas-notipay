@@ -80,7 +80,7 @@ func (w *Worker) pollOne(ctx context.Context) error {
 	defer tx.Rollback(context.Background())
 	var c claim
 	now := s.now().UTC()
-	err = tx.QueryRow(ctx, `SELECT j.connection_id,c.user_id,c.provider,c.credential_version,c.token_encrypted,j.attempts,
+	err = tx.QueryRow(ctx, `SELECT j.connection_id,COALESCE(c.user_id,''),c.provider,c.credential_version,c.token_encrypted,j.attempts,
 		(SELECT min(created_at) FROM payments WHERE connection_id=j.connection_id AND status IN ('pending','verifying') AND checking_ends_at>$1),
 		(SELECT max(expires_at) FROM payments WHERE connection_id=j.connection_id AND status IN ('pending','verifying') AND checking_ends_at>$1)
 		FROM connection_jobs j JOIN provider_connections c ON c.id=j.connection_id
@@ -212,6 +212,10 @@ func (w *Worker) settle(ctx context.Context, tx pgx.Tx, c claim, records []provi
 		return err
 	}
 	for _, id := range ids {
+		var buyer string
+		if err := tx.QueryRow(ctx, `SELECT user_id FROM payments WHERE id=$1`, id).Scan(&buyer); err != nil {
+			return err
+		}
 		p, err := scan(tx.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payments WHERE id=$1 FOR UPDATE`, id))
 		if err != nil {
 			return err
@@ -241,7 +245,12 @@ func (w *Worker) settle(ctx context.Context, tx pgx.Tx, c claim, records []provi
 			if p.CheckingEndsAt.Before(*validUntil) {
 				*validUntil = p.CheckingEndsAt
 			}
-			if err = credit.PostServiceFee(ctx, tx, c.user, p.ID, p.Fee, at); err != nil {
+			if p.Kind == "credit_purchase" {
+				err = credit.PostPurchase(ctx, tx, buyer, p.ID, p.Amount, at)
+			} else {
+				err = credit.PostServiceFee(ctx, tx, buyer, p.ID, p.Fee, at)
+			}
+			if err != nil {
 				return err
 			}
 			p.ProviderEvidence = &r

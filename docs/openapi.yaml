@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.18.0
+  version: 0.19.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,133 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/atlas-merchant:
+    get:
+      operationId: readAtlasMerchant
+      summary: Read the singleton platform-owned Merchant Atlas, with masked secrets
+      security: [{ adminSession: [] }]
+      responses:
+        '200':
+          description: Merchant configuration, or data null before configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    oneOf:
+                      - { $ref: '#/components/schemas/Merchant' }
+                      - { type: 'null' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+    put:
+      operationId: configureAtlasMerchant
+      summary: Save locally validated, encrypted platform configuration and atomic Admin audit
+      description: |
+        Requires Admin session and exact Origin. A singleton Merchant and platform-owned
+        connection cannot be selected through user Merchant APIs. Code is immutable.
+        QRIS, outlet and connection changes are rejected during pending/verifying payments;
+        name/contact changes preserve old payment snapshots. Rotation requires
+        same_account_confirmed and preserves the namespace. A different provider account
+        requires new_connection=true, and is rejected while payments remain active.
+        Saving does not contact the provider; token reads are always masked.
+      security: [{ adminSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, code, qris_payload, provider, whatsapp, reason]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+                qris_payload: { type: string, description: Complete locally valid static Indonesian IDR QRIS including CRC. }
+                provider: { const: shopeepay }
+                provider_token: { type: string, writeOnly: true, description: Required for a new connection; optional on update to retain the token. }
+                connection_id: { type: string, description: Platform-owned only. Omit to retain current connection. }
+                new_connection: { type: boolean, default: false }
+                same_account_confirmed: { type: boolean, default: false }
+                outlet_filter: { type: string, maxLength: 255, default: '' }
+                unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
+                unique_code_max: { type: integer, format: int64, minimum: 0, default: 999 }
+                whatsapp: { type: string }
+                reason: { type: string, minLength: 1, description: Required internal reason, at most 1000 UTF-8 bytes without controls. }
+      responses:
+        '200': { $ref: '#/components/responses/Merchant' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/credit-purchases:
+    get:
+      operationId: listCreditPurchases
+      summary: Read platform checkout availability/contact and the session owner's purchase history
+      description: Same bounded history filters and pagination as transactions; kind is always credit_purchase. No provider HTTP or platform credentials.
+      security: [{ userSession: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/HistoryCursor' }
+        - { $ref: '#/components/parameters/HistoryLimit' }
+      responses:
+        '200':
+          description: Availability and a bounded owned purchase history page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [available, merchant_name, whatsapp, history]
+                    properties:
+                      available: { type: boolean }
+                      merchant_name: { type: string }
+                      whatsapp: { type: string }
+                      history:
+                        type: object
+                        required: [items, next_cursor]
+                        properties:
+                          items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Payment' } }
+                          next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+    post:
+      operationId: createCreditPurchase
+      summary: Buy principal-only Kredit through Merchant Atlas without a balance or payment-block gate
+      description: |
+        Requires verified/onboarded unfrozen user session and exact Origin. No API-key
+        creation. Shared QRIS allocation/lifecycle and expiry, zero fee/rate. Scope for
+        Idempotency-Key is owner + credit_purchase, distinct from ordinary creation.
+        Retries return latest status even after Atlas configuration/readiness changes;
+        amount changes conflict. Missing/rejected Atlas returns credit_purchase_unavailable.
+        Success consumes evidence, adds principal only, posts purchase ledger and notifies
+        in one commit independent of browser or external webhook. Total includes unique code
+        and remains at most Rp10000000. Negative balance is covered arithmetically.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount]
+              properties:
+                amount: { type: integer, minimum: 10000, maximum: 5000000, multipleOf: 1000 }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '201': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard/notifications:
     get:
       operationId: listNotifications
@@ -138,6 +265,7 @@ paths:
       security: [{ integrationKey: [] }]
       parameters:
         - { $ref: '#/components/parameters/HistoryMerchant' }
+        - { $ref: '#/components/parameters/HistoryKind' }
         - { $ref: '#/components/parameters/HistoryStatus' }
         - { $ref: '#/components/parameters/HistoryFrom' }
         - { $ref: '#/components/parameters/HistoryBefore' }
@@ -1006,6 +1134,7 @@ paths:
       security: [{ userSession: [] }]
       parameters:
         - { $ref: '#/components/parameters/HistoryMerchant' }
+        - { $ref: '#/components/parameters/HistoryKind' }
         - { $ref: '#/components/parameters/HistoryStatus' }
         - { $ref: '#/components/parameters/HistoryFrom' }
         - { $ref: '#/components/parameters/HistoryBefore' }
@@ -1385,6 +1514,11 @@ components:
       name: atlas_session
       description: Opaque seven-day PostgreSQL session; HttpOnly, Path=/, SameSite=Lax, host-only and Secure when APP_ORIGIN is HTTPS.
   parameters:
+    HistoryKind:
+      name: kind
+      in: query
+      schema: { type: string, enum: ['', payment, credit_purchase] }
+      description: Optional payment kind; purchase history always applies credit_purchase.
     HistoryMerchant:
       name: merchant_code
       in: query
@@ -1522,6 +1656,7 @@ components:
       type: object
       required: [merchant_name, description, whatsapp, amount, unique_code, total, qris_payload, created_at, expires_at, checking_ends_at, status, status_version, server_now]
       properties:
+        kind: { type: string, enum: [payment, credit_purchase] }
         merchant_name: { type: string }
         description: { type: string }
         whatsapp: { type: string }

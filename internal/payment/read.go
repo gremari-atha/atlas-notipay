@@ -33,6 +33,7 @@ func (s *Service) Recent(ctx context.Context, userID string) ([]Payment, error) 
 // PublicPayment is deliberately separate from the private snapshot/event DTO.
 // New private fields cannot silently become public through struct embedding.
 type PublicPayment struct {
+	Kind           string    `json:"kind"`
 	MerchantName   string    `json:"merchant_name"`
 	Description    string    `json:"description"`
 	WhatsApp       string    `json:"whatsapp"`
@@ -60,6 +61,7 @@ func (s *Service) Public(ctx context.Context, token string) (PublicPayment, erro
 		qris = p.QRISPayload
 	}
 	public := PublicPayment{
+		Kind:         p.Kind,
 		MerchantName: p.MerchantName, Description: p.Description, WhatsApp: p.WhatsApp,
 		Amount: p.Amount, UniqueCode: p.UniqueCode, Total: p.Total, QRISPayload: qris,
 		CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt, CheckingEndsAt: p.CheckingEndsAt,

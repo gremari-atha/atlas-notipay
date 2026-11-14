@@ -26,7 +26,7 @@ function Dashboard() {
     <aside className="flex min-w-0 flex-col items-start gap-5">
       <p className="eyebrow">RUANG PENGGUNA</p>
       <nav aria-label="Dashboard" className="flex flex-wrap gap-4 lg:flex-col">
-        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><Link to="/transaksi">Riwayat transaksi</Link><a href="#merchant">Merchant</a><Link to="/merchant">Kelola Merchant</Link><Link to="/koneksi">Kelola koneksi</Link><Link to="/api-key">API key</Link><Link to="/notifikasi">Inbox notifikasi</Link><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
+        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><Link to="/transaksi">Riwayat transaksi</Link><a href="#merchant">Merchant</a><Link to="/merchant">Kelola Merchant</Link><Link to="/koneksi">Kelola koneksi</Link><Link to="/api-key">API key</Link><Link to="/notifikasi">Inbox notifikasi</Link><Link to="/kredit">Beli Kredit</Link><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
       </nav>
       <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
       <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>

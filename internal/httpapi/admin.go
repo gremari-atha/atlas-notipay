@@ -8,19 +8,28 @@ import (
 	"time"
 
 	"atlas-notipay/internal/admin"
+	"atlas-notipay/internal/identity"
+	"atlas-notipay/internal/merchant"
 )
 
-func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, fail func(int, string, string)) bool {
-	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET"}[r.URL.Path]
+func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, merchants *merchant.Service, requestID string, fail func(int, string, string)) bool {
+	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
+	if r.URL.Path == "/api/v1/admin/atlas-merchant" && r.Method == "PUT" {
+		method = "PUT"
+	}
 	if method == "" {
 		return false
 	}
 	if r.Method != method {
-		w.Header().Set("Allow", method)
+		allow := method
+		if r.URL.Path == "/api/v1/admin/atlas-merchant" {
+			allow = "GET, PUT"
+		}
+		w.Header().Set("Allow", allow)
 		fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 		return true
 	}
-	if method == "POST" && (r.Header.Get("Origin") != service.Origin() || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
+	if method != "GET" && (r.Header.Get("Origin") != service.Origin() || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
 		fail(403, "origin_rejected", "Origin permintaan tidak diizinkan.")
 		return true
 	}
@@ -48,7 +57,18 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/auth/logout" {
+		if r.URL.Path == "/api/v1/admin/atlas-merchant" {
+			if method == "GET" {
+				data, err = service.ReadAtlas(ctx, opaque, merchants)
+			} else {
+				var input merchant.AtlasInput
+				if decode(w, r, &input) != nil {
+					fail(400, "validation_error", "Kirim konfigurasi Merchant Atlas sebagai JSON.")
+					return true
+				}
+				data, err = service.SaveAtlas(ctx, opaque, merchants, input)
+			}
+		} else if r.URL.Path == "/api/v1/admin/auth/logout" {
 			err = service.Logout(ctx, opaque)
 			if err == nil {
 				http.SetCookie(w, adminCookie(service, ""))
@@ -63,7 +83,13 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if errors.As(err, &domain) {
 			fail(domain.Status, domain.Code, domain.Message)
 		} else {
-			fail(503, "admin_unavailable", "Layanan Admin belum tersedia. Silakan coba lagi.")
+			var validation *identity.Error
+			if errors.As(err, &validation) {
+				w.WriteHeader(validation.Status)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{validation.Code, validation.Message, requestID, validation.Fields}})
+			} else {
+				fail(503, "admin_unavailable", "Layanan Admin belum tersedia. Silakan coba lagi.")
+			}
 		}
 		return true
 	}

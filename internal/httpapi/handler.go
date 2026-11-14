@@ -82,13 +82,16 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
 		}
-		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, fail) {
+		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, merchants, requestID, fail) {
 			return
 		}
 		if mode == "api" && accounts != nil && serveAPIKeys(w, r, accounts, requestID, fail) {
 			return
 		}
 		if mode == "api" && accounts != nil && serveNotifications(w, r, pool, accounts, requestID, fail) {
+			return
+		}
+		if mode == "api" && accounts != nil && serveCreditPurchases(w, r, accounts, payments, requestID, fail) {
 			return
 		}
 		if mode == "api" && accounts != nil && serveIntegration(w, r, accounts, merchants, payments, requestID, fail) {
