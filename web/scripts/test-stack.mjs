@@ -182,6 +182,20 @@ async function paymentFixture() {
     FROM payments CROSS JOIN generate_series(1,23) n WHERE id='${payment.id}'`)
 }
 
+function bulkRecipientFixture() {
+  // Bounded-page UI fixture. Business behavior and snapshot races are covered by
+  // the HTTP/production-worker suite, not assertions against private tables.
+  const prefix = `bulk-page-${randomBytes(8).toString("hex")}`
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `
+    INSERT INTO users(id,email,login_method,google_subject,email_verified_at,created_at)
+      SELECT '${prefix}-'||n,'${prefix}-'||n||'@example.test','google','${prefix}-'||n,now(),now() FROM generate_series(1,153) n;
+    INSERT INTO credit_accounts(user_id) SELECT id FROM users WHERE id LIKE '${prefix}-%';
+    DROP TRIGGER IF EXISTS browser_snapshot_delay ON admin_credit_batch_recipients;
+    CREATE OR REPLACE FUNCTION browser_snapshot_delay() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.user_id='${prefix}-101' THEN PERFORM pg_sleep(3); END IF; RETURN NEW; END $$;
+    CREATE TRIGGER browser_snapshot_delay BEFORE INSERT ON admin_credit_batch_recipients FOR EACH ROW EXECUTE FUNCTION browser_snapshot_delay();`)
+}
+
 try {
   run("go", ["build", "-o", `${workerDir}/worker`, "./tests/fixtures/settlement-worker"])
   compose("up", "--build", "--detach", "--wait", "--wait-timeout", "120")
@@ -194,6 +208,7 @@ try {
   await expiredLinkFixture()
   await paymentFixture()
   await grantAdminSession()
+  bulkRecipientFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
@@ -215,6 +230,7 @@ try {
   env.TEST_STAGE = "restarted"
   adminEnrollment("admin-totp-reset")
   await grantAdminSession()
+  bulkRecipientFixture()
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()
 

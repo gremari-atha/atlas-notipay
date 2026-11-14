@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -64,23 +62,8 @@ func (s *Service) GrantCredit(ctx context.Context, opaque, key string, input Gra
 	if err = s.authorize(ctx, tx, opaque); err != nil {
 		return g, false, err
 	}
-	if strings.TrimSpace(key) == "" || utf8.RuneCountInString(key) > 128 || !plainText(key, false) {
-		return g, false, invalidField("idempotency_key", "Idempotency-Key wajib diisi, maksimal 128 karakter tanpa karakter kontrol.")
-	}
-	input.Reason = strings.TrimSpace(input.Reason)
-	if input.Amount <= 0 || input.Amount > 9007199254740991 {
-		return g, false, invalidField("amount", "Jumlah Kredit harus integer positif, maksimal 9.007.199.254.740.991.")
-	}
-	if input.Reason == "" || len(input.Reason) > 1000 || !plainText(input.Reason, false) {
-		return g, false, invalidField("reason", "Alasan internal wajib diisi, maksimal 1.000 byte tanpa karakter kontrol.")
-	}
-	if input.Title != "" || input.Body != "" {
-		if strings.TrimSpace(input.Title) == "" || len(input.Title) > 200 || !plainText(input.Title, false) {
-			return g, false, invalidField("title", "Isi judul bersama isi pesan, maksimal 200 byte teks biasa tanpa karakter kontrol.")
-		}
-		if strings.TrimSpace(input.Body) == "" || len(input.Body) > 4000 || !plainText(input.Body, true) {
-			return g, false, invalidField("body", "Isi pesan bersama judul, maksimal 4.000 byte teks biasa.")
-		}
+	if input, err = validateGrantContent(key, input); err != nil {
+		return g, false, err
 	}
 	// Serialize the absent-key case too. A unique constraint alone would roll
 	// back losers rather than recover the committed result after response loss.

@@ -358,11 +358,15 @@ func googleFlowCookie(accounts *identity.Service, verifier string) *http.Cookie 
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) error {
+	return decodeLimit(w, r, target, 16384)
+}
+
+func decodeLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return errors.New("JSON required")
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

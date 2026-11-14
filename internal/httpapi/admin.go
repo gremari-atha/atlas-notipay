@@ -17,6 +17,8 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
 	userID := ""
 	grantID := ""
+	batchID := ""
+	batchAction := ""
 	if r.URL.Path == "/api/v1/admin/users" {
 		method = "GET"
 	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && id != "" && !strings.Contains(id, "/") {
@@ -26,6 +28,20 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		method = "POST"
 	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/credit-grants/"); ok && id != "" && !strings.Contains(id, "/") {
 		method, grantID = "GET", id
+	}
+	if r.URL.Path == "/api/v1/admin/credit-batches" {
+		method = "POST"
+		if r.Method == "GET" {
+			method = "GET"
+		}
+	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/credit-batches/"); ok {
+		id, action, _ := strings.Cut(rest, "/")
+		if id != "" && (action == "" || action == "recipients" || action == "resume") {
+			method, batchID, batchAction = "GET", id, action
+			if action == "resume" {
+				method = "POST"
+			}
+		}
 	}
 	if r.URL.Path == "/api/v1/admin/atlas-merchant" && r.Method == "PUT" {
 		method = "PUT"
@@ -37,6 +53,9 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		allow := method
 		if r.URL.Path == "/api/v1/admin/atlas-merchant" {
 			allow = "GET, PUT"
+		}
+		if r.URL.Path == "/api/v1/admin/credit-batches" {
+			allow = "GET, POST"
 		}
 		w.Header().Set("Allow", allow)
 		fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
@@ -75,6 +94,29 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 			data, err = service.SearchUsers(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
 		} else if userID != "" {
 			data, err = service.ReadUser(ctx, opaque, userID)
+		} else if r.URL.Path == "/api/v1/admin/credit-batches" {
+			if method == "GET" {
+				data, err = service.ListBatches(ctx, opaque, r.URL.Query().Get("cursor"))
+			} else {
+				var input admin.BatchInput
+				if decodeLimit(w, r, &input, 160*1024) != nil {
+					fail(400, "validation_error", "Kirim pilihan penerima, jumlah Kredit integer, alasan internal, dan pesan opsional sebagai JSON.")
+					return true
+				}
+				var created bool
+				data, created, err = service.CreateBatch(ctx, opaque, r.Header.Get("Idempotency-Key"), input)
+				if created {
+					status = 201
+				}
+			}
+		} else if batchID != "" {
+			if batchAction == "recipients" {
+				data, err = service.BatchResults(ctx, opaque, batchID, r.URL.Query().Get("cursor"))
+			} else if batchAction == "resume" {
+				data, err = service.ResumeBatch(ctx, opaque, batchID)
+			} else {
+				data, err = service.ReadBatch(ctx, opaque, batchID)
+			}
 		} else if r.URL.Path == "/api/v1/admin/credit-grants" {
 			var input admin.GrantInput
 			if decode(w, r, &input) != nil {

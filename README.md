@@ -185,7 +185,14 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 - Posting `admin_grant`, penambahan saldo bertanda, hasil persisten, audit, dan pesan inbox opsional commit atomik. Kredit pemberian sama kegunaannya dengan Kredit lain; saldo negatif ditambah, bukan direset. Alasan internal tidak dikirim otomatis dan pesan hanya teks biasa.
 - Saldo pencarian/hasil/riwayat memakai string desimal pendamping (`balance_exact` / `balance_after_exact`) dan BigInt untuk tampilan browser yang tepat, termasuk akumulasi di atas batas safe-integer JavaScript. Field integer API yang sudah ada tetap kompatibel.
 - Identitas operasi tetap pada retry/konkurensi/hasil tak pasti. Form mempertahankan key/input melewati reload dan membaca ulang hasil tersimpan; input dikunci sampai hasil dipastikan. **Pemberian baru** membuat operasi baru, bukan retry. Semua operasi khusus sesi Admin, dengan Origin tepat untuk mutasi.
-- [Kontrak, pemulihan, dan batas bukti](docs/credit-grants.md), [OpenAPI](docs/openapi.yaml). Tes HTTP/PostgreSQL: `go test -race ./tests -run '^TestAdminCreditGrant' -count=1`; browser: `node web/scripts/test-stack.mjs tests/admin-credit-grant.spec.ts`. Pemberian massal tetap tiket 21.
+- [Kontrak, pemulihan, dan batas bukti](docs/credit-grants.md), [OpenAPI](docs/openapi.yaml). Tes HTTP/PostgreSQL: `go test -race ./tests -run '^TestAdminCreditGrant' -count=1`; browser: `node web/scripts/test-stack.mjs tests/admin-credit-grant.spec.ts`.
+
+### Pemberian Kredit massal (tiket 21)
+
+- Admin → **Pemberian Kredit massal** (`/admin/kredit-massal`) memilih beberapa Pengguna atau seluruh akun terverifikasi saat tindakan dimulai. Daftar pilihan dideduplikasi; snapshot semua disiapkan worker per 100 record dengan identitas visibilitas PostgreSQL tetap, bukan timestamp browser.
+- Worker produksi menyimpan progres dan hasil per penerima. Posting, hasil, audit penerima, serta pesan opsional commit bersama. Worker paralel memakai row lock/`SKIP LOCKED`; crash sebelum commit rollback, crash sesudahnya tidak mengulang sukses. Tidak membutuhkan Redis/broker.
+- Dashboard menampilkan tahap snapshot, total, selesai, gagal, sisa, riwayat batch, dan hasil per 50 penerima. Kegagalan terisolasi dan diulang otomatis dengan backoff; **Lanjutkan penerima gagal** mempercepat retry sesudah masalah diperbaiki. Penerima sukses tidak diproses ulang.
+- [Kontrak dan operasi batch](docs/credit-batches.md). Tes HTTP/PostgreSQL/worker: `go test -race ./tests -run '^TestAdminCreditBatch' -count=1`; browser: `node web/scripts/test-stack.mjs tests/zz-admin-credit-batch.spec.ts`. Full suite: `make test GO_TEST_TIMEOUT=60m`.
 
 ```sh
 docker compose ps

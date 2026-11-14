@@ -29,6 +29,7 @@ import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
 import { Route as AdminKreditRouteImport } from './routes/admin_.kredit'
+import { Route as AdminKreditMassalRouteImport } from './routes/admin_.kredit-massal'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
 import { Route as AdminMerchantAtlasRouteImport } from './routes/admin_.merchant-atlas'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
@@ -136,6 +137,11 @@ const AdminKreditRoute = AdminKreditRouteImport.update({
   path: '/admin/kredit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminKreditMassalRoute = AdminKreditMassalRouteImport.update({
+  id: '/admin_/kredit-massal',
+  path: '/admin/kredit-massal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminMasukRoute = AdminMasukRouteImport.update({
   id: '/admin_/masuk',
   path: '/admin/masuk',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/kredit': typeof AdminKreditRoute
+  '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin/kredit': typeof AdminKreditRoute
+  '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -245,6 +253,7 @@ export interface FileRoutesById {
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
   '/admin_/kredit': typeof AdminKreditRoute
+  '/admin_/kredit-massal': typeof AdminKreditMassalRoute
   '/admin_/masuk': typeof AdminMasukRoute
   '/admin_/merchant-atlas': typeof AdminMerchantAtlasRoute
   '/pay/$token': typeof PayTokenRoute
@@ -275,6 +284,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/kredit'
+    | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
     | '/pay/$token'
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin/kredit'
+    | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
     | '/pay/$token'
@@ -331,6 +342,7 @@ export interface FileRouteTypes {
     | '/verifikasi'
     | '/verifikasi-email'
     | '/admin_/kredit'
+    | '/admin_/kredit-massal'
     | '/admin_/masuk'
     | '/admin_/merchant-atlas'
     | '/pay/$token'
@@ -360,6 +372,7 @@ export interface RootRouteChildren {
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
   AdminKreditRoute: typeof AdminKreditRoute
+  AdminKreditMassalRoute: typeof AdminKreditMassalRoute
   AdminMasukRoute: typeof AdminMasukRoute
   AdminMerchantAtlasRoute: typeof AdminMerchantAtlasRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -510,6 +523,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminKreditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/kredit-massal': {
+      id: '/admin_/kredit-massal'
+      path: '/admin/kredit-massal'
+      fullPath: '/admin/kredit-massal'
+      preLoaderRoute: typeof AdminKreditMassalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/masuk': {
       id: '/admin_/masuk'
       path: '/admin/masuk'
@@ -576,6 +596,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
   AdminKreditRoute: AdminKreditRoute,
+  AdminKreditMassalRoute: AdminKreditMassalRoute,
   AdminMasukRoute: AdminMasukRoute,
   AdminMerchantAtlasRoute: AdminMerchantAtlasRoute,
   PayTokenRoute: PayTokenRoute,

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.20.0
+  version: 0.21.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -9,7 +9,7 @@ info:
     All responses have Cache-Control no-store and X-Request-ID; errors repeat that
     identifier. Session-authenticated POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
-    to 16 KiB and reject unknown fields. Account IDs never select a different owner.
+    to 16 KiB (160 KiB for bulk grant submission) and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
     The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
     A controlled live payment of Atlas-converted QRIS is still required before general collection;
@@ -19,6 +19,114 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/credit-batches:
+    get:
+      operationId: listAdminCreditBatches
+      summary: Rediscover durable bulk actions with bounded progress projections
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string }, description: Last batch ID; keyset ordered by created_at DESC and id DESC, at most 50 items. }
+      responses:
+        '200':
+          description: Durable action history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [items, next_cursor]
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminCreditBatch' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+    post:
+      operationId: createAdminCreditBatch
+      summary: Persist a resumable selected or all-verified Kredit grant
+      description: |
+        Current Admin session and exact Origin required. The selected list is sorted and
+        deduplicated; every ID must exist, but verification/onboarding/block/freeze do not
+        remove explicit recipients. All-verified fixes transaction visibility when the action
+        starts, then materializes the cohort in worker chunks of at most 100 records. It
+        excludes later and in-flight verifications, including after restart. HTTP never copies
+        an unbounded audience or posts recipient balances. The JSON body is bounded to 160 KiB.
+        Idempotency-Key is nonblank, at most 128 Unicode characters without controls, in the
+        bulk operation scope across sessions. Reordered/duplicated selected IDs have the same
+        intent; changes to audience, unique IDs, amount, trimmed reason or message conflict.
+        Retry returns current progress for the original batch and never resnapshots recipients.
+        Each recipient posting, result, optional inbox message, audit and progress commit
+        atomically in the worker. Successful recipients are never retried. Failures remain
+        inspectable and retry automatically with bounded exponential backoff (5–320 seconds).
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminCreditBatchInput' }
+      responses:
+        '200': { $ref: '#/components/responses/AdminCreditBatch' }
+        '201': { $ref: '#/components/responses/AdminCreditBatch' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-batches/{id}:
+    get:
+      operationId: readAdminCreditBatch
+      summary: Read atomic batch counters and the immutable action intent
+      security: [{ adminSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/AdminCreditBatch' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-batches/{id}/recipients:
+    get:
+      operationId: readAdminCreditBatchRecipients
+      summary: Inspect bounded per-recipient results without loading the entire audience
+      description: Results never include raw database errors. During snapshotting this is the materialized subset so far. Successful balances are historical posting results, not current account balances.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string }, description: Last user ID from the preceding page; exclusive ascending keyset, at most 50 items. }
+      responses:
+        '200':
+          description: Durable recipient results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [items, next_cursor]
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminCreditBatchRecipient' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/credit-batches/{id}/resume:
+    post:
+      operationId: resumeAdminCreditBatch
+      summary: Make failed recipients eligible immediately without resetting successes
+      description: Current Admin session and exact Origin required. Safe to repeat; does not create a batch, resnapshot recipients, or alter the intent. Worker restart also resumes outstanding work automatically.
+      security: [{ adminSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/AdminCreditBatch' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/users:
     get:
       operationId: searchAdminUsers
@@ -1864,6 +1972,48 @@ components:
         reason: { type: string, minLength: 1, description: Required trimmed internal reason; at most 1000 UTF-8 bytes without controls. Do not include credentials. }
         title: { type: string, default: '', description: At most 200 UTF-8 bytes without controls. If nonempty both title and body must be nonblank. Render as plain text. }
         body: { type: string, default: '', description: At most 4000 UTF-8 bytes. Line breaks and tabs allowed; other controls rejected. Render as plain text without active HTML. }
+    AdminCreditBatchInput:
+      type: object
+      additionalProperties: false
+      required: [audience, amount, reason]
+      properties:
+        audience: { type: string, enum: [selected, all_verified] }
+        user_ids: { type: array, maxItems: 1000, items: { type: string, minLength: 1 }, description: Selected requires 1–1000 IDs each at most 128 UTF-8 bytes; duplicates removed. All-verified requires omitted or empty list. }
+        amount: { $ref: '#/components/schemas/AdminGrantInput/properties/amount' }
+        reason: { $ref: '#/components/schemas/AdminGrantInput/properties/reason' }
+        title: { $ref: '#/components/schemas/AdminGrantInput/properties/title' }
+        body: { $ref: '#/components/schemas/AdminGrantInput/properties/body' }
+    AdminCreditBatch:
+      type: object
+      required: [id, audience, amount, reason, title, body, created_at, snapshot_done, total, succeeded, failed, remaining, status]
+      properties:
+        id: { type: string }
+        audience: { type: string, enum: [selected, all_verified] }
+        amount: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        reason: { type: string, description: Internal only; never implicitly sent to recipients. }
+        title: { type: string }
+        body: { type: string }
+        created_at: { type: string, format: date-time }
+        snapshot_done: { type: boolean, description: False means total/remaining are provisional materialized counts. True means the complete audience is fixed. }
+        total: { type: integer, minimum: 0, description: Equals succeeded + failed + remaining; stable after snapshot_done. }
+        succeeded: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0, description: Currently failed recipients, retried automatically or via resume. }
+        remaining: { type: integer, minimum: 0, description: Materialized recipients with no committed success or failure yet. }
+        status: { type: string, enum: [snapshotting, running, completed, completed_with_errors] }
+    AdminCreditBatchRecipient:
+      type: object
+      required: [user_id, email, status, ledger_id, balance_after, balance_after_exact, attempts, error_code, next_attempt_at, processed_at]
+      properties:
+        user_id: { type: string }
+        email: { type: string, format: email }
+        status: { type: string, enum: [pending, success, failed] }
+        ledger_id: { type: [string, 'null'] }
+        balance_after: { type: [integer, 'null'], format: int64 }
+        balance_after_exact: { type: [string, 'null'], pattern: '^-?[0-9]+$', description: Exact signed decimal, present only on success; use BigInt for browser display. }
+        attempts: { type: integer, minimum: 0 }
+        error_code: { type: string, enum: ['', recipient_unavailable, credit_balance_overflow] }
+        next_attempt_at: { type: [string, 'null'], format: date-time }
+        processed_at: { type: [string, 'null'], format: date-time }
     AdminGrant:
       type: object
       required: [id, user_id, email, amount, reason, title, body, status, ledger_id, balance_after, balance_after_exact, created_at]
@@ -2025,6 +2175,14 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    AdminCreditBatch:
+      description: Durable batch intent and current atomic progress
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/AdminCreditBatch' }
     AdminGrant:
       description: Durable individual grant result; 201 for the first commit and 200 for an identical retry or read
       content:

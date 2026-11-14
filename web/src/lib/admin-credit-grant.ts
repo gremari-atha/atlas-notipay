@@ -13,7 +13,7 @@ export type UserDetail = { user: AdminUser; credits: CreditHistory }
 export type GrantInput = { user_id: string; amount: number; reason: string; title: string; body: string }
 export type Grant = GrantInput & { id: string; email: string; status: "success"; ledger_id: string; balance_after: number; balance_after_exact: string; created_at: string }
 
-export async function grantRequest<T>(path: string, input?: GrantInput, key?: string): Promise<T> {
+export async function grantRequest<T>(path: string, input?: object, key?: string): Promise<T> {
   try {
     const response = await fetch(`/api/v1/admin/${path}`, {
       method: input ? "POST" : "GET", credentials: "same-origin", cache: "no-store",
