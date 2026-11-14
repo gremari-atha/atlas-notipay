@@ -27,13 +27,13 @@ func TestMerchantManagementCreatesSharedAndSeparateConnections(t *testing.T) {
 	c := verifiedOwner(t, f, "multiple@example.test")
 	first := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
 	connection := first["connection"].(map[string]any)["id"].(string)
-	second := c.call("POST", "/api/v1/merchants", jsonInput(sharedMerchantInput("second", connection)), 201)["data"].(map[string]any)
+	second := c.call("POST", "/api/v1/dashboard/merchants", jsonInput(sharedMerchantInput("second", connection)), 201)["data"].(map[string]any)
 	if second["connection"].(map[string]any)["id"] != connection || second["webhook_secret"] != "********" {
 		t.Fatalf("shared connection or secret masking lost: %v", second)
 	}
 	input := merchantInput()
 	input["code"] = "separate"
-	third := c.call("POST", "/api/v1/merchants", jsonInput(input), 201)["data"].(map[string]any)
+	third := c.call("POST", "/api/v1/dashboard/merchants", jsonInput(input), 201)["data"].(map[string]any)
 	if third["connection"].(map[string]any)["id"] == connection {
 		t.Fatal("new connection was not created")
 	}
@@ -42,7 +42,7 @@ func TestMerchantManagementCreatesSharedAndSeparateConnections(t *testing.T) {
 	}
 	f.restart()
 	c.base = f.server.URL
-	if got := len(c.call("GET", "/api/v1/merchants", "", 200)["data"].([]any)); got != 3 {
+	if got := len(c.call("GET", "/api/v1/dashboard/merchants", "", 200)["data"].([]any)); got != 3 {
 		t.Fatalf("merchants did not survive restart: %d", got)
 	}
 }
@@ -57,16 +57,16 @@ func TestMerchantManagementIsolatesConnectionsAndMutations(t *testing.T) {
 	// Even valid IDs belonging to another account or Atlas look missing.
 	f.h.sql(`INSERT INTO provider_connections(id,owner_kind,provider,token_encrypted) SELECT 'atlas-fixture','atlas',provider,token_encrypted FROM provider_connections LIMIT 1`)
 	for _, id := range []string{connection, "atlas-fixture", "missing"} {
-		other.call("POST", "/api/v1/merchants", jsonInput(sharedMerchantInput("foreign", id)), 404)
+		other.call("POST", "/api/v1/dashboard/merchants", jsonInput(sharedMerchantInput("foreign", id)), 404)
 	}
-	if got := len(other.call("GET", "/api/v1/merchants", "", 200)["data"].([]any)); got != 1 {
+	if got := len(other.call("GET", "/api/v1/dashboard/merchants", "", 200)["data"].([]any)); got != 1 {
 		t.Fatal("foreign selection left partial merchant")
 	}
 	input := sharedMerchantInput("ambiguous", connection)
 	input["provider_token"] = "new-token"
-	c.call("POST", "/api/v1/merchants", jsonInput(input), 400)
-	other.call("PATCH", "/api/v1/merchants/"+m["id"].(string), `{"name":"foreign"}`, 404)
-	other.call("POST", "/api/v1/merchants/"+m["id"].(string)+"/archive", `{}`, 404)
+	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(input), 400)
+	other.call("PATCH", "/api/v1/dashboard/merchants/"+m["id"].(string), `{"name":"foreign"}`, 404)
+	other.call("POST", "/api/v1/dashboard/merchants/"+m["id"].(string)+"/archive", `{}`, 404)
 }
 
 func TestMerchantManagementLocksSourceChangesAndPreservesSnapshotsAndArchive(t *testing.T) {
@@ -77,20 +77,20 @@ func TestMerchantManagementLocksSourceChangesAndPreservesSnapshotsAndArchive(t *
 	connection := m["connection"].(map[string]any)["id"].(string)
 	input := merchantInput()
 	input["code"] = "other-connection"
-	other := c.call("POST", "/api/v1/merchants", jsonInput(input), 201)["data"].(map[string]any)
+	other := c.call("POST", "/api/v1/dashboard/merchants", jsonInput(input), 201)["data"].(map[string]any)
 	p := paymentCall(t, c, "before-edit", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
-	state := c.call("GET", "/api/v1/merchants/"+id, "", 200)["data"].(map[string]any)
+	state := c.call("GET", "/api/v1/dashboard/merchants/"+id, "", 200)["data"].(map[string]any)
 	if state["has_active_payments"] != true || state["configuration_ready"] != true {
 		t.Fatalf("missing readiness/active configuration projection: %v", state)
 	}
 	for _, patch := range []string{`{"outlet_filter":"Cabang"}`, jsonInput(map[string]any{"connection_id": other["connection"].(map[string]any)["id"]}), `{"qris_payload":"00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0164120002zh0102店铺6304F8E8"}`} {
-		failure := c.call("PATCH", "/api/v1/merchants/"+id, patch, 409)["error"].(map[string]any)
+		failure := c.call("PATCH", "/api/v1/dashboard/merchants/"+id, patch, 409)["error"].(map[string]any)
 		if failure["code"] != "merchant_has_active_payments" {
 			t.Fatalf("wrong active edit error: %v", failure)
 		}
 	}
-	c.call("PATCH", "/api/v1/merchants/"+id, `{"code":"replacement"}`, 409)
-	c.call("PATCH", "/api/v1/merchants/"+id, `{"name":"New name","whatsapp":"081399999999","unique_code_min":7,"unique_code_max":7}`, 200)
+	c.call("PATCH", "/api/v1/dashboard/merchants/"+id, `{"code":"replacement"}`, 409)
+	c.call("PATCH", "/api/v1/dashboard/merchants/"+id, `{"name":"New name","whatsapp":"081399999999","unique_code_min":7,"unique_code_max":7}`, 200)
 	after := paymentCall(t, c, "after-edit", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
 	if after["merchant_name"] != "New name" || after["whatsapp"] != "+6281399999999" || after["total"] != float64(1007) {
 		t.Fatalf("new snapshot not updated: %v", after)
@@ -99,11 +99,11 @@ func TestMerchantManagementLocksSourceChangesAndPreservesSnapshotsAndArchive(t *
 	if old["merchant_name"] != "Toko Atlas" || old["whatsapp"] != "+6281234567890" {
 		t.Fatalf("history rewritten: %v", old)
 	}
-	c.call("POST", "/api/v1/merchants/"+id+"/archive", `{}`, 200)
-	c.call("POST", "/api/v1/merchants/"+other["id"].(string)+"/archive", `{}`, 200)
+	c.call("POST", "/api/v1/dashboard/merchants/"+id+"/archive", `{}`, 200)
+	c.call("POST", "/api/v1/dashboard/merchants/"+other["id"].(string)+"/archive", `{}`, 200)
 	c.call("GET", "/api/v1/dashboard", "", 200)
 	paymentCall(t, c, "archived", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 409)
-	c.call("POST", "/api/v1/merchants", jsonInput(merchantInput()), 409)
+	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(merchantInput()), 409)
 	// Archive must not remove active work. Both snapshots still settle together.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(provider.Page{Complete: true, Records: []provider.Record{evidenceRecord(p, connection, "old"), evidenceRecord(after, connection, "new")}})
@@ -118,8 +118,8 @@ func TestMerchantManagementLocksSourceChangesAndPreservesSnapshotsAndArchive(t *
 			t.Fatalf("archived active payment not settled: %v", got)
 		}
 	}
-	c.call("PATCH", "/api/v1/merchants/"+id, `{"outlet_filter":"Cabang"}`, 200)
-	moved := c.call("PATCH", "/api/v1/merchants/"+id, jsonInput(map[string]any{"connection_id": other["connection"].(map[string]any)["id"], "qris_payload": "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0164120002zh0102店铺6304F8E8"}), 200)["data"].(map[string]any)
+	c.call("PATCH", "/api/v1/dashboard/merchants/"+id, `{"outlet_filter":"Cabang"}`, 200)
+	moved := c.call("PATCH", "/api/v1/dashboard/merchants/"+id, jsonInput(map[string]any{"connection_id": other["connection"].(map[string]any)["id"], "qris_payload": "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0164120002zh0102店铺6304F8E8"}), 200)["data"].(map[string]any)
 	if moved["connection"].(map[string]any)["id"] == connection {
 		t.Fatal("final payments kept source locked")
 	}
@@ -141,7 +141,7 @@ func TestMerchantManagementSharesPollingAmountsAndExactOutletFilters(t *testing.
 	input["outlet_filter"] = "Cabang"
 	input["unique_code_min"] = 1
 	input["unique_code_max"] = 1
-	c.call("POST", "/api/v1/merchants", jsonInput(input), 201)
+	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(input), 201)
 	p1 := paymentCall(t, c, "shared-first", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
 	// Distinct principals/codes still collide on Total pembayaran, not on code.
 	failure := paymentCall(t, c, "shared-collision", map[string]any{"merchant_code": "filtered", "amount": 999}, 409)["error"].(map[string]any)
@@ -222,7 +222,7 @@ func TestMerchantManagementSourceEditAndCreationSerialize(t *testing.T) {
 				<-start
 				method, path, body := "POST", "/api/v1/dashboard/transactions", `{"merchant_code":"toko-01_A","amount":1000}`
 				if edit {
-					method, path, body = "PATCH", "/api/v1/merchants/"+id, fmt.Sprintf(`{"outlet_filter":"Outlet-%d"}`, i)
+					method, path, body = "PATCH", "/api/v1/dashboard/merchants/"+id, fmt.Sprintf(`{"outlet_filter":"Outlet-%d"}`, i)
 				}
 				r, _ := http.NewRequest(method, c.base+path, strings.NewReader(body))
 				r.Header.Set("Origin", "http://atlas.example.test")
@@ -275,7 +275,7 @@ func TestMerchantManagementTokenRotationRetriesWithoutClaimingRecoveryOrReusingE
 	m := c.call("POST", "/api/v1/onboarding", jsonInput(input), 201)["data"].(map[string]any)
 	connection := m["connection"].(map[string]any)["id"].(string)
 	path := "/api/v1/provider-connections/" + connection
-	c.call("POST", "/api/v1/merchants", jsonInput(sharedMerchantInput("shared-rotation", connection)), 201)
+	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(sharedMerchantInput("shared-rotation", connection)), 201)
 	p := paymentCall(t, c, "consumed-before-rotation", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
 	var stage atomic.Int64
 	var calls atomic.Int64
@@ -401,7 +401,7 @@ func TestMerchantManagementRotationFencesInFlightAndVerifyingStillLocksSource(t 
 	if err := lifecycle.AdvanceDeadlines(context.Background(), 100); err != nil {
 		t.Fatal(err)
 	}
-	c.call("PATCH", "/api/v1/merchants/"+m["id"].(string), `{"outlet_filter":"changed"}`, 409)
+	c.call("PATCH", "/api/v1/dashboard/merchants/"+m["id"].(string), `{"outlet_filter":"changed"}`, 409)
 	if err := worker.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -417,9 +417,9 @@ func TestMerchantManagementRequiresEligibleSessionAndOriginButNotPaymentCredit(t
 	id := m["id"].(string)
 	connection := m["connection"].(map[string]any)["id"].(string)
 	ops := []struct{ method, path, body string }{
-		{"POST", "/api/v1/merchants", jsonInput(sharedMerchantInput("guarded", connection))},
-		{"PATCH", "/api/v1/merchants/" + id, `{"name":"Updated"}`},
-		{"POST", "/api/v1/merchants/" + id + "/archive", `{}`},
+		{"POST", "/api/v1/dashboard/merchants", jsonInput(sharedMerchantInput("guarded", connection))},
+		{"PATCH", "/api/v1/dashboard/merchants/" + id, `{"name":"Updated"}`},
+		{"POST", "/api/v1/dashboard/merchants/" + id + "/archive", `{}`},
 		{"POST", "/api/v1/provider-connections/" + connection + "/token", `{"provider_token":"new-token","same_account_confirmed":true}`},
 	}
 	anon := newIdentityClient(t, f.server.URL)
@@ -454,7 +454,7 @@ func TestMerchantManagementRequiresEligibleSessionAndOriginButNotPaymentCredit(t
 	// lifting an account payment block. They must remain available for recovery.
 	for _, op := range ops {
 		status := 200
-		if op.path == "/api/v1/merchants" {
+		if op.path == "/api/v1/dashboard/merchants" {
 			status = 201
 		}
 		c.call(op.method, op.path, op.body, status)
@@ -469,7 +469,7 @@ func TestMerchantManagementPaginatesPastArchivedHistoryAndConnections(t *testing
 	// all pagination and subsequent edits are observed through the HTTP API.
 	f.h.sql(`INSERT INTO provider_connections(id,user_id,provider,token_encrypted,created_at) SELECT 'history-connection-'||i,c.user_id,c.provider,c.token_encrypted,now()-interval '1 day' FROM provider_connections c CROSS JOIN generate_series(1,100) i;
 	INSERT INTO merchants(id,user_id,name,code,qris_payload,connection_id,whatsapp,webhook_secret_encrypted,archived_at,created_at) SELECT 'history-merchant-'||i,m.user_id,'History','history-'||i,m.qris_payload,'history-connection-'||i,m.whatsapp,m.webhook_secret_encrypted,now(),now()-interval '1 day' FROM merchants m CROSS JOIN generate_series(1,100) i;`)
-	for _, resource := range []string{"merchants", "provider-connections"} {
+	for _, resource := range []string{"dashboard/merchants", "provider-connections"} {
 		page := c.call("GET", "/api/v1/"+resource, "", 200)["data"].([]any)
 		if len(page) != 100 {
 			t.Fatalf("first page should be bounded to 100: %d", len(page))

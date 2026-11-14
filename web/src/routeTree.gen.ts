@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AkunRouteImport } from './routes/akun'
+import { Route as ApiKeyRouteImport } from './routes/api-key'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as KoneksiRouteImport } from './routes/koneksi'
@@ -43,6 +44,11 @@ const AdminRoute = AdminRouteImport.update({
 const AkunRoute = AkunRouteImport.update({
   id: '/akun',
   path: '/akun',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiKeyRoute = ApiKeyRouteImport.update({
+  id: '/api-key',
+  path: '/api-key',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardRoute = DashboardRouteImport.update({
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
+  '/api-key': typeof ApiKeyRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
+  '/api-key': typeof ApiKeyRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/akun': typeof AkunRoute
+  '/api-key': typeof ApiKeyRoute
   '/dashboard': typeof DashboardRoute
   '/health': typeof HealthRoute
   '/koneksi': typeof KoneksiRoute
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/akun'
+    | '/api-key'
     | '/dashboard'
     | '/health'
     | '/koneksi'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/akun'
+    | '/api-key'
     | '/dashboard'
     | '/health'
     | '/koneksi'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/akun'
+    | '/api-key'
     | '/dashboard'
     | '/health'
     | '/koneksi'
@@ -271,6 +283,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   AkunRoute: typeof AkunRoute
+  ApiKeyRoute: typeof ApiKeyRoute
   DashboardRoute: typeof DashboardRoute
   HealthRoute: typeof HealthRoute
   KoneksiRoute: typeof KoneksiRoute
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       path: '/akun'
       fullPath: '/akun'
       preLoaderRoute: typeof AkunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api-key': {
+      id: '/api-key'
+      path: '/api-key'
+      fullPath: '/api-key'
+      preLoaderRoute: typeof ApiKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard': {
@@ -439,6 +459,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   AkunRoute: AkunRoute,
+  ApiKeyRoute: ApiKeyRoute,
   DashboardRoute: DashboardRoute,
   HealthRoute: HealthRoute,
   KoneksiRoute: KoneksiRoute,

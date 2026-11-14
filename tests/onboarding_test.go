@@ -32,7 +32,7 @@ func TestOnboardingRollsBackThenSerializesConcurrentSavesAndReservesCodes(t *tes
 	if me["onboarding_complete"] != false {
 		t.Fatalf("partial marker survived rollback: %v", me)
 	}
-	for _, path := range []string{"/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		if items := c.call("GET", path, "", 200)["data"].([]any); len(items) != 0 {
 			t.Fatalf("partial configuration survived rollback: %v", items)
 		}
@@ -79,7 +79,7 @@ func TestOnboardingRollsBackThenSerializesConcurrentSavesAndReservesCodes(t *tes
 	f.restart()
 	c.base = f.server.URL
 	c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 409)
-	for _, path := range []string{"/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		if items := c.call("GET", path, "", 200)["data"].([]any); len(items) != 1 {
 			t.Fatalf("retry duplicated configuration: %v", items)
 		}
@@ -122,7 +122,7 @@ func TestOnboardingDoesNotMakeAnyOutboundHTTP(t *testing.T) {
 	input["webhook_url"] = "https://webhook.example.test/events"
 	c.call("POST", "/api/v1/onboarding", jsonInput(input), 201)
 	c.call("GET", "/api/v1/dashboard", "", 200)
-	c.call("GET", "/api/v1/merchants", "", 200)
+	c.call("GET", "/api/v1/dashboard/merchants", "", 200)
 	c.call("GET", "/api/v1/provider-connections", "", 200)
 	mu.Lock()
 	defer mu.Unlock()
@@ -176,7 +176,7 @@ func TestMerchantReadsPreserveFullIntegerRangeAndOptionalLanguageTemplate(t *tes
 	input["unique_code_max"] = json.Number("9223372036854775807")
 	input["qris_payload"] = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0164120002zh0102店铺6304F8E8"
 	saved := c.call("POST", "/api/v1/onboarding", jsonInput(input), 201)["data"].(map[string]any)
-	for _, result := range []map[string]any{saved, c.call("GET", "/api/v1/merchants/"+saved["id"].(string), "", 200)["data"].(map[string]any), c.call("GET", "/api/v1/dashboard", "", 200)["data"].(map[string]any)["merchants"].([]any)[0].(map[string]any)} {
+	for _, result := range []map[string]any{saved, c.call("GET", "/api/v1/dashboard/merchants/"+saved["id"].(string), "", 200)["data"].(map[string]any), c.call("GET", "/api/v1/dashboard", "", 200)["data"].(map[string]any)["merchants"].([]any)[0].(map[string]any)} {
 		if result["unique_code_min"] != "9007199254740993" || result["unique_code_max"] != "9223372036854775807" || result["qris_payload"] != input["qris_payload"] {
 			t.Fatalf("read must retain exact integer bounds and original nested QRIS: %v", result)
 		}
@@ -257,15 +257,15 @@ func TestMerchantConfigurationReadsAreOwnerScopedAndDashboardStaysUnlocked(t *te
 	saved := owner.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
 	id := saved["id"].(string)
 	connectionID := saved["connection"].(map[string]any)["id"].(string)
-	owner.call("GET", "/api/v1/merchants/"+id, "", 200)
+	owner.call("GET", "/api/v1/dashboard/merchants/"+id, "", 200)
 	owner.call("GET", "/api/v1/provider-connections/"+connectionID, "", 200)
-	for _, path := range []string{"/api/v1/merchants/" + id, "/api/v1/provider-connections/" + connectionID, "/api/v1/merchants/missing", "/api/v1/provider-connections/missing"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants/" + id, "/api/v1/provider-connections/" + connectionID, "/api/v1/dashboard/merchants/missing", "/api/v1/provider-connections/missing"} {
 		failure := other.call("GET", path, "", 404)["error"].(map[string]any)
 		if failure["code"] != "not_found" {
 			t.Fatalf("ownership must not disclose resource: %v", failure)
 		}
 	}
-	for _, path := range []string{"/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		if items := other.call("GET", path+"?user_id=foreign", "", 200)["data"].([]any); len(items) != 0 {
 			t.Fatalf("another owner's configuration leaked: %v", items)
 		}
@@ -304,10 +304,10 @@ func TestMerchantSetupRequiresVerifiedUnfrozenSessionAndEncryptionConfiguration(
 	f := newIdentityFixture(t)
 	c := newIdentityClient(t, f.server.URL)
 	c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 401)
-	c.call("GET", "/api/v1/merchants", "", 401)
+	c.call("GET", "/api/v1/dashboard/merchants", "", 401)
 	c.call("GET", "/api/v1/provider-connections", "", 401)
 	c.call("POST", "/api/v1/auth/register", `{"email":"guard-merchant@example.test","password":"correct horse battery staple"}`, 201)
-	for _, path := range []string{"/api/v1/onboarding", "/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/onboarding", "/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		c.call("GET", path, "", 403)
 	}
 	c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 403)
@@ -329,14 +329,14 @@ func TestMerchantSetupRequiresVerifiedUnfrozenSessionAndEncryptionConfiguration(
 		t.Fatalf("missing key must never save plaintext: %v", failure)
 	}
 	c.base = original
-	for _, path := range []string{"/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		if len(c.call("GET", path, "", 200)["data"].([]any)) != 0 {
 			t.Fatal("unconfigured key left partial records")
 		}
 	}
 	f.h.sql(`UPDATE users SET access_frozen=true WHERE email='guard-merchant@example.test'`)
 	c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 403)
-	for _, path := range []string{"/api/v1/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
 		c.call("GET", path, "", 403)
 	}
 }

@@ -30,8 +30,8 @@ test("QRIS image onboarding saves the same canonical payload as text input", asy
   await expect(page.getByLabel("QRIS statis (teks)", { exact: true })).toHaveValue(payload)
   await page.getByRole("button", { name: "Simpan Merchant & buka dashboard", exact: true }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  const imageMerchant = (await (await page.request.get("/api/v1/merchants")).json()).data[0]
-  const textResponse = await page.request.post("/api/v1/merchants", { headers: headers(), data: {
+  const imageMerchant = (await (await page.request.get("/api/v1/dashboard/merchants")).json()).data[0]
+  const textResponse = await page.request.post("/api/v1/dashboard/merchants", { headers: headers(), data: {
     name: "Toko teks", code: "teks", provider: "shopeepay", qris_payload: payload, connection_id: imageMerchant.connection.id, whatsapp: "081234567890",
   } })
   expect(textResponse.status()).toBe(201)
@@ -92,7 +92,7 @@ test("unreadable, unsupported and oversized images preserve the saved Merchant a
     await expect(save).toBeDisabled()
     // Enter/requestSubmit must not bypass the disabled submit button.
     await page.locator("#merchant-form").evaluate((form: HTMLFormElement) => form.requestSubmit())
-    const stored = (await (await page.request.get(`/api/v1/merchants/${merchant.id}`)).json()).data
+    const stored = (await (await page.request.get(`/api/v1/dashboard/merchants/${merchant.id}`)).json()).data
     expect(stored.qris_payload).toBe(payload)
     await page.getByRole("button", { name: "Gunakan teks", exact: true }).click()
     await expect(save).toBeEnabled()
@@ -131,7 +131,7 @@ for (const mobile of [false, true]) {
         expect((await rejected.json()).error.fields.qris_payload).toMatch(message)
         await expect(text).toHaveAttribute("aria-invalid", "true")
         await expect(page.getByLabel("Nama Merchant", { exact: true })).toHaveValue("Toko koreksi")
-        expect((await (await page.request.get("/api/v1/merchants")).json()).data).toEqual([])
+        expect((await (await page.request.get("/api/v1/dashboard/merchants")).json()).data).toEqual([])
       }
       // Text corrections use the very same canonical field; switching back to
       // a JPEG/PNG must replace the draft with the exact original payload.
@@ -149,7 +149,7 @@ for (const mobile of [false, true]) {
       expect(body.qris_payload).toBe(payload)
       expect(Object.keys(body).sort()).toEqual(["code", "name", "outlet_filter", "provider", "provider_token", "qris_payload", "unique_code_max", "unique_code_min", "webhook_url", "whatsapp"].sort())
       await expect(page).toHaveURL(/\/dashboard$/)
-      const merchant = (await (await page.request.get("/api/v1/merchants")).json()).data[0]
+      const merchant = (await (await page.request.get("/api/v1/dashboard/merchants")).json()).data[0]
       expect(merchant.qris_payload).toBe(payload)
       const provider = await request.get(`${process.env.TEST_PROVIDER_URL}/searches?connection_id=${merchant.connection.id}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
       expect((await provider.json()).count).toBe(0)
@@ -248,12 +248,12 @@ test("Merchant create and edit use images while active payments keep both QRIS i
   await expect(text).not.toHaveValue(original)
   await page.getByRole("button", { name: "Simpan perubahan", exact: true }).click()
   await expect(text).toHaveAttribute("aria-invalid", "true")
-  expect((await (await page.request.get(`/api/v1/merchants/${first.id}`)).json()).data.qris_payload).toBe(original)
+  expect((await (await page.request.get(`/api/v1/dashboard/merchants/${first.id}`)).json()).data.qris_payload).toBe(original)
   await page.getByLabel("Gambar QRIS", { exact: true }).setInputFiles(fixture("valid.png"))
   await expect(text).toHaveValue(payload)
   await page.getByRole("button", { name: "Simpan perubahan", exact: true }).click()
   await expect(page.getByRole("button", { name: "Ubah original", exact: true })).toBeEnabled()
-  expect((await (await page.request.get(`/api/v1/merchants/${first.id}`)).json()).data.qris_payload).toBe(payload)
+  expect((await (await page.request.get(`/api/v1/dashboard/merchants/${first.id}`)).json()).data.qris_payload).toBe(payload)
   const payment = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers(), "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "original", amount: 1000 } })
   expect(payment.status()).toBe(201)
   await page.reload()

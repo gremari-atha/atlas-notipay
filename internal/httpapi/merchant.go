@@ -14,10 +14,10 @@ import (
 
 func serveMerchantMutations(w http.ResponseWriter, r *http.Request, accounts *identity.Service, merchants *merchant.Service, requestID string, fail func(int, string, string)) bool {
 	method, operation, id := "", "", ""
-	if r.URL.Path == "/api/v1/merchants" && r.Method == "POST" {
+	if r.URL.Path == "/api/v1/dashboard/merchants" && r.Method == "POST" {
 		method, operation = "POST", "create"
 	}
-	if tail, ok := strings.CutPrefix(r.URL.Path, "/api/v1/merchants/"); ok {
+	if tail, ok := strings.CutPrefix(r.URL.Path, "/api/v1/dashboard/merchants/"); ok {
 		if merchantID, ok := strings.CutSuffix(tail, "/archive"); ok && merchantID != "" && !strings.Contains(merchantID, "/") {
 			method, operation, id = "POST", "archive", merchantID
 		} else if tail != "" && !strings.Contains(tail, "/") && r.Method == "PATCH" {

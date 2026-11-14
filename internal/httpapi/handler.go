@@ -70,7 +70,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		"/api/v1/auth/resend-verification": "POST", "/api/v1/auth/logout": "POST",
 		"/api/v1/auth/forgot-password": "POST", "/api/v1/auth/reset-password": "POST",
 		"/api/v1/auth/google/start": "POST", identity.GoogleCallbackPath: "GET",
-		"/api/v1/merchants": "GET", "/api/v1/merchants/{id}": "GET", "/api/v1/provider-connections": "GET", "/api/v1/provider-connections/{id}": "GET",
+		"/api/v1/dashboard/merchants": "GET", "/api/v1/dashboard/merchants/{id}": "GET", "/api/v1/provider-connections": "GET", "/api/v1/provider-connections/{id}": "GET",
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestID := rand.Text()
@@ -85,6 +85,12 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, fail) {
 			return
 		}
+		if mode == "api" && accounts != nil && serveAPIKeys(w, r, accounts, requestID, fail) {
+			return
+		}
+		if mode == "api" && accounts != nil && serveIntegration(w, r, accounts, merchants, requestID, fail) {
+			return
+		}
 		if mode == "api" && accounts != nil && servePayments(w, r, accounts, payments, requestID, fail) {
 			return
 		}
@@ -92,7 +98,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 			return
 		}
 		path, resourceID := r.URL.Path, ""
-		for _, resource := range []string{"/api/v1/merchants/", "/api/v1/provider-connections/"} {
+		for _, resource := range []string{"/api/v1/dashboard/merchants/", "/api/v1/provider-connections/"} {
 			if id, ok := strings.CutPrefix(path, resource); ok && id != "" && !strings.Contains(id, "/") {
 				path = resource + "{id}"
 				resourceID = id
@@ -108,10 +114,10 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				if path == "/api/v1/onboarding" {
 					allow = "GET, POST"
 				}
-				if path == "/api/v1/merchants" {
+				if path == "/api/v1/dashboard/merchants" {
 					allow = "GET, POST"
 				}
-				if path == "/api/v1/merchants/{id}" {
+				if path == "/api/v1/dashboard/merchants/{id}" {
 					allow = "GET, PATCH"
 				}
 				w.Header().Set("Allow", allow)
@@ -205,7 +211,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				}
 				err = accounts.Verify(ctx, input.Token)
 				data = map[string]any{"email_verified": true, "next_path": "/onboarding"}
-			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/onboarding", "/api/v1/auth/resend-verification", "/api/v1/merchants", "/api/v1/merchants/{id}", "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
+			case "/api/v1/auth/me", "/api/v1/credits", "/api/v1/dashboard", "/api/v1/onboarding", "/api/v1/auth/resend-verification", "/api/v1/dashboard/merchants", "/api/v1/dashboard/merchants/{id}", "/api/v1/provider-connections", "/api/v1/provider-connections/{id}":
 				cookie, _ := r.Cookie("atlas_session")
 				token := ""
 				if cookie != nil {
@@ -216,7 +222,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 				data = u
 				if err == nil {
 					switch path {
-					case "/api/v1/merchants", "/api/v1/merchants/{id}":
+					case "/api/v1/dashboard/merchants", "/api/v1/dashboard/merchants/{id}":
 						err = identity.RequireVerified(u)
 						if err == nil {
 							var items []merchant.Merchant

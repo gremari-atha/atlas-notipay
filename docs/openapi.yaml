@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.10.0
+  version: 0.13.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -13,9 +13,177 @@ info:
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
     The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
     A controlled live payment of Atlas-converted QRIS is still required before general collection;
-    HTTP fixtures are not live verification. Additional Merchant management, QRIS
-    image upload and webhook delivery are later tickets.
+    HTTP fixtures are not live verification. Named API keys authenticate the two
+    integration read operations; dashboard Merchant management uses /dashboard/merchants.
+    QRIS image decoding is local to the browser. Webhook delivery is a later ticket.
 paths:
+  /api/v1/merchants:
+    get:
+      operationId: listIntegrationMerchants
+      summary: Read the API-key owner's Merchant codes and configuration readiness
+      description: |
+        Send Authorization: Bearer <API_KEY>. Only API-key verifiers are accepted;
+        user/Admin cookies, session tokens as Bearer, and query credentials are not.
+        Every key of an account has the same access, without granular scopes. Checks
+        live revocation, account freeze, email verification and completed onboarding
+        on every request. Payment blocks do not disable reads. No provider request.
+        Includes archived Merchants. configuration_ready means locally saved configuration
+        is not archived and its connection is not credentials_rejected, NOT verified
+        QRIS ownership or guaranteed payment eligibility. Payment creation must still
+        check account restrictions and the amount-dependent fee against current Kredit.
+        Returns no QRIS, provider configuration, diagnostics, token or webhook secret.
+      security: [{ integrationKey: [] }]
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: 'Last Merchant ID of the previous page. Exclusive (created_at,id) cursor; foreign/absent cursor yields an empty page. Continue while a page contains 100 records.' }
+      responses:
+        '200':
+          description: Up to 100 owned Merchant summaries, ordered by creation time and ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/IntegrationMerchant' } }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/credit-balance:
+    get:
+      operationId: readIntegrationCreditBalance
+      summary: Read the API-key owner's current signed Kredit balance
+      description: |
+        Same Bearer credential and current account guards as listIntegrationMerchants.
+        Balance is an integer Kredit (one Kredit pays Rp1 service fee), may be negative,
+        and is never clamped. No hold/reservation, private ledger or account identity.
+        Does not contact any provider. Cookie sessions cannot authenticate this operation.
+      security: [{ integrationKey: [] }]
+      responses:
+        '200':
+          description: Current signed balance, including zero or negative values
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [balance]
+                    properties:
+                      balance: { type: integer, format: int64, example: -125 }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/api-keys:
+    get:
+      operationId: listAPIKeys
+      summary: Read named API-key identities, including revoked keys, never their secrets
+      description: |
+        Requires a verified, onboarded, unfrozen user session, not an API key or Admin
+        session. Stable (created_at,id) order; the dashboard follows all pages. No
+        readback operation exists. All responses are no-store.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: after, in: query, schema: { type: string }, description: 'Exclusive last key ID; foreign/absent cursor yields an empty page. Continue while a page contains 100 records.' }
+      responses:
+        '200':
+          description: Up to 100 owned key identities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/APIKey' } }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+    post:
+      operationId: createAPIKey
+      summary: Create a named key and disclose its 256-bit random secret only in this response
+      description: |
+        Same session guards as listAPIKeys, plus exact Origin and JSON validation.
+        Name is trimmed, 1–100 Unicode characters, no control characters. Names need
+        not be unique. Stores SHA-256 only, never an encrypted/recoverable secret.
+        A masked prefix is retained for recognition. Never log/capture the response.
+        If the response is lost, list keys and revoke the uncertain key; there is no
+        replay/readback. No scopes and no access to Admin or provider-token management.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '201':
+          description: Identity and one-time plaintext secret; never returned by read or revoke
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/APIKey' }
+                      - type: object
+                        required: [secret]
+                        properties:
+                          secret: { type: string, pattern: '^atlas_[A-Za-z0-9_-]{43}$', description: 'One-time secret. Keep server-side; send only in the Authorization Bearer header over HTTPS.' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/api-keys/{id}:
+    get:
+      operationId: readAPIKey
+      summary: Read one owned API-key identity, not its secret or verifier
+      description: Same verified, onboarded and unfrozen session requirement. Absent and foreign IDs share the same not_found error.
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/APIKey' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/api-keys/{id}/revoke:
+    post:
+      operationId: revokeAPIKey
+      summary: Revoke on the next authenticated request while preserving key identity and history
+      description: |
+        Same session guards, plus exact Origin and empty JSON object. Repeated revoke
+        preserves the original revoked_at. Does not delete the key, other keys, or
+        historical records. No process-local credential cache. Missing/foreign IDs
+        return the same not_found. A lost response can be resolved by reading identity.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: '#/components/parameters/Origin' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '200': { $ref: '#/components/responses/APIKey' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/auth/login:
     post:
       security: []
@@ -440,7 +608,7 @@ paths:
         '403': { $ref: '#/components/responses/AccountError' }
         '409': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
-  /api/v1/merchants:
+  /api/v1/dashboard/merchants:
     post:
       operationId: createMerchant
       summary: Add a Merchant after onboarding, reusing an owned connection or creating a new one
@@ -482,7 +650,7 @@ paths:
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
-  /api/v1/merchants/{id}:
+  /api/v1/dashboard/merchants/{id}:
     patch:
       operationId: updateMerchant
       summary: Update allowed configuration without changing Merchant identity or payment snapshots
@@ -521,7 +689,7 @@ paths:
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
-  /api/v1/merchants/{id}/archive:
+  /api/v1/dashboard/merchants/{id}/archive:
     post:
       operationId: archiveMerchant
       summary: Idempotently archive a Merchant, preserving active work, history and dashboard access
@@ -872,6 +1040,11 @@ paths:
           $ref: '#/components/responses/Unavailable'
 components:
   securitySchemes:
+    integrationKey:
+      type: http
+      scheme: bearer
+      bearerFormat: atlas_ API key
+      description: 'One-time secret created through the dashboard. Authorization: Bearer <API_KEY>. User/Admin sessions and query credentials are never accepted. Keys cannot access session-only operations.'
     adminSession:
       type: apiKey
       in: cookie
@@ -902,6 +1075,25 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    APIKey:
+      type: object
+      required: [id, name, prefix, created_at, revoked_at]
+      properties:
+        id: { type: string, description: Stable non-secret identity retained after revocation. }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        prefix: { type: string, description: 'atlas_ plus eight secret characters followed by an ellipsis; not a usable credential.' }
+        created_at: { type: string, format: date-time, description: RFC 3339 UTC. }
+        revoked_at: { type: [string, 'null'], format: date-time, description: RFC 3339 UTC; null while active. }
+    IntegrationMerchant:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, configuration_ready, unready_reason]
+      properties:
+        id: { type: string }
+        code: { type: string, description: Stable code unique within the owner's account. }
+        name: { type: string }
+        configuration_ready: { type: boolean, description: 'Configuration only; not a payment eligibility or QRIS ownership guarantee.' }
+        unready_reason: { type: string, enum: ['', archived, credentials_rejected] }
     PublicPayment:
       type: object
       required: [merchant_name, description, whatsapp, amount, unique_code, total, qris_payload, created_at, expires_at, checking_ends_at, status, status_version, server_now]
@@ -1121,6 +1313,14 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    APIKey:
+      description: Safe owned key identity; no secret or hash
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/APIKey' }
     Payment:
       description: Saved payment snapshot and latest status/version
       content:

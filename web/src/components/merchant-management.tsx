@@ -23,7 +23,7 @@ export function MerchantManagement({ initialMerchants, connections }: { initialM
   async function archive(id: string) {
     setPending(true); setError(null)
     try {
-      const saved = await merchantRequest<Merchant>(`/api/v1/merchants/${id}/archive`, "POST", "{}")
+      const saved = await merchantRequest<Merchant>(`/api/v1/dashboard/merchants/${id}/archive`, "POST", "{}")
       setMerchants(items => items.map(item => item.id === saved.id ? saved : item)); setArchiving(null)
     } catch (error) { setError(unexpected(error)) } finally { setPending(false) }
   }
@@ -73,7 +73,7 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
     setPending(true); setError(null)
     try {
       const body = merchantFormBody(values, !!merchant)
-      const saved = await merchantRequest<Merchant>(merchant ? `/api/v1/merchants/${merchant.id}` : "/api/v1/merchants", merchant ? "PATCH" : "POST", body)
+      const saved = await merchantRequest<Merchant>(merchant ? `/api/v1/dashboard/merchants/${merchant.id}` : "/api/v1/dashboard/merchants", merchant ? "PATCH" : "POST", body)
       onSaved(saved)
     } catch (error) { setError(unexpected(error)); setPending(false) }
   }

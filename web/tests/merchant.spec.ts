@@ -78,7 +78,7 @@ test("management keeps Merchants and connection choices beyond the first API pag
   await page.request.post("/api/v1/auth/verify", { headers, data: { token: new URL(link).searchParams.get("token") } })
   let latest
   for (let i = 0; i < 101; i++) {
-    const response = await page.request.post(i === 0 ? "/api/v1/onboarding" : "/api/v1/merchants", { headers, data: {
+    const response = await page.request.post(i === 0 ? "/api/v1/onboarding" : "/api/v1/dashboard/merchants", { headers, data: {
       name: `Shop ${i}`, code: `shop-${i}`, provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890",
       qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50",
     } })

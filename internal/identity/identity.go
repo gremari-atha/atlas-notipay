@@ -295,8 +295,15 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, error) 
 	if token == "" || len(token) > 256 {
 		return u, failure(401, "unauthenticated", "Silakan masuk kembali.")
 	}
+	return authenticatedUser(s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM user_sessions s JOIN users u ON u.id=s.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2`, digest(token), s.now().UTC()))
+}
+
+// Both credential types load current account state, including freeze and signed
+// credit balance, through the same account projection on every request.
+func authenticatedUser(row pgx.Row) (User, error) {
+	var u User
 	var frozen bool
-	err := s.pool.QueryRow(ctx, `SELECT u.id,u.email,u.login_method,u.email_verified_at IS NOT NULL,u.onboarding_completed_at IS NOT NULL,u.payments_blocked,u.access_frozen,c.balance FROM user_sessions s JOIN users u ON u.id=s.user_id JOIN credit_accounts c ON c.user_id=u.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>$2`, digest(token), s.now().UTC()).Scan(&u.ID, &u.Email, &u.LoginMethod, &u.EmailVerified, &u.OnboardingComplete, &u.PaymentsBlocked, &frozen, &u.CreditBalance)
+	err := row.Scan(&u.ID, &u.Email, &u.LoginMethod, &u.EmailVerified, &u.OnboardingComplete, &u.PaymentsBlocked, &frozen, &u.CreditBalance)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, failure(401, "unauthenticated", "Silakan masuk kembali.")
 	}

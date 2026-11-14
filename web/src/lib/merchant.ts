@@ -95,7 +95,7 @@ export async function merchantRequest<T>(path: string, method: "POST" | "PATCH",
 export const readMerchantManagement = createServerFn({ method: "GET" }).handler(async (): Promise<{ merchants: Merchant[]; connections: ProviderConnection[] }> => {
   setResponseHeader("Cache-Control", "private, no-store")
   if (!process.env.API_INTERNAL_URL) throw new Error("Konfigurasi belum tersedia.")
-  const [merchants, connections] = await Promise.all(["merchants", "provider-connections"].map(async resource => {
+  const [merchants, connections] = await Promise.all(["dashboard/merchants", "provider-connections"].map(async resource => {
     const items: (Merchant | ProviderConnection)[] = []
     let after = ""
     do {
