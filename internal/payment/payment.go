@@ -18,6 +18,7 @@ import (
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/provider"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -35,9 +36,13 @@ func New(pool *pgxpool.Pool, origin string, now func() time.Time) *Service {
 }
 
 type Input struct {
-	MerchantCode string `json:"merchant_code"`
-	Amount       int64  `json:"amount"`
-	Description  string `json:"description"`
+	MerchantCode string          `json:"merchant_code"`
+	Amount       int64           `json:"amount"`
+	Description  string          `json:"description"`
+	Mode         string          `json:"mode,omitempty"`
+	CallbackURL  string          `json:"callback_url,omitempty"`
+	ReferenceID  string          `json:"reference_id,omitempty"`
+	Metadata     json.RawMessage `json:"metadata,omitempty"`
 }
 
 type Payment struct {
@@ -48,6 +53,9 @@ type Payment struct {
 	OutletFilter     string               `json:"outlet_filter"`
 	Mode             string               `json:"mode"`
 	Description      string               `json:"description"`
+	CallbackURL      string               `json:"callback_url,omitempty"`
+	ReferenceID      string               `json:"reference_id"`
+	Metadata         json.RawMessage      `json:"metadata,omitempty"`
 	Amount           int64                `json:"amount"`
 	UniqueCode       int64                `json:"unique_code"`
 	Total            int64                `json:"total"`
@@ -99,12 +107,19 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	if err := identity.RequireDashboard(user, false); err != nil {
 		return p, false, err
 	}
-	// PostgreSQL jsonb cannot represent U+0000. Reject it before comparing an
-	// intent, so malformed input is a validation error, never a storage outage.
-	if strings.ContainsRune(input.Description, 0) || strings.ContainsRune(input.MerchantCode, 0) {
-		return p, false, failure(400, "validation_error", "Teks pembayaran tidak boleh mengandung karakter NUL.")
+	if input.Mode == "" {
+		input.Mode = "payment_page"
 	}
-	intent, err := json.Marshal(input)
+	if err := input.validateAndNormalize(); err != nil {
+		return p, false, err
+	}
+	// An omitted dashboard mode already meant payment_page before integration
+	// modes existed. Keep that canonical intent compatible with persisted keys.
+	canonical := input
+	if canonical.Mode == "payment_page" {
+		canonical.Mode = ""
+	}
+	intent, err := json.Marshal(canonical)
 	if err != nil {
 		return p, false, err
 	}
@@ -122,6 +137,9 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	if frozen {
 		return p, false, failure(403, "account_frozen", "Akses akun dibekukan.")
 	}
+	if !utf8.ValidString(key) || strings.ContainsRune(key, 0) {
+		return p, false, failure(400, "validation_error", "Idempotency-Key harus UTF-8 tanpa karakter NUL.")
+	}
 	var bound string
 	var same bool
 	err = tx.QueryRow(ctx, `SELECT payment_id,intent=$3::jsonb FROM payment_intents WHERE user_id=$1 AND operation='create_payment' AND key=$2`, user.ID, key, intent).Scan(&bound, &same)
@@ -134,6 +152,10 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 		return p, false, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
+		var storage *pgconn.PgError
+		if errors.As(err, &storage) && (storage.Code == "22P02" || storage.Code == "22003" || storage.Code == "22P05") {
+			return p, false, failure(400, "validation_error", "Metadata tidak dapat direpresentasikan sebagai JSON PostgreSQL.")
+		}
 		return p, false, err
 	}
 	user.EmailVerified, user.OnboardingComplete, user.PaymentsBlocked = verified, onboarded, blocked
@@ -189,7 +211,8 @@ func (s *Service) Create(ctx context.Context, user identity.User, key string, in
 	if err != nil {
 		return p, false, err
 	}
-	p.ID, p.MerchantCode, p.Mode, p.Description, p.Amount, p.UniqueCode = rand.Text(), input.MerchantCode, "payment_page", input.Description, input.Amount, p.Total-input.Amount
+	p.ID, p.MerchantCode, p.Mode, p.Description, p.Amount, p.UniqueCode = rand.Text(), input.MerchantCode, input.Mode, input.Description, input.Amount, p.Total-input.Amount
+	p.CallbackURL, p.ReferenceID, p.Metadata = input.CallbackURL, input.ReferenceID, input.Metadata
 	publicToken := rand.Text()
 	p.PaymentURL = s.origin + "/pay/" + publicToken
 	p.CreatedAt = s.now().UTC().Truncate(time.Microsecond)

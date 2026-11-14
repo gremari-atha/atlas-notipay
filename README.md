@@ -135,7 +135,13 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.example/api/v1/credit-balance
 ```
 
-- Bukti otomatis: `go test -race ./tests -run '^TestAPIKey' -count=1` dan `node web/scripts/test-stack.mjs tests/api-key.spec.ts` menguji beberapa key, isolasi akun, guard, beda jenis credential, nilai negatif, tidak ada readback, restart, salin sekali, dan pencabutan. Operasi pembayaran API tetap tiket berikutnya.
+- Bukti otomatis: `go test -race ./tests -run '^TestAPIKey' -count=1` dan `node web/scripts/test-stack.mjs tests/api-key.spec.ts` menguji beberapa key, isolasi akun, guard, beda jenis credential, nilai negatif, tidak ada readback, restart, salin sekali, dan pencabutan.
+
+### API pembayaran dua mode (tiket 14)
+
+- `POST /api/v1/transactions` dengan Bearer API key dan `Idempotency-Key` menerima `merchant_code`, `amount` integer, dan mode `payment_page` (callback wajib) atau `qris_payload` (callback opsional). Kedua mode memakai domain pembuatan dashboard yang sama tanpa hold Kredit atau HTTP provider. `GET /api/v1/transactions/{id}` membaca hasil terbaru milik pemanggil.
+- Scope idempotensi akun/operasi, bukan API key; retry lintas key, dashboard, dan request bersamaan menghasilkan pembayaran sama dengan snapshot asli dan status terbaru. Kegagalan validasi/rollback tidak mengikat key. Referensi tidak unik dan metadata privat maksimal 4 KiB; lihat [panduan integrasi, retry, dan error](docs/payment-api.md) serta [OpenAPI](docs/openapi.yaml).
+- Halaman publik menampilkan hasil final lima detik sebelum kembali ke callback, dengan tautan **Kembali sekarang**. Pending/verifying tidak redirect; tanpa callback hasil tetap terlihat. Query `transaction_id`/`status` di-encode dan hanya petunjuk tampilan, **bukan bukti pembayaran**; aplikasi integrator wajib memverifikasi melalui API terautentikasi atau webhook bertanda tangan saat tersedia.
 
 ```sh
 docker compose ps

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -168,12 +168,27 @@ export function PublicCheckout({ initial, token }: { initial: PublicPayment; tok
         {checking && <p role="status">Masih memeriksa pembayaran tepat waktu.</p>}
         {payment.status === "expired" && <p role="status">Pembayaran tidak terkonfirmasi dalam batas waktu.</p>}
         {payment.status === "success" && <p role="status">Pembayaran berhasil dikonfirmasi.</p>}
+        {(payment.status === "success" || payment.status === "expired") && payment.return_url && <FinalReturn url={payment.return_url} />}
         {error && <Alert variant="destructive"><AlertTitle>Koneksi terputus</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
         <p className="text-sm text-muted-foreground">Tenggat Atlas tidak menghentikan QRIS di provider. Jika sudah membayar tetapi belum terkonfirmasi, hubungi Merchant; ini bukan kepastian bahwa uang tidak masuk.</p>
         <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Merchant via WhatsApp</a>
       </CardContent>
     </Card>
   </main>
+}
+
+function FinalReturn({ url }: { url: string }) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    setReady(true)
+    const timer = setTimeout(() => window.location.assign(url), 5000)
+    return () => clearTimeout(timer)
+  }, [url])
+  return <div className="flex flex-col items-start gap-3">
+    {ready && <p role="status">Kembali otomatis dalam 5 detik.</p>}
+    <a href={url} className={buttonVariants()} rel="noreferrer">Kembali sekarang</a>
+    <p className="text-sm text-muted-foreground">Status pada URL kembali hanya petunjuk tampilan. Aplikasi Merchant harus memverifikasi hasil melalui API atau webhook bertanda tangan.</p>
+  </div>
 }
 
 export function PaymentDetail({ initial }: { initial: Payment }) {

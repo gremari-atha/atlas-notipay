@@ -10,16 +10,24 @@ import (
 
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
+	"atlas-notipay/internal/payment"
 )
 
 // Integration credentials never fall back to a browser session, even when both
 // are presented. Dashboard configuration has a separate session-only namespace.
-func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity.Service, merchants *merchant.Service, requestID string, fail func(int, string, string)) bool {
-	if r.URL.Path != "/api/v1/merchants" && r.URL.Path != "/api/v1/credit-balance" {
+func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity.Service, merchants *merchant.Service, payments *payment.Service, requestID string, fail func(int, string, string)) bool {
+	const transactions = "/api/v1/transactions"
+	isCreate := r.URL.Path == transactions
+	isDetail := strings.HasPrefix(r.URL.Path, transactions+"/")
+	if r.URL.Path != "/api/v1/merchants" && r.URL.Path != "/api/v1/credit-balance" && !isCreate && !isDetail {
 		return false
 	}
-	if r.Method != "GET" {
-		w.Header().Set("Allow", "GET")
+	method := "GET"
+	if isCreate {
+		method = "POST"
+	}
+	if r.Method != method {
+		w.Header().Set("Allow", method)
 		fail(405, "method_not_allowed", "Metode HTTP tidak didukung.")
 		return true
 	}
@@ -35,8 +43,22 @@ func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity
 		err = identity.RequireDashboard(u, false)
 	}
 	var data any
+	status := http.StatusOK
 	if err == nil {
-		if r.URL.Path == "/api/v1/credit-balance" {
+		if isCreate {
+			var input payment.Input
+			if decode(w, r, &input) != nil {
+				fail(400, "validation_error", "Kirim Merchant, Nominal pokok, dan mode sebagai JSON.")
+				return true
+			}
+			var created bool
+			data, created, err = payments.CreateIntegration(ctx, u, r.Header.Get("Idempotency-Key"), input)
+			if created {
+				status = http.StatusCreated
+			}
+		} else if isDetail {
+			data, err = payments.Read(ctx, u.ID, strings.TrimPrefix(r.URL.Path, transactions+"/"))
+		} else if r.URL.Path == "/api/v1/credit-balance" {
 			data = struct {
 				Balance int64 `json:"balance"`
 			}{u.CreditBalance}
@@ -63,6 +85,7 @@ func serveIntegration(w http.ResponseWriter, r *http.Request, accounts *identity
 		}
 		return true
 	}
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 	return true
 }

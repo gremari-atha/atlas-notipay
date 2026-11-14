@@ -3,15 +3,19 @@ import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/serve
 import { AuthError } from "@/lib/session"
 import type { ProviderConnection } from "@/lib/merchant"
 
+type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string]: JSONValue }
+
 export type PublicPayment = {
   merchant_name: string; description: string; whatsapp: string
   amount: number; unique_code: number; total: number; qris_payload: string
   created_at: string; expires_at: string; checking_ends_at: string
   status: "pending" | "verifying" | "success" | "expired"; status_version: number; server_now: string
+  return_url?: string
 }
 export type Payment = PublicPayment & {
-  id: string; merchant_code: string; outlet_filter: string; mode: "payment_page"
+  id: string; merchant_code: string; outlet_filter: string; mode: "payment_page" | "qris_payload"
   rate_percent: string; fee: number; payment_url: string
+  callback_url?: string; reference_id: string; metadata?: { [key: string]: JSONValue }
   provider_evidence?: ProviderEvidence
   connection?: ProviderConnection
 }

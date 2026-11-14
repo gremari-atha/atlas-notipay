@@ -14,10 +14,11 @@ test("synthetic provider settlement updates the payer and persists evidence and 
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
   const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Settlement", code: "settlement", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "synthetic-only-not-shopee", whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })
   const merchant = (await onboarded.json()).data
-  const created = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "settlement", amount: 25100 } })
+  const created = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "settlement", amount: 25100, callback_url: `${process.env.TEST_ORIGIN}/callback-fixture?order=settled` } })
   const payment = (await created.json()).data
   const context = await browser.newContext()
   const payer = await context.newPage()
+  await payer.route("**/callback-fixture?**", route => route.fulfill({ contentType: "text/html", body: "<h1>Aplikasi Merchant</h1>" }))
   try {
     await payer.goto(payment.payment_url)
     await expect(payer.getByRole("img", { name: "QRIS pembayaran" })).toBeVisible()
@@ -33,6 +34,12 @@ test("synthetic provider settlement updates the payer and persists evidence and 
     await expect(payer.getByRole("img", { name: "QRIS pembayaran" })).toHaveCount(0)
     await payer.reload()
     await expect(payer.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible()
+    const back = payer.getByRole("link", { name: "Kembali sekarang", exact: true })
+    const returned = new URL((await back.getAttribute("href"))!)
+    expect(returned.searchParams.get("status")).toBe("success")
+    expect(returned.searchParams.get("transaction_id")).toBe(payment.id)
+    await back.click()
+    await expect(payer.getByRole("heading", { name: "Aplikasi Merchant" })).toBeVisible()
     await page.goto(`/transaksi/${payment.id}`)
     await expect(page.getByText(id, { exact: true })).toBeVisible()
     await expect(page.getByText("Bukti uji sintetis — bukan verifikasi Shopee", { exact: true })).toBeVisible()
@@ -149,4 +156,51 @@ test("a real overdue payment reaches an unconfirmed public result without login"
   const status = await page.request.get(`/api/v1/public/payments/${token}`)
   expect((await status.json()).data.status).toBe("expired")
   expect(await page.content()).not.toContain("uang pasti tidak")
+  await expect(page.getByRole("link", { name: "Kembali sekarang" })).toHaveCount(0)
+})
+
+test("a persisted final result stays visible for five seconds before an encoded callback", async ({ page }) => {
+  test.skip(!process.env.TEST_CALLBACK_PAYMENT_URL, "Requires overdue callback fixture")
+  await page.route("**/callback-fixture?**", route => route.fulfill({ contentType: "text/html", body: "<h1>Aplikasi Merchant</h1>" }))
+  await page.clock.install({ time: new Date("2040-01-01T00:00:00Z") })
+  await page.clock.pauseAt(new Date("2040-01-01T00:00:01Z"))
+  await page.goto(process.env.TEST_CALLBACK_PAYMENT_URL!)
+  await expect(page.getByText("Pembayaran tidak terkonfirmasi dalam batas waktu.", { exact: true })).toBeVisible()
+  const back = page.getByRole("link", { name: "Kembali sekarang", exact: true })
+  await expect(back).toBeVisible()
+  // Wait for hydration's effect while timers remain paused, then tick exactly.
+  await expect(page.getByText("Kembali otomatis dalam 5 detik.", { exact: true })).toBeVisible()
+  const href = new URL((await back.getAttribute("href"))!)
+  expect(href.searchParams.get("order")).toBe("a&b=+ 界")
+  expect(href.searchParams.getAll("tag")).toEqual(["one", "two"])
+  expect(href.searchParams.getAll("status")).toEqual(["expired"])
+  expect(href.searchParams.getAll("transaction_id")).toEqual([process.env.TEST_CALLBACK_PAYMENT_ID])
+  await page.clock.runFor(4000)
+  await expect(page).toHaveURL(process.env.TEST_CALLBACK_PAYMENT_URL!)
+  await page.clock.runFor(1000)
+  await expect(page).toHaveURL(href.toString())
+  await expect(page.getByRole("heading", { name: "Aplikasi Merchant" })).toBeVisible()
+})
+
+test("payer can return immediately after seeing a persisted final result", async ({ page }) => {
+  test.skip(!process.env.TEST_CALLBACK_PAYMENT_URL, "Requires overdue callback fixture")
+  await page.route("**/callback-fixture?**", route => route.fulfill({ contentType: "text/html", body: "<h1>Aplikasi Merchant</h1>" }))
+  await page.goto(process.env.TEST_CALLBACK_PAYMENT_URL!)
+  await expect(page.getByText("Pembayaran tidak terkonfirmasi dalam batas waktu.", { exact: true })).toBeVisible()
+  await page.getByRole("link", { name: "Kembali sekarang", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Aplikasi Merchant" })).toBeVisible()
+})
+
+test("pending and verifying checkout never redirect even if a stale transport includes a return URL", async ({ page }) => {
+  test.skip(!process.env.TEST_PENDING_CALLBACK_PAYMENT_URL, "Requires pending callback fixture")
+  const checkout = process.env.TEST_PENDING_CALLBACK_PAYMENT_URL!
+  const path = `/api/v1/public/payments/${checkout.split("/").pop()}`
+  const actual = (await (await page.request.get(path)).json()).data
+  await page.clock.install()
+  await page.route(`**${path}`, route => route.fulfill({ json: { data: { ...actual, status: "verifying", status_version: 2, qris_payload: "", return_url: `${process.env.TEST_ORIGIN}/callback-fixture?status=success` } } }))
+  await page.goto(checkout)
+  await expect(page.getByText("Masih memeriksa pembayaran tepat waktu.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Kembali sekarang" })).toHaveCount(0)
+  await page.clock.runFor(10000)
+  await expect(page).toHaveURL(checkout)
 })

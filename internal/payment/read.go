@@ -2,6 +2,7 @@ package payment
 
 import (
 	"context"
+	"net/url"
 	"time"
 )
 
@@ -41,16 +42,39 @@ type PublicPayment struct {
 	Status         string    `json:"status"`
 	StatusVersion  int       `json:"status_version"`
 	ServerNow      time.Time `json:"server_now"`
+	ReturnURL      string    `json:"return_url,omitempty"`
 }
 
 func (s *Service) Public(ctx context.Context, token string) (PublicPayment, error) {
 	p, err := scan(s.pool.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payments WHERE public_token=$1`, token))
+	if err != nil {
+		return PublicPayment{}, err
+	}
 	now := s.now().UTC()
 	qris := ""
 	if p.Status == "pending" && now.Before(p.ExpiresAt) {
 		qris = p.QRISPayload
 	}
-	return PublicPayment{p.MerchantName, p.Description, p.WhatsApp, p.Amount, p.UniqueCode, p.Total, qris, p.CreatedAt, p.ExpiresAt, p.CheckingEndsAt, p.Status, p.StatusVersion, now}, err
+	public := PublicPayment{
+		MerchantName: p.MerchantName, Description: p.Description, WhatsApp: p.WhatsApp,
+		Amount: p.Amount, UniqueCode: p.UniqueCode, Total: p.Total, QRISPayload: qris,
+		CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt, CheckingEndsAt: p.CheckingEndsAt,
+		Status: p.Status, StatusVersion: p.StatusVersion, ServerNow: now,
+	}
+	if p.CallbackURL != "" && (p.Status == "success" || p.Status == "expired") {
+		// Only navigation hints are public. Never append private metadata, reference
+		// or credentials, and replace caller-supplied hints instead of duplicating.
+		u, err := url.Parse(p.CallbackURL)
+		if err != nil {
+			return PublicPayment{}, err
+		}
+		query := u.Query()
+		query.Set("transaction_id", p.ID)
+		query.Set("status", p.Status)
+		u.RawQuery = query.Encode()
+		public.ReturnURL = u.String()
+	}
+	return public, nil
 }
 
 type Event struct {

@@ -1,22 +1,79 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.13.0
+  version: 0.14.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
     token/TOTP login, one-hour opaque sessions and secret-free recovery audit.
     All responses have Cache-Control no-store and X-Request-ID; errors repeat that
-    identifier. POST requests require the exact configured APP_ORIGIN in Origin,
+    identifier. Session-authenticated POST requests require the exact configured APP_ORIGIN in Origin,
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
     The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
     A controlled live payment of Atlas-converted QRIS is still required before general collection;
-    HTTP fixtures are not live verification. Named API keys authenticate the two
-    integration read operations; dashboard Merchant management uses /dashboard/merchants.
+    HTTP fixtures are not live verification. Named API keys authenticate integration
+    payment creation/detail and Merchant/Kredit reads; no Origin is required for Bearer
+    operations. Dashboard Merchant management uses /dashboard/merchants.
     QRIS image decoding is local to the browser. Webhook delivery is a later ticket.
 paths:
+  /api/v1/transactions:
+    post:
+      operationId: createIntegrationPayment
+      summary: Create hosted checkout or a QRIS payload through the shared payment domain
+      description: |
+        Requires a current API key, verified/onboarded unfrozen owner. New creation
+        checks payment block, Merchant ownership/readiness, current Kredit and the
+        same half-up fee, channel bounds and connection-wide allocator as dashboard.
+        No hold/deduction or provider HTTP. Payment, allocation, initial event, jobs
+        and idempotency binding commit atomically. payment_page requires callback_url;
+        qris_payload does not. No Origin header required; cookies do not authenticate.
+        Idempotency-Key is a nonblank case-sensitive string, max 128 characters,
+        scoped to account + create_payment, NOT the API key. Another active key and
+        the dashboard share its scope. Canonical intent compares all input fields,
+        ignoring JSON property order (including metadata), not current tariff/config.
+        Concurrent identical retries return one payment; different intent is 409.
+        Validation/rollback does not consume the key. Retry returns latest status
+        with original snapshots/expiry, skipping new-creation balance/readiness/block
+        checks, never authentication/revocation/ownership/freeze. Bindings last as long
+        as the payment. After response loss/503 retry the same key, not a new key.
+        See docs/payment-api.md for retry and callback security guidance.
+      security: [{ integrationKey: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IntegrationPaymentInput' }
+      responses:
+        '201': { $ref: '#/components/responses/Payment' }
+        '200': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/transactions/{id}:
+    get:
+      operationId: readIntegrationPayment
+      summary: Read the current owned payment status and original snapshot without provider access
+      description: |
+        Same Bearer authentication, live revocation and account guards as creation.
+        Payment blocks/insufficient Kredit/unready Merchants do not prevent reads.
+        Foreign and absent IDs both return not_found. Metadata is private to the
+        owner. Saved QRIS is historical, not permission to display after expiry.
+      security: [{ integrationKey: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/merchants:
     get:
       operationId: listIntegrationMerchants
@@ -842,6 +899,10 @@ paths:
                 merchant_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
                 amount: { type: integer, minimum: 1, maximum: 10000000, description: Principal in whole IDR. }
                 description: { type: string, maxLength: 255, default: '', description: Optional public plain text. }
+                mode: { type: string, enum: [payment_page, qris_payload], default: payment_page }
+                callback_url: { type: string, format: uri, description: Optional for dashboard hosted checkout; same URL validation as integration. }
+                reference_id: { type: string, maxLength: 128, default: '' }
+                metadata: { type: object, additionalProperties: true, description: 'Optional private object, maximum 4096 compact UTF-8 JSON bytes; never public.' }
       responses:
         '201': { $ref: '#/components/responses/Payment' }
         '200': { $ref: '#/components/responses/Payment' }
@@ -908,6 +969,12 @@ paths:
         polls every 10s while visible/active, refreshes on return and stops on final.
         Worker deadlines are persistent and independent of browsers and account
         blocks/freezes. Expired means unconfirmed, not proof money never arrived.
+        With a saved callback, final success/expired includes return_url: preserve
+        existing query and replace transaction_id/status with correctly encoded hints.
+        Never append private metadata/reference/credentials. Checkout shows the final
+        result for 5s then redirects, with a return-now link. No callback means it
+        stays on the result; pending/verifying never redirects. Query values are NOT
+        payment evidence: verify using an authenticated status read or signed webhook.
       responses:
         '200':
           description: Public payment snapshot with server time
@@ -1056,6 +1123,12 @@ components:
       name: atlas_session
       description: Opaque seven-day PostgreSQL session; HttpOnly, Path=/, SameSite=Lax, host-only and Secure when APP_ORIGIN is HTTPS.
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+      description: Nonblank case-sensitive account/create_payment key, not API-key scoped. Retry the same intent after response loss; conflicting intent returns 409.
     Origin:
       name: Origin
       in: header
@@ -1075,6 +1148,21 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    IntegrationPaymentInput:
+      type: object
+      additionalProperties: false
+      required: [merchant_code, amount, mode]
+      properties:
+        merchant_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        amount: { type: integer, minimum: 1, maximum: 10000000, description: Principal in integer IDR; total including unique code cannot exceed channel limit. }
+        mode: { type: string, enum: [payment_page, qris_payload] }
+        callback_url: { type: string, format: uri, maxLength: 2048, description: 'Absolute HTTP/HTTPS URL without credentials/control characters/fragment; valid browser host/port and encoded query. Required for API payment_page, optional for qris_payload. Maximum 2048 UTF-8 bytes.' }
+        reference_id: { type: string, maxLength: 128, default: '', description: Private correlation reference; NOT unique. }
+        description: { type: string, maxLength: 255, default: '', description: Public plain text. }
+        metadata: { type: object, additionalProperties: true, description: Optional private object; at most 4096 bytes compact UTF-8 JSON without HTML escaping. No NUL in keys/values. Explicit null/array/string rejected. }
+      allOf:
+        - if: { properties: { mode: { const: payment_page } } }
+          then: { required: [callback_url], properties: { callback_url: { minLength: 1 } } }
     APIKey:
       type: object
       required: [id, name, prefix, created_at, revoked_at]
@@ -1111,6 +1199,7 @@ components:
         status: { type: string, enum: [pending, verifying, success, expired] }
         status_version: { type: integer, minimum: 1 }
         server_now: { type: string, format: date-time }
+        return_url: { type: string, format: uri, description: 'Only on final public results with callback. Preserves query and replaces transaction_id/status. Navigation hints only, never proof. Checkout shows result for 5 seconds then redirects, with an immediate return link; never redirects pending/verifying.' }
     Payment:
       allOf:
         - { $ref: '#/components/schemas/PublicPayment' }
@@ -1120,7 +1209,10 @@ components:
             id: { type: string }
             merchant_code: { type: string }
             outlet_filter: { type: string }
-            mode: { const: payment_page }
+            mode: { type: string, enum: [payment_page, qris_payload] }
+            callback_url: { type: string, format: uri, description: Private saved callback when provided. }
+            reference_id: { type: string, maxLength: 128 }
+            metadata: { type: object, additionalProperties: true, description: 'Original private metadata, never exposed on public checkout.' }
             rate_percent: { type: string, description: Exact decimal percentage at creation. }
             fee: { type: integer, format: int64, description: Half-up principal times tariff; no hold or deduction at creation/expiry. }
             payment_url: { type: string, format: uri }
