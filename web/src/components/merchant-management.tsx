@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
+import { QRISInput } from "@/components/qris-input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { AuthError } from "@/lib/session"
 import { merchantFormBody, merchantRequest, type Merchant, type ProviderConnection } from "@/lib/merchant"
@@ -65,8 +65,11 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
   const [connection, setConnection] = useState(merchant?.connection.id ?? "")
   const [error, setError] = useState<AuthError | null>(null)
   const [pending, setPending] = useState(false)
+  const [qrisBlocked, setQRISBlocked] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const values = new FormData(event.currentTarget)
+    event.preventDefault()
+    if (pending || qrisBlocked) return
+    const values = new FormData(event.currentTarget)
     setPending(true); setError(null)
     try {
       const body = merchantFormBody(values, !!merchant)
@@ -90,11 +93,12 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
     <CardContent><form id="merchant-form" onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
       {error && <Alert variant="destructive"><AlertTitle>Merchant belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
       {fields.map(field => {
+        if (field.name === "qris_payload") return <QRISInput key={field.name} initialValue={field.value} disabled={pending || locked} fieldError={error?.fields.qris_payload} onBlockedChange={setQRISBlocked} />
         const invalid = !!error?.fields[field.name]
         const props = { id: `merchant-${field.name}`, name: field.name, defaultValue: field.value, required: field.required, readOnly: field.readOnly, disabled: pending || field.locked, maxLength: field.max, "aria-invalid": invalid, "aria-describedby": invalid ? `merchant-${field.name}-error` : undefined }
         return <Field key={field.name} data-invalid={invalid} data-disabled={pending || field.locked}>
           <FieldLabel htmlFor={props.id}>{field.label}</FieldLabel>
-          {field.name === "qris_payload" ? <Textarea {...props} rows={4} spellCheck={false} /> : <Input {...props} type={field.type ?? "text"} inputMode={field.numeric ? "numeric" : undefined} />}
+          <Input {...props} type={field.type ?? "text"} inputMode={field.numeric ? "numeric" : undefined} />
           {field.name === "outlet_filter" && <FieldDescription>Kosong menerima semua outlet. Jika terisi harus cocok persis dengan nama outlet, bukan substring.</FieldDescription>}
           {invalid && <FieldError id={`merchant-${field.name}-error`}>{error!.fields[field.name]}</FieldError>}
         </Field>
@@ -115,7 +119,7 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
       {locked && <p>QRIS, koneksi, dan filter outlet tidak dapat diganti selama ada transaksi aktif. Backend memeriksa kembali penguncian ini.</p>}
     </FieldGroup></form></CardContent>
     <CardFooter className="flex flex-wrap gap-3">
-      <Button type="submit" form="merchant-form" disabled={pending}>{pending ? "Menyimpan…" : merchant ? "Simpan perubahan" : "Simpan Merchant"}</Button>
+      <Button type="submit" form="merchant-form" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : merchant ? "Simpan perubahan" : "Simpan Merchant"}</Button>
       <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Batal</Button>
     </CardFooter>
   </Card>

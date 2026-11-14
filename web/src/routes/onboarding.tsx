@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
+import { QRISInput } from "@/components/qris-input"
 import { AuthError, requireAccount } from "@/lib/session"
 import { saveFirstMerchant } from "@/lib/merchant"
 
@@ -22,8 +22,10 @@ function Onboarding() {
   const { user } = Route.useRouteContext()
   const [error, setError] = useState<AuthError | null>(null)
   const [pending, setPending] = useState(false)
+  const [qrisBlocked, setQRISBlocked] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending || qrisBlocked) return
     const values = new FormData(event.currentTarget)
     setPending(true)
     setError(null)
@@ -42,7 +44,7 @@ function Onboarding() {
   const fields = [
     { name: "name", label: "Nama Merchant", help: "Nama usaha yang ditampilkan kepada Pembayar.", max: 100, required: true },
     { name: "code", label: "Kode Merchant", help: "Identitas tetap: 1–64 huruf/angka, minus, atau underscore. Unik dalam akun dan tidak dapat diubah.", max: 64, required: true },
-    { name: "qris_payload", label: "QRIS statis (teks)", help: "Tempel payload asli lengkap, termasuk CRC. Harus QRIS Indonesia dalam IDR; QRIS dinamis dan gambar belum didukung.", max: 4096, required: true },
+    { name: "qris_payload" },
     { name: "provider_token", label: "Token ShopeePay", help: "Token disimpan terenkripsi. Penyimpanan tidak menguji akses atau membuktikan kepemilikan QRIS.", type: "password", max: 8192, required: true },
     { name: "outlet_filter", label: "Filter outlet (opsional)", help: "Kosong berarti semua outlet. Jika diisi, nama/identitas outlet harus cocok persis, bukan sebagian.", max: 255 },
     { name: "unique_code_min", label: "Minimum Kode unik", help: "Batas inklusif, bilangan bulat paling kecil 0.", value: "0", numeric: true, required: true },
@@ -64,16 +66,17 @@ function Onboarding() {
           <FieldGroup>
             {error && <Alert variant="destructive"><AlertTitle>Merchant belum tersimpan</AlertTitle><AlertDescription>{error.message}{error.code === "network_error" && <a href="/onboarding" className="underline">Periksa status dengan memuat ulang</a>}</AlertDescription></Alert>}
             {fields.map(field => {
+              if (field.name === "qris_payload") return <QRISInput key={field.name} disabled={pending} fieldError={error?.fields.qris_payload} onBlockedChange={setQRISBlocked} />
               const invalid = !!error?.fields[field.name]
               const props = { id: field.name, name: field.name, required: !!field.required, maxLength: field.max, defaultValue: field.value, "aria-invalid": invalid, "aria-describedby": `${field.name}-help${invalid ? ` ${field.name}-error` : ""}` }
               return <Field key={field.name} data-invalid={invalid}>
                 <FieldLabel htmlFor={field.name}>{field.label}</FieldLabel>
-                {field.name === "qris_payload" ? <Textarea {...props} rows={4} spellCheck={false} /> : <Input {...props} type={field.type ?? "text"} inputMode={field.numeric ? "numeric" : undefined} autoComplete={field.type === "password" ? "new-password" : "off"} />}
+                <Input {...props} type={field.type ?? "text"} inputMode={field.numeric ? "numeric" : undefined} autoComplete={field.type === "password" ? "new-password" : "off"} />
                 <FieldDescription id={`${field.name}-help`}>{field.help}</FieldDescription>
                 {invalid && <FieldError id={`${field.name}-error`}>{error!.fields[field.name]}</FieldError>}
               </Field>
             })}
-            <Button type="submit" disabled={pending}>{pending ? "Menyimpan…" : "Simpan Merchant & buka dashboard"}</Button>
+            <Button type="submit" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : "Simpan Merchant & buka dashboard"}</Button>
           </FieldGroup>
         </form>
       </CardContent>
