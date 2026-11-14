@@ -111,11 +111,17 @@ Authorization: Bearer <API_KEY>
 ```
 
 Response: `200 {"data":{"items":[...],"next_cursor":"..."}}`.
-All nonempty filters combine with AND: `merchant_code`, `status`, `id`,
+All nonempty filters combine with AND: `kind`, `merchant_code`, `status`, `id`,
 `reference_id`, `created_from` (inclusive) and `created_before` (exclusive).
 Times filter **creation**, accept RFC 3339 with a timezone, and must form a
 nonempty interval. URL-encode references/timestamps. References match exactly,
 are case-sensitive and may return several payment attempts.
+
+`kind=payment` selects customer payments; `kind=credit_purchase` selects Kredit
+purchases. Omit it to include both. `status=active` includes both `pending` and
+`verifying`; it is a read filter, not a new stored payment status. Dashboard
+summary links use `kind=payment&status=active` or `kind=payment&status=success`
+so their results reconcile without counting purchases as customer revenue.
 
 `limit` defaults to 50, allowed 1–100. Items sort by `(created_at,id)` descending.
 Send the returned `next_cursor` unchanged with the same filters for continuation;

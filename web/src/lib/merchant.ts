@@ -37,6 +37,18 @@ export type Dashboard = {
   merchants: Merchant[]
   payments: Payment[]
   credits: CreditHistory
+  summary: DashboardSummary
+}
+
+export type DashboardSummary = {
+  balance_exact: string
+  payment_count: number
+  active_count: number
+  success_count: number
+  success_amount_exact: string
+  success_total_exact: string
+  problem_connection_count: number
+  active_merchant_count: number
 }
 
 export const readDashboard = createServerFn({ method: "GET" }).handler(async (): Promise<Dashboard> => {

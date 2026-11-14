@@ -1,16 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 import { AccountUnavailable, LogoutButton } from "@/components/account"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { readDashboard } from "@/lib/merchant"
+import { readDashboard, type Dashboard as DashboardData } from "@/lib/merchant"
+import { Button } from "@/components/ui/button"
 import { requireAccount } from "@/lib/session"
 import { connectionStatus, ProviderConnectionDetail } from "@/components/provider-connection"
+import { DashboardSummary } from "@/components/dashboard-summary"
 
 export const Route = createFileRoute("/dashboard")({
   beforeLoad: () => requireAccount("/dashboard"),
   loader: () => readDashboard(),
+  pendingComponent: () => <main id="main" className="page-section"><p role="status">Memuat ringkasan dashboard…</p></main>,
   headers: () => ({ "Cache-Control": "private, no-store" }),
   head: () => ({ meta: [{ title: "Dashboard — Atlas Notipay" }] }),
   errorComponent: AccountUnavailable,
@@ -21,7 +25,33 @@ const entryKind: Record<string, string> = { registration_bonus: "Bonus registras
 const number = (value: number | string) => (typeof value === "string" ? BigInt(value) : value).toLocaleString("id-ID")
 
 function Dashboard() {
-  const { user, merchants, credits, payments } = Route.useLoaderData()
+  const initial = Route.useLoaderData()
+  const [data, setData] = useState<DashboardData | null>(initial)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => { setData(initial) }, [initial])
+  async function refresh() {
+    setPending(true); setError(""); setData(null)
+    try {
+      const response = await fetch("/api/v1/dashboard", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(10000) })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.error?.message ?? "Dashboard belum tersedia atau akses akun dibatasi.")
+      setData(body.data)
+    } catch (caught) {
+      setError(caught instanceof Error && caught.name === "Error" ? caught.message : "Koneksi bermasalah. Coba muat dashboard lagi; ini bukan ringkasan kosong.")
+    } finally { setPending(false) }
+  }
+  if (!data) return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
+    <h1 className="section-heading">Dashboard</h1>
+    {pending && <p role="status">Memuat ringkasan dashboard…</p>}
+    {error && <Alert variant="destructive"><AlertTitle>Ringkasan belum dapat dimuat</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+    <Button className="self-start" disabled={pending} onClick={() => void refresh()}>Coba muat dashboard lagi</Button>
+  </main>
+  return <DashboardContent data={data} onRefresh={() => void refresh()} />
+}
+
+function DashboardContent({ data, onRefresh }: { data: DashboardData; onRefresh: () => void }) {
+  const { user, merchants, credits, payments, summary } = data
   return <main id="main" className="page-section grid gap-8 lg:grid-cols-5">
     <aside className="flex min-w-0 flex-col items-start gap-5">
       <p className="eyebrow">RUANG PENGGUNA</p>
@@ -34,18 +64,16 @@ function Dashboard() {
     </aside>
     <div className="flex min-w-0 flex-col gap-6 lg:col-span-4">
       <section id="ringkasan" className="flex flex-col gap-3">
-        <p className="eyebrow">KONFIGURASI TERSIMPAN</p><h1 className="section-heading">Dashboard</h1>
+        <p className="eyebrow">AKTIVITAS ANDA</p><h1 className="section-heading">Dashboard</h1>
         <p>Merchant pertama Anda sudah tersimpan. Akses dashboard tetap tersedia jika koneksi bermasalah atau Merchant diarsipkan.</p>
+        <Button variant="outline" className="self-start" onClick={onRefresh}>Perbarui dashboard</Button>
       </section>
-      <Card>
-        <CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan dari akun Anda, bukan dana yang dapat dicairkan.</CardDescription></CardHeader>
-        <CardContent><strong data-testid="credit-balance">{number(credits.balance_exact)} Kredit</strong></CardContent>
-      </Card>
+      <DashboardSummary summary={summary} />
       <section id="pembayaran" className="flex min-w-0 flex-col gap-4" aria-labelledby="payments-heading">
         <h2 id="payments-heading" className="font-heading text-xl font-semibold">Pembayaran terbaru</h2>
-        <p className="text-sm text-muted-foreground">Hingga 50 pembayaran terbaru, termasuk hasil final. Detail dan link dibaca dari penyimpanan, bukan browser.</p>
+        <p className="text-sm text-muted-foreground">Hingga 50 pembayaran terbaru, termasuk pembelian Kredit dan hasil final. Pratinjau ini bukan dasar angka ringkasan pembayaran pelanggan. <Link to="/transaksi" className="underline">Lihat seluruh riwayat transaksi</Link>.</p>
         {payments.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Belum ada pembayaran</EmptyTitle><EmptyDescription>Payment link yang Anda buat akan tersimpan di sini.</EmptyDescription></EmptyHeader><EmptyContent><Link to="/transaksi/baru" className="underline">Buat payment link pertama</Link></EmptyContent></Empty> : <ul className="flex flex-col gap-3">{payments.map(payment => <li key={payment.id}><Card>
-          <CardHeader><CardTitle>{payment.merchant_name} · Rp{number(payment.total)}</CardTitle><CardDescription>{payment.status} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
+          <CardHeader><CardTitle>{payment.merchant_name} · Total pembayaran Rp{number(payment.total)}</CardTitle><CardDescription>{payment.kind === "credit_purchase" ? "Pembelian Kredit" : "Pembayaran pelanggan"} · {payment.status} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
           <CardContent><Link to="/transaksi/$id" params={{ id: payment.id }} className="underline">Detail pembayaran <span className="break-all">{payment.id}</span></Link></CardContent>
         </Card></li>)}</ul>}
       </section>
@@ -63,6 +91,8 @@ function Dashboard() {
             </dl>
             <p className="text-sm text-muted-foreground">Token dan secret webhook disimpan terenkripsi dan disamarkan. Status koneksi bukan verifikasi kepemilikan QRIS.</p>
             <ProviderConnectionDetail connection={merchant.connection} />
+            <Link to="/merchant" hash={`merchant-${merchant.id}`} className="underline">Kelola Merchant {merchant.code}</Link>
+            {(merchant.connection.status === "temporary_failure" || merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="underline">Periksa koneksi {merchant.code}</Link>}
           </CardContent>
         </Card>)}
       </section>

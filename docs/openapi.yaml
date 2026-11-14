@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.24.0
+  version: 0.25.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -1525,8 +1525,14 @@ paths:
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/dashboard:
     get:
-      summary: Guarded account, Merchant and Kredit history projection
-      description: Requires verified email, completed onboarding and unfrozen access. Payment blocks do not hide history.
+      summary: Guarded account, all-time customer-payment summary and bounded history previews
+      description: |
+        Requires verified email, completed onboarding and unfrozen access; API keys and
+        Admin sessions do not substitute for a user session. Payment blocks, negative
+        Kredit and archiving the last Merchant do not hide the summary. Aggregation is
+        performed in PostgreSQL across all owned customer payments, including archived
+        Merchants; credit purchases are excluded. No provider HTTP or polling work is
+        triggered. No period filter. See dashboard-summary.md for reconciliation.
       security: [{ userSession: [] }]
       responses:
         '200':
@@ -1538,12 +1544,13 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [user, merchants, credits, payments]
+                    required: [user, merchants, credits, payments, summary]
                     properties:
                       user: { $ref: '#/components/schemas/Account' }
                       merchants: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/Merchant' } }
                       credits: { $ref: '#/components/schemas/CreditHistory' }
                       payments: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Payment' }, description: Newest first by created_at and ID. }
+                      summary: { $ref: '#/components/schemas/DashboardSummary' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
@@ -1955,7 +1962,8 @@ components:
     HistoryStatus:
       name: status
       in: query
-      schema: { type: string, enum: ['', pending, verifying, success, expired] }
+      schema: { type: string, enum: ['', active, pending, verifying, success, expired] }
+      description: Active combines pending and verifying; it is not a stored status.
     HistoryFrom:
       name: created_from
       in: query
@@ -2056,6 +2064,19 @@ components:
         delta: { type: integer }
         ledger_id: { type: string }
         created_at: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required: [balance_exact, payment_count, active_count, success_count, success_amount_exact, success_total_exact, problem_connection_count, active_merchant_count]
+      properties:
+        balance_exact: { type: string, pattern: '^-?[0-9]+$', description: Signed current Kredit balance including all ledger sources. }
+        payment_count: { type: integer, minimum: 0, description: All owned customer payments regardless of status or Merchant archive. }
+        active_count: { type: integer, minimum: 0, description: Customer payments stored as pending or verifying. }
+        success_count: { type: integer, minimum: 0, description: Successful customer payments only. }
+        success_amount_exact: { type: string, pattern: '^[0-9]+$', description: Successful principal in IDR without unique codes. }
+        success_total_exact: { type: string, pattern: '^[0-9]+$', description: Successful total in IDR including unique codes. }
+        problem_connection_count: { type: integer, minimum: 0, description: Distinct owned connections with temporary_failure or credentials_rejected status or an unresolved credential incident; includes archived Merchants and excludes Atlas connections. }
+        active_merchant_count: { type: integer, minimum: 0, description: Owned unarchived Merchants; not a claim that provider access is healthy. }
     UserNotification:
       type: object
       required: [id, kind, title, body, link, created_at, read_at, object_state]

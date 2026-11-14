@@ -11,13 +11,18 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { rupiah, statusLabel } from "@/components/payment"
 import type { Payment } from "@/lib/payment"
 
-type FilterName = "merchant_code" | "id" | "reference_id" | "status" | "created_from" | "created_before"
+type FilterName = "kind" | "merchant_code" | "id" | "reference_id" | "status" | "created_from" | "created_before"
 type Filters = Partial<Record<FilterName, string>>
 type PaymentPage = { items: Payment[]; next_cursor: string }
-const labels: Record<string, string> = { merchant_code: "Merchant", status: "Status", id: "ID transaksi", reference_id: "Reference ID", created_from: "Dibuat sejak", created_before: "Dibuat sebelum" }
-const statusNames = new Map(Object.entries(statusLabel))
+const labels: Record<string, string> = { kind: "Jenis transaksi", merchant_code: "Merchant", status: "Status", id: "ID transaksi", reference_id: "Reference ID", created_from: "Dibuat sejak", created_before: "Dibuat sebelum" }
+const historyStatus = { active: "Aktif (menunggu dan pengecekan)", ...statusLabel }
+const statusNames = new Map(Object.entries(historyStatus))
+const kindNames = new Map([["payment", "Pembayaran pelanggan"], ["credit_purchase", "Pembelian Kredit"]])
 
-export function PaymentHistory() {
+export function PaymentHistory({ initialFilters = {} }: { initialFilters?: Pick<Filters, "kind" | "status"> }) {
+  const { kind = "", status = "" } = initialFilters
+  const [selectedKind, setSelectedKind] = useState(kind)
+  const [selectedStatus, setSelectedStatus] = useState(status)
   const [page, setPage] = useState<PaymentPage | null>(null)
   const [filters, setFilters] = useState<Filters>({})
   const [cursors, setCursors] = useState([""])
@@ -41,13 +46,20 @@ export function PaymentHistory() {
       if (!controller.signal.aborted) setError(caught instanceof Error && caught.name === "Error" ? caught.message : "Koneksi bermasalah. Coba muat riwayat lagi; ini bukan daftar kosong.")
     } finally { if (!controller.signal.aborted) setPending(false) }
   }
-  useEffect(() => { void load({}, [""]); return () => request.current?.abort() }, [])
+  useEffect(() => {
+    setSelectedKind(kind); setSelectedStatus(status)
+    const initial: Filters = {}
+    if (kind) initial.kind = kind
+    if (status) initial.status = status
+    void load(initial, [""])
+    return () => request.current?.abort()
+  }, [kind, status])
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values: Filters = {}
     const data = new FormData(event.currentTarget)
-    for (const key of ["merchant_code", "id", "reference_id", "status"] as const) {
+    for (const key of ["kind", "merchant_code", "id", "reference_id", "status"] as const) {
       const value = data.get(key)
       if (typeof value === "string" && value !== "") values[key] = value
     }
@@ -67,13 +79,14 @@ export function PaymentHistory() {
           { name: "id", label: "ID transaksi", max: 128 },
           { name: "reference_id", label: "Reference ID", max: 128 },
         ].map(field => <Field key={field.name} data-disabled={pending}><FieldLabel htmlFor={`history-${field.name}`}>{field.label}</FieldLabel><Input id={`history-${field.name}`} name={field.name} maxLength={field.max} disabled={pending} /><FieldDescription>Pencocokan tepat, bukan sebagian teks.</FieldDescription></Field>)}
-        <Field data-disabled={pending}><FieldLabel htmlFor="history-status">Status</FieldLabel><NativeSelect id="history-status" name="status" disabled={pending}><NativeSelectOption value="">Semua status</NativeSelectOption>{Object.entries(statusLabel).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}</NativeSelect></Field>
+        <Field data-disabled={pending}><FieldLabel htmlFor="history-kind">Jenis transaksi</FieldLabel><NativeSelect id="history-kind" name="kind" value={selectedKind} onChange={event => setSelectedKind(event.target.value)} disabled={pending}><NativeSelectOption value="">Semua jenis</NativeSelectOption>{Array.from(kindNames, ([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}</NativeSelect></Field>
+        <Field data-disabled={pending}><FieldLabel htmlFor="history-status">Status</FieldLabel><NativeSelect id="history-status" name="status" value={selectedStatus} onChange={event => setSelectedStatus(event.target.value)} disabled={pending}><NativeSelectOption value="">Semua status</NativeSelectOption>{Object.entries(historyStatus).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}</NativeSelect></Field>
         <Field data-disabled={pending}><FieldLabel htmlFor="history-from">Dibuat sejak (WIB, inklusif)</FieldLabel><Input id="history-from" name="created_from" type="datetime-local" disabled={pending} /></Field>
         <Field data-disabled={pending}><FieldLabel htmlFor="history-before">Dibuat sebelum (WIB, eksklusif)</FieldLabel><Input id="history-before" name="created_before" type="datetime-local" disabled={pending} /></Field>
-        <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" disabled={pending}>Cari transaksi</Button><Button type="button" variant="outline" disabled={pending} onClick={() => { form.current?.reset(); void load({}, [""]) }}>Reset filter</Button></div>
+        <div className="flex flex-wrap gap-3 sm:col-span-2"><Button type="submit" disabled={pending}>Cari transaksi</Button><Button type="button" variant="outline" disabled={pending} onClick={() => { form.current?.reset(); setSelectedKind(""); setSelectedStatus(""); void load({}, [""]) }}>Reset filter</Button></div>
       </FieldGroup></form></CardContent>
     </Card>
-    <div aria-label="Filter aktif" className="flex flex-wrap gap-2">{Object.keys(filters).length === 0 ? <p>Tanpa filter aktif.</p> : Object.entries(filters).map(([key, value]) => <Badge key={key} variant="outline" className="max-w-full whitespace-normal break-all">{labels[key]}: {key === "status" ? statusNames.get(value) : value}</Badge>)}</div>
+    <div aria-label="Filter aktif" className="flex flex-wrap gap-2">{Object.keys(filters).length === 0 ? <p>Tanpa filter aktif.</p> : Object.entries(filters).map(([key, value]) => <Badge key={key} variant="outline" className="max-w-full whitespace-normal break-all">{labels[key]}: {key === "status" ? statusNames.get(value) : key === "kind" ? kindNames.get(value) : value}</Badge>)}</div>
     {pending && <p role="status">Memuat riwayat transaksi…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Riwayat belum dapat dimuat</AlertTitle><AlertDescription>{error}<Button variant="outline" onClick={() => void load(filters, cursors)}>Coba lagi</Button></AlertDescription></Alert>}
     {page && <section aria-label="Hasil pencarian" className="flex min-w-0 flex-col gap-4">

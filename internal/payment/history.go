@@ -79,6 +79,10 @@ func (s *Service) List(ctx context.Context, userID string, query url.Values) (Pa
 				add(expression, value)
 			}
 		case "status":
+			if value == "active" {
+				where = append(where, "p.status IN ('pending','verifying')")
+				break
+			}
 			if value != "" {
 				if value != "pending" && value != "verifying" && value != "success" && value != "expired" {
 					return page, invalid()

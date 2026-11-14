@@ -14,6 +14,7 @@ import (
 
 	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/credit"
+	"atlas-notipay/internal/dashboard"
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
@@ -278,6 +279,7 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 							var items []merchant.Merchant
 							var credits credit.History
 							var recent []payment.Payment
+							var summary dashboard.Summary
 							items, err = merchants.ReadMerchants(ctx, u.ID, "", "")
 							if err == nil {
 								credits, err = credit.Read(ctx, pool, u.ID)
@@ -285,12 +287,16 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 							if err == nil {
 								recent, err = payments.Recent(ctx, u.ID)
 							}
+							if err == nil {
+								summary, err = dashboard.Read(ctx, pool, u.ID)
+							}
 							data = struct {
 								User      identity.User       `json:"user"`
 								Merchants []merchant.Merchant `json:"merchants"`
 								Credits   credit.History      `json:"credits"`
 								Payments  []payment.Payment   `json:"payments"`
-							}{u, items, credits, recent}
+								Summary   dashboard.Summary   `json:"summary"`
+							}{u, items, credits, recent, summary}
 						}
 					}
 				}
