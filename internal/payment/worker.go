@@ -3,6 +3,7 @@ package payment
 import (
 	"atlas-notipay/internal/credit"
 	"atlas-notipay/internal/merchant"
+	"atlas-notipay/internal/notification"
 	"atlas-notipay/internal/provider"
 	"context"
 	"encoding/hex"
@@ -144,6 +145,9 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 			status = "credentials_rejected"
 		}
 	} else if err = w.settle(ctx, tx, c, result.Records, &until); err != nil {
+		return err
+	}
+	if err = notification.ConnectionResult(ctx, tx, c.user, c.connection, status, now); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4 WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {

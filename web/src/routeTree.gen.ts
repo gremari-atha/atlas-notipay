@@ -20,6 +20,7 @@ import { Route as LupaPasswordRouteImport } from './routes/lupa-password'
 import { Route as MasukRouteImport } from './routes/masuk'
 import { Route as MerchantRouteImport } from './routes/merchant'
 import { Route as MulaiRouteImport } from './routes/mulai'
+import { Route as NotifikasiRouteImport } from './routes/notifikasi'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivasiRouteImport } from './routes/privasi'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -85,6 +86,11 @@ const MerchantRoute = MerchantRouteImport.update({
 const MulaiRoute = MulaiRouteImport.update({
   id: '/mulai',
   path: '/mulai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotifikasiRoute = NotifikasiRouteImport.update({
+  id: '/notifikasi',
+  path: '/notifikasi',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -155,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
+  '/notifikasi': typeof NotifikasiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -179,6 +186,7 @@ export interface FileRoutesByTo {
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
+  '/notifikasi': typeof NotifikasiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/masuk': typeof MasukRoute
   '/merchant': typeof MerchantRoute
   '/mulai': typeof MulaiRoute
+  '/notifikasi': typeof NotifikasiRoute
   '/onboarding': typeof OnboardingRoute
   '/privasi': typeof PrivasiRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -230,6 +239,7 @@ export interface FileRouteTypes {
     | '/masuk'
     | '/merchant'
     | '/mulai'
+    | '/notifikasi'
     | '/onboarding'
     | '/privasi'
     | '/reset-password'
@@ -254,6 +264,7 @@ export interface FileRouteTypes {
     | '/masuk'
     | '/merchant'
     | '/mulai'
+    | '/notifikasi'
     | '/onboarding'
     | '/privasi'
     | '/reset-password'
@@ -278,6 +289,7 @@ export interface FileRouteTypes {
     | '/masuk'
     | '/merchant'
     | '/mulai'
+    | '/notifikasi'
     | '/onboarding'
     | '/privasi'
     | '/reset-password'
@@ -303,6 +315,7 @@ export interface RootRouteChildren {
   MasukRoute: typeof MasukRoute
   MerchantRoute: typeof MerchantRoute
   MulaiRoute: typeof MulaiRoute
+  NotifikasiRoute: typeof NotifikasiRoute
   OnboardingRoute: typeof OnboardingRoute
   PrivasiRoute: typeof PrivasiRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -393,6 +406,13 @@ declare module '@tanstack/react-router' {
       path: '/mulai'
       fullPath: '/mulai'
       preLoaderRoute: typeof MulaiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifikasi': {
+      id: '/notifikasi'
+      path: '/notifikasi'
+      fullPath: '/notifikasi'
+      preLoaderRoute: typeof NotifikasiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -487,6 +507,7 @@ const rootRouteChildren: RootRouteChildren = {
   MasukRoute: MasukRoute,
   MerchantRoute: MerchantRoute,
   MulaiRoute: MulaiRoute,
+  NotifikasiRoute: NotifikasiRoute,
   OnboardingRoute: OnboardingRoute,
   PrivasiRoute: PrivasiRoute,
   ResetPasswordRoute: ResetPasswordRoute,

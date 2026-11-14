@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.17.0
+  version: 0.18.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,104 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/dashboard/notifications:
+    get:
+      operationId: listNotifications
+      summary: Read the session owner's operational inbox and consistent unread count
+      description: |
+        Requires a verified, onboarded, unfrozen user session; API keys and Admin
+        sessions do not authenticate. Payment blocks and negative balances allow reads.
+        Returns at most 20 items, newest first by (created_at,id), and unread_count
+        for the whole inbox from the same PostgreSQL snapshot. Poll every 30 seconds
+        only on visible dashboard tabs, and immediately on visibility restoration.
+        Reads never contact the provider. Cursor contains the ordering position,
+        survives anchor cleanup, and always applies within the authenticated owner.
+        Links are reconstructed from owned targets; unavailable/foreign targets have
+        an empty link. Archived targets remain accessible and explicitly labelled.
+        No individual notification is emitted for each successful customer payment.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean, default: false } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 512 }, description: Opaque next_cursor from the preceding page; empty for the first page. }
+      responses:
+        '200':
+          description: Bounded inbox page with authoritative unread count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, unread_count, next_cursor]
+                    properties:
+                      items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/UserNotification' } }
+                      unread_count: { type: integer, format: int64, minimum: 0 }
+                      next_cursor: { type: string, description: Empty when there is no continuation. }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/notifications/unread-count:
+    get:
+      operationId: countUnreadNotifications
+      summary: Read the current session owner's unread badge without provider access
+      security: [{ userSession: [] }]
+      responses:
+        '200':
+          description: Count for the entire owned inbox, including items beyond its first page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [unread_count]
+                    properties:
+                      unread_count: { type: integer, format: int64, minimum: 0 }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      summary: Idempotently mark one owned notification read
+      description: Requires an exact trusted Origin and user session. Foreign and missing IDs both return not_found. A retry preserves the original read_at.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody: { $ref: '#/components/requestBodies/NotificationRead' }
+      responses:
+        '200': { $ref: '#/components/responses/NotificationRead' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Atomically mark every currently visible unread item in the owned inbox read
+      description: |
+        Requires an exact trusted Origin and user session. One database statement
+        covers all pages, not only the current filter. Safe to retry. New messages
+        committed after that statement's snapshot remain unread. Re-read the inbox
+        after success or a lost response; there is no optimistic count decrement.
+      security: [{ userSession: [] }]
+      requestBody: { $ref: '#/components/requestBodies/NotificationRead' }
+      responses:
+        '200': { $ref: '#/components/responses/NotificationRead' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/transactions:
     get:
       operationId: listIntegrationPayments
@@ -1338,6 +1436,11 @@ components:
       schema: { type: string, format: uri }
       description: Must exactly match APP_ORIGIN; Host and X-Forwarded headers cannot override it.
   requestBodies:
+    NotificationRead:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: false, maxProperties: 0 }
     Credentials:
       required: true
       content:
@@ -1350,6 +1453,18 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    UserNotification:
+      type: object
+      required: [id, kind, title, body, link, created_at, read_at, object_state]
+      properties:
+        id: { type: string }
+        kind: { type: string, description: 'Current producers use credential_rejected, connection_recovered and negative_balance; future features may add kinds.' }
+        title: { type: string, description: 'Plain text, never interpreted as HTML.' }
+        body: { type: string, description: 'Plain text, not internal diagnostic messages or credentials.' }
+        link: { type: string, description: Owned internal object link or empty when unavailable. }
+        created_at: { type: string, format: date-time }
+        read_at: { type: [string, 'null'], format: date-time }
+        object_state: { type: string, enum: [available, archived, unavailable] }
     WebhookReplayResponse:
       type: object
       required: [data]
@@ -1538,7 +1653,7 @@ components:
         webhook_url: { $ref: '#/components/schemas/FirstMerchantInput/properties/webhook_url' }
     ProviderConnection:
       type: object
-      required: [id, provider, status, token, last_checked_at, last_failure]
+      required: [id, provider, status, token, last_checked_at, last_failure, credential_incident]
       properties:
         id: { type: string }
         provider: { const: shopeepay }
@@ -1547,6 +1662,15 @@ components:
         merchant_codes: { type: array, items: { type: string }, description: Present in the connection list/detail; includes archived Merchant codes sharing this connection. }
         last_checked_at: { type: [string, 'null'], format: date-time }
         last_failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified], description: Safe normalized failure code only; cleared after complete successful access. }
+        credential_incident:
+          description: The worker's open credential incident, retained across rejected replacements and temporary errors. Null only before an incident or after actual successful access; saving a token does not resolve it.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, opened_at]
+              properties:
+                id: { type: string }
+                opened_at: { type: string, format: date-time }
         diagnostic_state: { type: string, enum: [unavailable, available, expired], description: Expiry differs from never having recorded a diagnostic. }
         diagnostic_recorded_at: { type: [string, 'null'], format: date-time }
         diagnostic_expires_at: { type: [string, 'null'], format: date-time }
@@ -1626,6 +1750,19 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    NotificationRead:
+      description: Marking committed; re-read list or count for the latest state
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [marked_read]
+                properties:
+                  marked_read: { const: true }
     PaymentPage:
       description: Bounded private snapshots, current status and opaque continuation; associated evidence is available on detail.
       content:

@@ -102,15 +102,23 @@ func TestSettlementConcurrentFeesNegativeBalanceAndAtomicNotification(t *testing
 	sealFixtureConnection(t, f, c.call("GET", "/api/v1/auth/me", "", 200)["data"].(map[string]any)["id"].(string), "second-account")
 	p1 := paymentCall(t, c, "fee-one", map[string]any{"merchant_code": "toko-01_A", "amount": 150000}, 201)["data"].(map[string]any)
 	p2 := paymentCall(t, c, "fee-two", map[string]any{"merchant_code": "second", "amount": 150000}, 201)["data"].(map[string]any)
+	p3 := paymentCall(t, c, "fee-three", map[string]any{"merchant_code": "toko-01_A", "amount": 100}, 201)["data"].(map[string]any)
 	assertRegistrationBonus(t, c)
+	var third atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req provider.Request
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		p := p1
 		if req.ConnectionID == "second-account" {
 			p = p2
+		} else if third.Load() {
+			p = p3
 		}
-		_ = json.NewEncoder(w).Encode(provider.Page{Complete: true, Records: []provider.Record{evidenceRecord(p, req.ConnectionID, "shared-id")}})
+		providerID := "shared-id"
+		if third.Load() && req.ConnectionID != "second-account" {
+			providerID = "third-id"
+		}
+		_ = json.NewEncoder(w).Encode(provider.Page{Complete: true, Records: []provider.Record{evidenceRecord(p, req.ConnectionID, providerID)}})
 	}))
 	defer server.Close()
 	// Fail only the second posting's negative notification. This must roll back
@@ -148,6 +156,25 @@ func TestSettlementConcurrentFeesNegativeBalanceAndAtomicNotification(t *testing
 	}
 	if e := paymentCall(t, c, "new", map[string]any{"merchant_code": "toko-01_A", "amount": 1}, 409)["error"].(map[string]any); e["code"] != "insufficient_credit" {
 		t.Fatalf("negative balance allowed creation: %v", e)
+	}
+	third.Store(true)
+	f.clock.Add(int64(31 * time.Second))
+	if err := worker.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	credits = c.call("GET", "/api/v1/credits", "", 200)["data"].(map[string]any)
+	if credits["balance"] != float64(-501) || len(credits["entries"].([]any)) != 4 {
+		t.Fatalf("accepted third fee must post while negative: %v", credits)
+	}
+	notices := c.call("GET", "/api/v1/dashboard/notifications", "", 200)["data"].(map[string]any)
+	items := notices["items"].([]any)
+	if len(items) != 1 || notices["unread_count"] != float64(1) || items[0].(map[string]any)["kind"] != "negative_balance" || items[0].(map[string]any)["link"] == "" {
+		t.Fatalf("negative crossing must notify once, not for every fee/payment: %v", notices)
+	}
+	f.restart()
+	c.base = f.server.URL
+	if count := c.call("GET", "/api/v1/dashboard/notifications/unread-count", "", 200)["data"].(map[string]any)["unread_count"]; count != float64(1) {
+		t.Fatalf("crossing notification lost after restart: %v", count)
 	}
 }
 

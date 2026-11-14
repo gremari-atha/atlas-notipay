@@ -84,6 +84,12 @@ type Connection struct {
 	DiagnosticRecordedAt *time.Time           `json:"diagnostic_recorded_at"`
 	DiagnosticExpiresAt  *time.Time           `json:"diagnostic_expires_at"`
 	MerchantCodes        []string             `json:"merchant_codes,omitempty"`
+	CredentialIncident   *CredentialIncident  `json:"credential_incident"`
+}
+
+type CredentialIncident struct {
+	ID       string    `json:"id"`
+	OpenedAt time.Time `json:"opened_at"`
 }
 
 type Merchant struct {

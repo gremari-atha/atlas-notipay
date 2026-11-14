@@ -1,6 +1,7 @@
 package credit
 
 import (
+	"atlas-notipay/internal/notification"
 	"context"
 	"crypto/rand"
 	"time"
@@ -22,8 +23,11 @@ func PostServiceFee(ctx context.Context, tx pgx.Tx, userID, paymentID string, fe
 		return err
 	}
 	if before >= 0 && after < 0 {
-		_, err := tx.Exec(ctx, `INSERT INTO user_notifications(id,user_id,kind,source_id,title,body,link,created_at) VALUES($1,$2,'negative_balance',$3,'Saldo Kredit menjadi negatif','Pembayaran yang sudah diterima tetap dicatat. Tambahkan Kredit sebelum membuat pembayaran baru.',$4,$5)`, rand.Text(), userID, "negative_balance/"+paymentID, "/transaksi/"+paymentID, now)
-		return err
+		return notification.Record(ctx, tx, userID, notification.Message{
+			Kind: "negative_balance", Source: "negative_balance/" + paymentID,
+			Title: "Saldo Kredit menjadi negatif", Body: "Pembayaran yang sudah diterima tetap dicatat. Tambahkan Kredit sebelum membuat pembayaran baru.",
+			Target: notification.Target{Type: notification.TargetPayment, ID: paymentID},
+		}, now)
 	}
 	return nil
 }

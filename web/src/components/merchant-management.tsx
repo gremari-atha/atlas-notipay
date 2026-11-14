@@ -35,7 +35,7 @@ export function MerchantManagement({ initialMerchants, connections }: { initialM
       if (editing === "new") window.location.assign("/merchant")
       else setEditing(null)
     }} /> : <Button className="self-start" onClick={() => setEditing("new")}>Tambah Merchant</Button>}
-    {merchants.map(merchant => <Card key={merchant.id}>
+    {merchants.map(merchant => <Card key={merchant.id} id={`merchant-${merchant.id}`}>
       <CardHeader><CardTitle><h2>{merchant.name}</h2></CardTitle><CardDescription className="break-all">{merchant.code}</CardDescription></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap gap-2"><Badge variant="secondary">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : "Kredensial ditolak"}</Badge><Badge variant="outline">{connectionStatus[merchant.connection.status]}</Badge></div>
@@ -165,7 +165,7 @@ function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
     } catch (error) { setError(unexpected(error)) } finally { setPending(false) }
   }
   const prefix = `connection-${connection.id}`
-  return <Card>
+  return <Card id={prefix}>
     <CardHeader><CardTitle><h2 className="break-all">{connection.id}</h2></CardTitle><CardDescription>ShopeePay · token {connection.token}</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-4">
       <p>Dipakai oleh Merchant (termasuk arsip): <span className="break-words">{connection.merchant_codes?.join(", ") || "Belum digunakan"}</span></p>

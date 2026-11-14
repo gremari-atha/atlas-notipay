@@ -88,6 +88,9 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		if mode == "api" && accounts != nil && serveAPIKeys(w, r, accounts, requestID, fail) {
 			return
 		}
+		if mode == "api" && accounts != nil && serveNotifications(w, r, pool, accounts, requestID, fail) {
+			return
+		}
 		if mode == "api" && accounts != nil && serveIntegration(w, r, accounts, merchants, payments, requestID, fail) {
 			return
 		}

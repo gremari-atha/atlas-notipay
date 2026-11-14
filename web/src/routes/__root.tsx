@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { ThemePicker, themeScript } from "@/components/theme-picker"
 import { readPublicSettings } from "@/lib/public-settings"
 import stylesheet from "@/styles.css?url"
+import { NotificationBell, NotificationProvider } from "@/components/notification"
 
 export const Route = createRootRoute({
   loader: async () => ({ settings: await readPublicSettings().catch(() => null) }),
@@ -22,7 +23,7 @@ export const Route = createRootRoute({
 })
 
 function Layout() {
-  return <>
+  return <NotificationProvider>
     <a href="#main" className="skip-link">Lewati ke konten</a>
     <header className="border-b bg-background">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
@@ -30,6 +31,7 @@ function Layout() {
           <img src="/logo.svg" alt="" className="size-9" width="36" height="36" />Atlas Notipay
         </Link>
         <ThemePicker />
+        <NotificationBell />
         <nav aria-label="Navigasi utama" className="flex w-full flex-wrap gap-5 text-sm sm:w-auto">
           <a href="/#cara-kerja">Cara kerja</a><a href="/#kredit">Tarif & Kredit</a><a href="/#batasan">Batasan</a><Link to="/akun">Akun</Link><Link to="/masuk">Masuk</Link><Link to="/mulai">Mulai</Link>
         </nav>
@@ -42,7 +44,7 @@ function Layout() {
         <nav aria-label="Informasi layanan" className="flex flex-wrap gap-5"><Link to="/syarat">Syarat & ketentuan</Link><Link to="/privasi">Privasi</Link><Link to="/mulai">Kontak & mulai</Link></nav>
       </div>
     </footer>
-  </>
+  </NotificationProvider>
 }
 
 function Document({ children }: { children: ReactNode }) {

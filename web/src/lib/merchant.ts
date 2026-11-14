@@ -10,6 +10,7 @@ export type ProviderConnection = {
   diagnostic_state: "unavailable" | "available" | "expired"
   diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
   merchant_codes?: string[]
+  credential_incident: { id: string; opened_at: string } | null
 }
 
 export type Merchant = {

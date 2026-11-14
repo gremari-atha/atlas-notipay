@@ -1,5 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import type { ProviderConnection } from "@/lib/merchant"
+import { Link } from "@tanstack/react-router"
 
 export const connectionStatus = { untested: "Belum diuji", healthy: "Berhasil digunakan", temporary_failure: "Gangguan sementara", credentials_rejected: "Kredensial ditolak" }
 const connectionFailure = { temporary: "Gangguan sementara; pengecekan akan dicoba kembali.", credential_rejected: "Kredensial ditolak provider; perbarui token sebelum membuat pembayaran baru.", incomplete: "Pencarian belum lengkap; hasil parsial tidak dipakai.", unclassified: "Respons provider belum dikenali; bukan penolakan kredensial terkonfirmasi." }
@@ -10,6 +11,11 @@ export function ProviderConnectionDetail({ connection }: { connection: ProviderC
   return <Card>
     <CardHeader><CardTitle>Kondisi koneksi</CardTitle><CardDescription>{connectionStatus[connection.status]} · bukan verifikasi kepemilikan QRIS</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-3">
+      {connection.credential_incident && <div className="flex flex-col gap-2">
+        <p>Insiden kredensial masih terbuka</p>
+        <p>Sejak {wib(connection.credential_incident.opened_at)}. Token tersimpan belum berarti akses pulih; gangguan sementara tidak menutup insiden.</p>
+        <Link to="/koneksi" hash={`connection-${connection.id}`} className="underline">Perbaiki koneksi</Link>
+      </div>}
       {connection.last_checked_at && <p>Pengecekan terakhir: {wib(connection.last_checked_at)}</p>}
       {connection.status === "untested" && connection.last_checked_at ? <p>Token telah diperbarui; belum ada bukti akses pulih. Hasil akses sebelumnya: {connection.last_failure ? connectionFailure[connection.last_failure] : "Berhasil digunakan."}</p> : connection.last_failure && <p>{connectionFailure[connection.last_failure]}</p>}
       {connection.diagnostic_state === "expired" && <p>Diagnostik telah dibersihkan setelah tujuh hari. Bukti minimum pembayaran tetap disimpan.</p>}

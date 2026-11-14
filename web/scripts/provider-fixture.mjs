@@ -3,6 +3,7 @@ import { createServer } from "node:http"
 
 const records = new Map()
 const searches = new Map()
+const failures = new Map()
 const server = createServer(async (request, response) => {
   response.setHeader("Content-Type", "application/json")
   const url = new URL(request.url, "http://fixture.test")
@@ -13,6 +14,11 @@ const server = createServer(async (request, response) => {
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
   const data = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  if (request.url === "/failure" && request.headers.authorization === `Bearer ${process.env.FIXTURE_KEY}`) {
+    if (![200, 401, 503].includes(data.status)) return response.writeHead(400).end("{}")
+    failures.set(data.connection_id, data.status)
+    return response.end("{}")
+  }
   if (request.url === "/records" && request.headers.authorization === `Bearer ${process.env.FIXTURE_KEY}`) {
     if (data.provenance?.kind !== "synthetic") return response.writeHead(400).end("{}")
     records.set(data.connection_id, data)
@@ -20,6 +26,8 @@ const server = createServer(async (request, response) => {
   }
   if (request.url === "/search") {
     searches.set(data.connection_id, (searches.get(data.connection_id) ?? 0) + 1)
+    const status = failures.get(data.connection_id) ?? 200
+    if (status !== 200) return response.writeHead(status).end("{}")
     const record = records.get(data.connection_id)
     return response.end(JSON.stringify({ complete: true, records: record ? [record] : [] }))
   }

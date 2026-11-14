@@ -158,6 +158,16 @@ async function paymentFixture() {
   const callback = overdue(2, `${env.TEST_ORIGIN}/callback-fixture?order=a%26b%3D%2B%20%E7%95%8C&tag=one&tag=two&status=success&transaction_id=spoof`)
   env.TEST_CALLBACK_PAYMENT_URL = callback.url
   env.TEST_CALLBACK_PAYMENT_ID = callback.id
+  // Inbox presentation fixture for future producers. Production incident and
+  // balance triggers are exercised separately through the real worker/HTTP seam.
+  env.TEST_NOTIFICATION_EMAIL = email
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `INSERT INTO user_notifications(id,user_id,kind,source_id,title,body,link,object_type,object_id,created_at)
+    SELECT 'inbox-${payment.id}-'||n,user_id,'admin_message','inbox-fixture/${payment.id}/'||n,
+      'Pesan inbox '||lpad(n::text,2,'0'),'Isi teks biasa <script>tidak dijalankan</script>.',
+      CASE WHEN n=23 THEN '/koneksi#connection-removed' ELSE '/transaksi/${payment.id}' END,
+      CASE WHEN n=23 THEN 'connection' ELSE 'payment' END,
+      CASE WHEN n=23 THEN 'removed' ELSE '${payment.id}' END,now()-n*interval '1 second'
+    FROM payments CROSS JOIN generate_series(1,23) n WHERE id='${payment.id}'`)
 }
 
 try {
