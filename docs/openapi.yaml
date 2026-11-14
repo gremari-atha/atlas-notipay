@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.23.0
+  version: 0.24.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -960,7 +960,7 @@ paths:
         replaces encrypted TOTP, advances generation, revokes all sessions and
         appends its audit. Old or wrong-type credentials return admin_unauthorized,
         including after restart and on other API processes. Environment token is
-        not resent by the browser. Dashboard changes/settings are later tickets.
+        not resent by the browser. Global configuration changes use /admin/settings.
       responses:
         '200':
           description: Safe authentication and audit projection, never reusable secrets
@@ -980,6 +980,53 @@ paths:
                             maxItems: 100
                             items: { $ref: '#/components/schemas/AdminAudit' }
         '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/settings:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Read the persistent global tariff, payment duration and version
+      responses:
+        '200': { $ref: '#/components/responses/GlobalSettings' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+    put:
+      security: [{ adminSession: [] }]
+      summary: Atomically version and audit global settings for future payments only
+      description: |
+        Requires the exact configured Origin and a live Admin session. No user or
+        Merchant overrides. Validates exact numeric(9,6) representability before
+        assignment, never silently rounds a tariff. Zero rate has zero fee.
+        Persists configuration, version history and Admin audit in one transaction.
+        Expected version prevents lost updates: a stale form or concurrent retry
+        gets 409 settings_conflict. After an uncertain response, GET the current
+        state before editing again. No old snapshot, QRIS, deadline or fee is rewritten.
+        Every new payment captures one coherent version; checking remains 120 seconds.
+      parameters: [{ $ref: '#/components/parameters/Origin' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rate_percent, payment_expiry_seconds, version, reason]
+              properties:
+                rate_percent:
+                  type: string
+                  maxLength: 128
+                  pattern: '^[0-9]+(\.[0-9]+)?$'
+                  description: 'Exact decimal percent 0–999.999999; at most six fractional digits except trailing zeroes. No exponent, sign, comma, NaN, or infinity.'
+                  example: '0.750001'
+                payment_expiry_seconds: { type: integer, minimum: 1, maximum: 2147483647, example: 900 }
+                version: { type: integer, format: int64, minimum: 1 }
+                reason: { type: string, minLength: 1, maxLength: 500, description: Trimmed internal reason; no NUL. }
+      responses:
+        '200': { $ref: '#/components/responses/GlobalSettings' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/auth/forgot-password:
     post:
@@ -1820,7 +1867,7 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [rate_percent, payment_expiry_seconds]
+                    required: [rate_percent, payment_expiry_seconds, version, updated_at, updated_by]
                     properties:
                       rate_percent:
                         type: string
@@ -1829,7 +1876,11 @@ paths:
                       payment_expiry_seconds:
                         type: integer
                         minimum: 1
+                        maximum: 2147483647
                         example: 900
+                      version: { type: integer, format: int64, minimum: 1 }
+                      updated_at: { type: string, format: date-time }
+                      updated_by: { type: string }
                       support_email:
                         type: string
                         format: email
@@ -2103,6 +2154,8 @@ components:
             reference_id: { type: string, maxLength: 128 }
             metadata: { type: object, additionalProperties: true, description: 'Original private metadata, never exposed on public checkout.' }
             rate_percent: { type: string, description: Exact decimal percentage at creation. }
+            settings_version: { type: integer, format: int64, minimum: 1, description: Coherent global version at creation; absent on legacy snapshots. }
+            payment_expiry_seconds: { type: integer, minimum: 1, maximum: 2147483647, description: Immutable global duration at creation; absent on legacy snapshots. }
             fee: { type: integer, format: int64, description: Half-up principal times tariff; no hold or deduction at creation/expiry. }
             payment_url: { type: string, format: uri }
             qris_payload: { type: string, description: Original saved dynamic QRIS retained for history even after expiry; never regenerate on retry. }
@@ -2448,6 +2501,23 @@ components:
             type: object
             properties:
               data: { $ref: '#/components/schemas/APIKey' }
+    GlobalSettings:
+      description: Persistent global settings, shared with public tariff reads; only new payments use these values.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [rate_percent, payment_expiry_seconds, version, updated_at, updated_by]
+                properties:
+                  rate_percent: { type: string, pattern: '^\d+\.\d{6}$', example: '0.500000' }
+                  payment_expiry_seconds: { type: integer, minimum: 1, maximum: 2147483647, example: 900 }
+                  version: { type: integer, format: int64, minimum: 1 }
+                  updated_at: { type: string, format: date-time }
+                  updated_by: { type: string }
     Payment:
       description: Saved payment snapshot and latest status/version
       content:

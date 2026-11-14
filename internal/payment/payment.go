@@ -46,33 +46,35 @@ type Input struct {
 }
 
 type Payment struct {
-	ID               string               `json:"id"`
-	Kind             string               `json:"kind"`
-	MerchantCode     string               `json:"merchant_code"`
-	MerchantName     string               `json:"merchant_name"`
-	WhatsApp         string               `json:"whatsapp"`
-	OutletFilter     string               `json:"outlet_filter"`
-	Mode             string               `json:"mode"`
-	Description      string               `json:"description"`
-	CallbackURL      string               `json:"callback_url,omitempty"`
-	ReferenceID      string               `json:"reference_id"`
-	Metadata         json.RawMessage      `json:"metadata,omitempty"`
-	Amount           int64                `json:"amount"`
-	UniqueCode       int64                `json:"unique_code"`
-	Total            int64                `json:"total"`
-	RatePercent      string               `json:"rate_percent"`
-	Fee              int64                `json:"fee"`
-	QRISPayload      string               `json:"qris_payload"`
-	PaymentURL       string               `json:"payment_url"`
-	CreatedAt        time.Time            `json:"created_at"`
-	ExpiresAt        time.Time            `json:"expires_at"`
-	CheckingEndsAt   time.Time            `json:"checking_ends_at"`
-	Status           string               `json:"status"`
-	StatusVersion    int                  `json:"status_version"`
-	ServerNow        time.Time            `json:"server_now,omitzero"`
-	ProviderEvidence *provider.Record     `json:"provider_evidence,omitempty"`
-	Connection       *merchant.Connection `json:"connection,omitempty"`
-	CreditAdjustment *PurchaseResolution  `json:"credit_adjustment,omitempty"`
+	ID                   string               `json:"id"`
+	Kind                 string               `json:"kind"`
+	MerchantCode         string               `json:"merchant_code"`
+	MerchantName         string               `json:"merchant_name"`
+	WhatsApp             string               `json:"whatsapp"`
+	OutletFilter         string               `json:"outlet_filter"`
+	Mode                 string               `json:"mode"`
+	Description          string               `json:"description"`
+	CallbackURL          string               `json:"callback_url,omitempty"`
+	ReferenceID          string               `json:"reference_id"`
+	Metadata             json.RawMessage      `json:"metadata,omitempty"`
+	Amount               int64                `json:"amount"`
+	UniqueCode           int64                `json:"unique_code"`
+	Total                int64                `json:"total"`
+	RatePercent          string               `json:"rate_percent"`
+	SettingsVersion      int64                `json:"settings_version,omitzero"`
+	PaymentExpirySeconds int                  `json:"payment_expiry_seconds,omitzero"`
+	Fee                  int64                `json:"fee"`
+	QRISPayload          string               `json:"qris_payload"`
+	PaymentURL           string               `json:"payment_url"`
+	CreatedAt            time.Time            `json:"created_at"`
+	ExpiresAt            time.Time            `json:"expires_at"`
+	CheckingEndsAt       time.Time            `json:"checking_ends_at"`
+	Status               string               `json:"status"`
+	StatusVersion        int                  `json:"status_version"`
+	ServerNow            time.Time            `json:"server_now,omitzero"`
+	ProviderEvidence     *provider.Record     `json:"provider_evidence,omitempty"`
+	Connection           *merchant.Connection `json:"connection,omitempty"`
+	CreditAdjustment     *PurchaseResolution  `json:"credit_adjustment,omitempty"`
 }
 
 type PurchaseResolution struct {
@@ -226,12 +228,14 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 	var balance int64
 	if kind == "credit_purchase" {
 		p.RatePercent = "0.000000"
-		err = tx.QueryRow(ctx, `SELECT payment_expiry_seconds FROM global_settings WHERE singleton`).Scan(&seconds)
+		err = tx.QueryRow(ctx, `SELECT payment_expiry_seconds,version FROM global_settings WHERE singleton`).Scan(&seconds, &p.SettingsVersion)
 		if err != nil {
 			return p, false, err
 		}
 	} else {
-		if err := tx.QueryRow(ctx, `SELECT rate_percent::text,round($1::numeric*rate_percent/100)::bigint,payment_expiry_seconds FROM global_settings WHERE singleton`, input.Amount).Scan(&p.RatePercent, &p.Fee, &seconds); err != nil {
+		// One MVCC row read captures the rate, computed fee, expiry and version
+		// together even if an Admin commits a new configuration during creation.
+		if err := tx.QueryRow(ctx, `SELECT rate_percent::text,round($1::numeric*rate_percent/100)::bigint,payment_expiry_seconds,version FROM global_settings WHERE singleton`, input.Amount).Scan(&p.RatePercent, &p.Fee, &seconds, &p.SettingsVersion); err != nil {
 			return p, false, err
 		}
 		if err := tx.QueryRow(ctx, `SELECT balance FROM credit_accounts WHERE user_id=$1`, user.ID).Scan(&balance); err != nil {
@@ -241,6 +245,7 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 			return p, false, failure(409, "insufficient_credit", "Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini.")
 		}
 	}
+	p.PaymentExpirySeconds = seconds
 	// Cap before addition: configured bounds may span all int64 values. Search
 	// boundaries of occupied amounts, not every integer or random collisions.
 	maxCode = min(maxCode, 10000000-input.Amount)

@@ -64,12 +64,18 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	if r.URL.Path == "/api/v1/admin/atlas-merchant" && r.Method == "PUT" {
 		method = "PUT"
 	}
+	if r.URL.Path == "/api/v1/admin/settings" {
+		method = "GET"
+		if r.Method == "PUT" {
+			method = "PUT"
+		}
+	}
 	if method == "" {
 		return false
 	}
 	if r.Method != method {
 		allow := method
-		if r.URL.Path == "/api/v1/admin/atlas-merchant" {
+		if r.URL.Path == "/api/v1/admin/atlas-merchant" || r.URL.Path == "/api/v1/admin/settings" {
 			allow = "GET, PUT"
 		}
 		if r.URL.Path == "/api/v1/admin/credit-batches" {
@@ -108,7 +114,24 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/credit-purchases" {
+		if r.URL.Path == "/api/v1/admin/settings" {
+			if method == "GET" {
+				data, err = service.ReadSettings(ctx, opaque)
+			} else {
+				var input admin.SettingsInput
+				if decodeErr := decode(w, r, &input); decodeErr != nil {
+					fields := map[string]string{}
+					var invalidType *json.UnmarshalTypeError
+					if errors.As(decodeErr, &invalidType) {
+						fields[invalidType.Field] = "Tipe atau nilai tidak valid. Tarif wajib string decimal; durasi dan versi wajib integer yang dapat direpresentasikan."
+					}
+					w.WriteHeader(400)
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{"validation_error", "Kirim tarif decimal, durasi pembayaran, versi, dan alasan sebagai JSON.", requestID, fields}})
+					return true
+				}
+				data, err = service.SaveSettings(ctx, opaque, input)
+			}
+		} else if r.URL.Path == "/api/v1/admin/credit-purchases" {
 			data, err = service.SearchPurchases(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("status"), r.URL.Query().Get("cursor"))
 		} else if purchaseID != "" {
 			data, err = service.ReadPurchase(ctx, opaque, purchaseID)

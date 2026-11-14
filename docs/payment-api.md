@@ -29,6 +29,12 @@ code, caps total at Rp10,000,000 and computes the half-up service fee from
 principal and the current tariff. Creation checks sufficient Kredit but does not
 hold or deduct it. Both modes use the same atomic operation as the dashboard.
 
+Each creation captures one consistent global configuration version:
+`settings_version`, `payment_expiry_seconds`, exact `rate_percent`, and rounded
+`fee` join the immutable QRIS/deadline snapshot. Later Admin changes affect only
+new payments; identical retries keep the original configuration. Legacy payments
+may omit the version/duration fields. See [global settings](global-settings.md).
+
 - `payment_page` requires `callback_url`; redirect the payer to `data.payment_url`.
 - `qris_payload` does not require a callback. Display `data.qris_payload` yourself
   only while status is `pending` and before `expires_at`. Use `expires_at` and

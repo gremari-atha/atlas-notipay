@@ -17,7 +17,7 @@ export const Route = createFileRoute("/admin")({
   component: Dashboard,
 })
 
-const actions: Record<string, string> = { admin_totp_initialized: "Inisialisasi TOTP", admin_totp_reset: "Pemulihan TOTP", atlas_merchant_configured: "Konfigurasi Merchant Atlas", admin_credit_granted: "Pemberian Kredit Admin", admin_credit_adjusted: "Penyesuaian Kredit", admin_credit_batch_created: "Batch Pemberian Kredit dibuat", admin_credit_batch_recipient_granted: "Penerima batch diberi Kredit" }
+const actions: Record<string, string> = { global_settings_updated: "Pengaturan global diubah", admin_totp_initialized: "Inisialisasi TOTP", admin_totp_reset: "Pemulihan TOTP", atlas_merchant_configured: "Konfigurasi Merchant Atlas", admin_credit_granted: "Pemberian Kredit Admin", admin_credit_adjusted: "Penyesuaian Kredit", admin_credit_batch_created: "Batch Pemberian Kredit dibuat", admin_credit_batch_recipient_granted: "Penerima batch diberi Kredit" }
 const date = (value: string) => new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB"
 
 function Dashboard() {
@@ -29,6 +29,7 @@ function Dashboard() {
     </div>
     <Link to="/admin/penyesuaian-kredit" className="underline">Penyesuaian Kredit</Link>
     <Link to="/admin/pengguna" className="underline">Pengguna dan pembatasan akun</Link>
+    <Link to="/admin/pengaturan" className="underline">Pengaturan global</Link>
     <Card>
       <CardHeader><CardTitle>Keadaan autentikasi</CardTitle><CardDescription>Token tidak dikirim ulang pada operasi dashboard. Sesi tidak diperpanjang oleh aktivitas.</CardDescription></CardHeader>
       <CardContent className="flex flex-col items-start gap-4">

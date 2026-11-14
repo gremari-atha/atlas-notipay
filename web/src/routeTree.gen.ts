@@ -32,6 +32,7 @@ import { Route as AdminKreditRouteImport } from './routes/admin_.kredit'
 import { Route as AdminKreditMassalRouteImport } from './routes/admin_.kredit-massal'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
 import { Route as AdminMerchantAtlasRouteImport } from './routes/admin_.merchant-atlas'
+import { Route as AdminPengaturanRouteImport } from './routes/admin_.pengaturan'
 import { Route as AdminPenggunaRouteImport } from './routes/admin_.pengguna'
 import { Route as AdminPenyesuaianKreditRouteImport } from './routes/admin_.penyesuaian-kredit'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
@@ -154,6 +155,11 @@ const AdminMerchantAtlasRoute = AdminMerchantAtlasRouteImport.update({
   path: '/admin/merchant-atlas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminPengaturanRoute = AdminPengaturanRouteImport.update({
+  id: '/admin_/pengaturan',
+  path: '/admin/pengaturan',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminPenggunaRoute = AdminPenggunaRouteImport.update({
   id: '/admin_/pengguna',
   path: '/admin/pengguna',
@@ -209,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin/pengaturan': typeof AdminPengaturanRoute
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/pay/$token': typeof PayTokenRoute
@@ -240,6 +247,7 @@ export interface FileRoutesByTo {
   '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin/pengaturan': typeof AdminPengaturanRoute
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/pay/$token': typeof PayTokenRoute
@@ -272,6 +280,7 @@ export interface FileRoutesById {
   '/admin_/kredit-massal': typeof AdminKreditMassalRoute
   '/admin_/masuk': typeof AdminMasukRoute
   '/admin_/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin_/pengaturan': typeof AdminPengaturanRoute
   '/admin_/pengguna': typeof AdminPenggunaRoute
   '/admin_/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/pay/$token': typeof PayTokenRoute
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
+    | '/admin/pengaturan'
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
     | '/pay/$token'
@@ -336,6 +346,7 @@ export interface FileRouteTypes {
     | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
+    | '/admin/pengaturan'
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
     | '/pay/$token'
@@ -367,6 +378,7 @@ export interface FileRouteTypes {
     | '/admin_/kredit-massal'
     | '/admin_/masuk'
     | '/admin_/merchant-atlas'
+    | '/admin_/pengaturan'
     | '/admin_/pengguna'
     | '/admin_/penyesuaian-kredit'
     | '/pay/$token'
@@ -399,6 +411,7 @@ export interface RootRouteChildren {
   AdminKreditMassalRoute: typeof AdminKreditMassalRoute
   AdminMasukRoute: typeof AdminMasukRoute
   AdminMerchantAtlasRoute: typeof AdminMerchantAtlasRoute
+  AdminPengaturanRoute: typeof AdminPengaturanRoute
   AdminPenggunaRoute: typeof AdminPenggunaRoute
   AdminPenyesuaianKreditRoute: typeof AdminPenyesuaianKreditRoute
   PayTokenRoute: typeof PayTokenRoute
@@ -570,6 +583,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMerchantAtlasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/pengaturan': {
+      id: '/admin_/pengaturan'
+      path: '/admin/pengaturan'
+      fullPath: '/admin/pengaturan'
+      preLoaderRoute: typeof AdminPengaturanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/pengguna': {
       id: '/admin_/pengguna'
       path: '/admin/pengguna'
@@ -639,6 +659,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminKreditMassalRoute: AdminKreditMassalRoute,
   AdminMasukRoute: AdminMasukRoute,
   AdminMerchantAtlasRoute: AdminMerchantAtlasRoute,
+  AdminPengaturanRoute: AdminPengaturanRoute,
   AdminPenggunaRoute: AdminPenggunaRoute,
   AdminPenyesuaianKreditRoute: AdminPenyesuaianKreditRoute,
   PayTokenRoute: PayTokenRoute,

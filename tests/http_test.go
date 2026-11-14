@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,29 +20,21 @@ import (
 )
 
 // The harness owns its database/container and child processes. Assertions use
-// HTTP; SQL is used only to arrange configuration that has no admin UI yet.
+// HTTP; SQL only arranges fixture data, time, scheduling and fault injection.
 func TestPublicSettingsPersistAcrossRestart(t *testing.T) {
-	h := newHarness(t)
-	api := h.start("api")
-	settings := h.get(api+"/api/v1/public/settings", 200)
+	f := newIdentityFixture(t)
+	c := newIdentityClient(t, f.server.URL)
+	settings := c.call("GET", "/api/v1/public/settings", "", 200)
 	data := settings["data"].(map[string]any)
 	if data["rate_percent"] != "0.500000" || data["payment_expiry_seconds"] != float64(900) {
 		t.Fatalf("initial tariff/expiry differ from spec: %v", data)
 	}
-	h.sql("UPDATE global_settings SET rate_percent = 0.750000, payment_expiry_seconds = 1200 WHERE singleton")
-	h.stop("api")
-	h.docker("restart", h.container)
-	// Docker may reallocate an ephemeral published host port on restart.
-	dsn, err := url.Parse(h.databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn.Host = strings.TrimSpace(h.docker("port", h.container, "5432/tcp"))
-	h.databaseURL = dsn.String()
-	h.waitDatabase()
-	api = h.start("api")
-	data = h.get(api+"/api/v1/public/settings", 200)["data"].(map[string]any)
-	if data["rate_percent"] != "0.750000" || data["payment_expiry_seconds"] != float64(1200) {
+	a := atlasAdmin(t, f)
+	a.call("PUT", "/api/v1/admin/settings", `{"rate_percent":"0.75","payment_expiry_seconds":1200,"version":1,"reason":"Persist across database restart"}`, 200)
+	f.restart()
+	c.base = f.server.URL
+	data = c.call("GET", "/api/v1/public/settings", "", 200)["data"].(map[string]any)
+	if data["rate_percent"] != "0.750000" || data["payment_expiry_seconds"] != float64(1200) || data["version"] != float64(2) {
 		t.Fatalf("restart reset persistent configuration: %v", data)
 	}
 }

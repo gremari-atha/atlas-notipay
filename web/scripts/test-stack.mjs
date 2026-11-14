@@ -254,8 +254,17 @@ try {
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
-  // Fixture setup only: no admin mutation endpoint is added just for tests.
-  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", "UPDATE global_settings SET rate_percent=0.875, payment_expiry_seconds=1200 WHERE singleton")
+  // Use the production Admin boundary, then prove the changed configuration
+  // survives a full PostgreSQL/API/worker/web restart.
+  const settingsHeaders = { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: `atlas_admin_session=${env.TEST_GRANT_ADMIN_SESSION}` }
+  const currentSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, { headers: settingsHeaders })
+  if (!currentSettings.ok) throw new Error(`Read settings before restart failed (${currentSettings.status})`)
+  const { data: current } = await currentSettings.json()
+  const savedSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, {
+    method: "PUT", headers: settingsHeaders,
+    body: JSON.stringify({ rate_percent: "0.875", payment_expiry_seconds: 1200, version: current.version, reason: "Bukti persistensi setelah restart stack" }),
+  })
+  if (!savedSettings.ok) throw new Error(`Save settings before restart failed (${savedSettings.status})`)
   await stopFixtureWorker()
   compose("stop", "api", "worker", "web")
   compose("restart", "postgres")

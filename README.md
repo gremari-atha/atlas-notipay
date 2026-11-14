@@ -90,6 +90,16 @@ Reset mengganti secret terenkripsi dan generasi, menghapus **seluruh sesi Admin*
 
 Audit reusable menyimpan actor, tindakan, waktu, sasaran, alasan, dan hasil; alasan CLI berupa deskripsi tetap tanpa input bebas yang dapat menyisipkan secret. Kunci AES-256-GCM dari environment mengenkripsi TOTP di PostgreSQL dengan nonce acak dan AAD khusus. Simpan key bersama strategi backup; mengganti key saja membuat secret lama tidak terbaca. **Rotasi token login bukan reset TOTP:** ganti `ADMIN_TOKEN` lalu `docker compose up -d --force-recreate api` (muat ulang seluruh proses API bila ada beberapa); restart biasa tidak memuat perubahan environment Compose. Tidak ada akun Admin tambahan atau login alternatif. Jangan merekam body login, cookie, URI enrollment, token, atau secret ke log/capture. Bukti otomatis memakai credential disposable, bukan login Admin produksi.
 
+### Pengaturan global (tiket 24)
+
+Dashboard Admin → **Pengaturan global** (`/admin/pengaturan`) mengubah tarif dan
+durasi pembayaran berikutnya. Default 0,5% dan 900 detik; tarif nol diperbolehkan
+tanpa biaya minimum. Decimal divalidasi tepat sebelum disimpan, setiap perubahan
+berversi dan diaudit atomik. Formulir lama tidak dapat menimpa versi terbaru.
+Landing membaca tarif dari sumber persisten yang sama; pembayaran lama/retry
+mempertahankan snapshot biaya, QRIS, dan deadline. Jendela pengecekan tetap dua
+menit. Lihat [kontrak dan batas nilai](docs/global-settings.md).
+
 ## Merchant pertama dan dashboard
 
 - Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, provider ShopeePay, token tidak kosong, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.
