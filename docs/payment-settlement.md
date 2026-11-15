@@ -52,7 +52,7 @@ mentah. Kegagalan satu koneksi tidak membatalkan hasil koneksi lain.
 Tiket 10 menambah satu diagnostik respons tersanitasi per koneksi, maksimal 8 KiB,
 tanpa pesan, nama, ID, cursor, atau field tidak dikenal. Snapshot identik tidak
 diakumulasi atau diperpanjang retensinya. Payload dihapus setelah tujuh hari
-dalam batch maksimal 100 pada `Poll`, juga ketika koneksi idle/ditolak; read API
+dalam batch maksimal 100 oleh [job retensi independen](retention.md), juga ketika koneksi idle/ditolak; read API
 menyembunyikan payload kedaluwarsa walau worker mati. Timestamp/status retensi
 tetap tersedia. Bukti minimum/konsumsi provider tidak ikut dihapus. Detail
 pembayaran menyertakan kondisi koneksi terkini hanya pada proyeksi privat, bukan

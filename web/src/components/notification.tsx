@@ -102,7 +102,8 @@ export function NotificationInbox() {
     {loading && <p role="status">Memuat notifikasi…</p>}
     {page && <>
       <p>{page.unread_count} belum dibaca · waktu WIB</p>
-      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{unread ? "Tidak ada notifikasi belum dibaca" : "Belum ada notifikasi"}</EmptyTitle><EmptyDescription>Pesan operasional akan muncul di sini. Sukses pembayaran pelanggan tidak membuat pesan individual.</EmptyDescription></EmptyHeader></Empty> : <ul aria-label="Daftar notifikasi" className="flex min-w-0 flex-col gap-4" aria-busy={loading || pending}>
+      {page.pruned_count > 0 && <Alert><AlertTitle>Retensi inbox</AlertTitle><AlertDescription><p>{page.pruned_count} notifikasi telah dibersihkan setelah retensi 90 hari.</p><p>Riwayat pembayaran dan Kredit tetap tersedia; jumlah belum dibaca hanya menghitung pesan yang masih tersimpan.</p></AlertDescription></Alert>}
+      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{unread ? "Tidak ada notifikasi belum dibaca" : page.pruned_count > 0 ? "Tidak ada notifikasi tersimpan" : "Belum ada notifikasi"}</EmptyTitle><EmptyDescription>Pesan operasional akan muncul di sini. Sukses pembayaran pelanggan tidak membuat pesan individual.</EmptyDescription></EmptyHeader></Empty> : <ul aria-label="Daftar notifikasi" className="flex min-w-0 flex-col gap-4" aria-busy={loading || pending}>
         {page.items.map(item => <li key={item.id}><Card>
           <CardHeader><CardTitle><h2 className="break-words">{item.title}</h2></CardTitle><CardDescription>{kindLabel[item.kind] ?? "Notifikasi pengguna"} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></CardDescription></CardHeader>
           <CardContent className="flex flex-col gap-3">

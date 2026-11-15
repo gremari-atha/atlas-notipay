@@ -2,7 +2,7 @@ export type UserNotification = {
   id: string; kind: string; title: string; body: string; link: string
   created_at: string; read_at: string | null; object_state: "available" | "archived" | "unavailable"
 }
-export type NotificationPage = { items: UserNotification[]; unread_count: number; next_cursor: string }
+export type NotificationPage = { items: UserNotification[]; unread_count: number; next_cursor: string; pruned_count: number }
 export const notificationBase = "/api/v1/dashboard/notifications"
 
 export async function notificationRequest<T>(path: string, signal?: AbortSignal, method: "GET" | "POST" = "GET"): Promise<T> {

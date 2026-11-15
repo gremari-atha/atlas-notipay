@@ -51,7 +51,7 @@ func ListRuns(ctx context.Context, tx pgx.Tx, f RunFilter, now time.Time) (RunPa
 			return p, InvalidFilter
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT r.id,r.created_at,r.deadline,r.next_attempt_at,r.attempts,r.status,r.kind,r.status='pending' AND r.deadline>$1,
+	rows, err := tx.Query(ctx, `SELECT r.id,r.created_at,r.deadline,r.next_attempt_at,r.attempts,r.status,r.kind,r.status='pending' AND r.deadline>$1,r.pruned_attempts,
 		e.id,p.id,m.id,p.user_id,
 		coalesce((SELECT jsonb_agg(jsonb_build_object('number',a.number,'started_at',a.started_at,'finished_at',a.finished_at,'destination',a.destination,
 		'configuration_version',a.configuration_version,'http_status',a.http_status,'outcome',a.outcome) ORDER BY a.number) FROM webhook_attempts a WHERE a.run_id=r.id),'[]')
@@ -66,7 +66,7 @@ func ListRuns(ctx context.Context, tx pgx.Tx, f RunFilter, now time.Time) (RunPa
 	for rows.Next() {
 		var item RunInspection
 		var history []byte
-		if err = rows.Scan(&item.ID, &item.CreatedAt, &item.Deadline, &item.NextAttemptAt, &item.Attempts, &item.Status, &item.Kind, &item.Active, &item.EventID, &item.PaymentID, &item.MerchantID, &item.UserID, &history); err != nil {
+		if err = rows.Scan(&item.ID, &item.CreatedAt, &item.Deadline, &item.NextAttemptAt, &item.Attempts, &item.Status, &item.Kind, &item.Active, &item.PrunedAttempts, &item.EventID, &item.PaymentID, &item.MerchantID, &item.UserID, &history); err != nil {
 			return p, err
 		}
 		if err = json.Unmarshal(history, &item.History); err != nil {

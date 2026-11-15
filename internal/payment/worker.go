@@ -41,11 +41,6 @@ type claim struct {
 // Poll claims at most Concurrency connections, each at most once per due time.
 // It is also the harness entry to the exact same production loop and DB fencing.
 func (w *Worker) Poll(ctx context.Context) error {
-	// Retention also runs when all connections are idle/rejected. Only transient
-	// diagnostic payloads are cleared; the timestamp distinguishes expiry from none.
-	if _, err := w.payments.pool.Exec(ctx, `UPDATE provider_connections SET diagnostic=NULL WHERE id IN (SELECT id FROM provider_connections WHERE diagnostic IS NOT NULL AND diagnostic_expires_at<=$1 ORDER BY diagnostic_expires_at,id LIMIT 100)`, w.payments.now().UTC()); err != nil {
-		return err
-	}
 	if w.adapter == nil {
 		return nil
 	} // No adapter means no provider work, never a fake success fallback.

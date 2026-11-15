@@ -7,11 +7,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 
 type Attempt = { number: number; started_at: string; finished_at: string | null; destination: string; configuration_version: number; http_status: number | null; outcome: string }
-export type WebhookRun = { id: string; kind: "automatic" | "manual"; active: boolean; created_at: string; deadline: string; next_attempt_at: string; attempts: number; status: "pending" | "delivered" | "failed"; history: Attempt[] }
+export type WebhookRun = { id: string; kind: "automatic" | "manual"; active: boolean; created_at: string; deadline: string; next_attempt_at: string; attempts: number; pruned_attempts: number; status: "pending" | "delivered" | "failed"; history: Attempt[] }
 type Run = WebhookRun
 type Event = { id: string; occurred_at: string; status_version: number; body: string; webhook_configured: boolean; runs: Run[] }
 const runLabel = { pending: "Menunggu pengiriman / retry", delivered: "Diterima (2xx)", failed: "Jendela retry berakhir" }
 const time = (value: string) => `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`
+
+export function PrunedWebhookNotice({ count }: { count: number }) {
+  if (!count) return null
+  return <Alert><AlertTitle>Log upaya dibersihkan</AlertTitle><AlertDescription><p>{count} log upaya telah dibersihkan setelah retensi 30 hari.</p><p>Hasil run dan jumlah seluruh upaya tetap tersimpan. Event ID dan body asli tetap tersedia untuk kirim ulang.</p></AlertDescription></Alert>
+}
 
 export function WebhookHistory({ paymentID, statusVersion }: { paymentID: string; statusVersion: number }) {
   const [events, setEvents] = useState<Event[] | null>(null)
@@ -58,6 +63,7 @@ export function WebhookHistory({ paymentID, statusVersion }: { paymentID: string
           <CardHeader><CardTitle className="break-all">Run: {run.id}</CardTitle><CardDescription>{run.kind === "manual" ? "Run manual" : "Run otomatis"}</CardDescription><CardDescription>Dibuat: {time(run.created_at)} · deadline: {time(run.deadline)}</CardDescription></CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-3"><Badge variant="outline">{run.status === "pending" && !run.active ? runLabel.failed : runLabel[run.status]}</Badge>
           <p>Jumlah upaya: {run.attempts}{run.active ? ` · pengecekan berikutnya: ${time(run.next_attempt_at)}` : ""}</p>
+          <PrunedWebhookNotice count={run.pruned_attempts} />
           {run.attempts === 0 && <p>Belum ada request. URL kosong menunggu konfigurasi dalam sisa jendela yang sama.</p>}
           <ol className="flex min-w-0 flex-col gap-3" aria-label="Upaya pengiriman">{run.history.map(attempt => <li key={attempt.number} className="flex min-w-0 flex-col gap-1">
             <p>Upaya {attempt.number} · {time(attempt.started_at)}{attempt.finished_at && ` → ${time(attempt.finished_at)}`}</p>

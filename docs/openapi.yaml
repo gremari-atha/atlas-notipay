@@ -111,12 +111,12 @@ paths:
       summary: Read due, running, retry and scheduled work from production queues
       description: 50 per page ordered due time then kind/ID ascending. No fabricated process heartbeat; short batch/deadline work uses transactional locks rather than leases.
       parameters:
-        - { name: kind, in: query, schema: { type: string, enum: ['', connection, deadline, webhook, batch, webhook_summary] } }
+        - { name: kind, in: query, schema: { type: string, enum: ['', connection, deadline, webhook, batch, webhook_summary, retention] } }
         - { name: status, in: query, schema: { type: string, enum: ['', due, running, retry, scheduled, paused, idle] } }
         - { $ref: '#/components/parameters/OperationsCursor' }
       responses:
         '200':
-          description: data.items (up to 50) and next_cursor. Items contain id, kind, status, due_at, attempts, lease_until and source user_id/payment_id/event_id/batch_id where applicable.
+          description: data.items (up to 50) and next_cursor. Items contain id, kind, status, due_at, attempts, lease_until and source user_id/payment_id/event_id/batch_id where applicable. Retention jobs include last_completed_at, last_cleaned and total_cleaned; attempts counts committed batches. Other kinds return null/zero for cleanup fields.
         '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
@@ -710,10 +710,11 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [items, unread_count, next_cursor]
+                    required: [items, unread_count, next_cursor, pruned_count]
                     properties:
                       items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/UserNotification' } }
                       unread_count: { type: integer, format: int64, minimum: 0 }
+                      pruned_count: { type: integer, format: int64, minimum: 0, description: Number of notifications removed by 90-day retention; recorded atomically with cleanup. }
                       next_cursor: { type: string, description: Empty when there is no continuation. }
         '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
@@ -1846,6 +1847,7 @@ paths:
                               deadline: { type: string, format: date-time }
                               next_attempt_at: { type: string, format: date-time }
                               attempts: { type: integer }
+                              pruned_attempts: { type: integer, minimum: 0, description: Logs removed by 30-day retention. Total attempts and immutable event body remain available. }
                               status: { type: string, enum: [pending, delivered, failed] }
                               history:
                                 type: array
@@ -2694,6 +2696,7 @@ components:
                         deadline: { type: string, format: date-time }
                         next_attempt_at: { type: string, format: date-time }
                         attempts: { type: integer }
+                        pruned_attempts: { type: integer, minimum: 0, description: Logs removed by 30-day retention; not evidence that no requests were sent. }
                         status: { type: string, enum: [pending, delivered, failed] }
                         kind: { type: string, enum: [automatic, manual] }
                         active: { type: boolean }

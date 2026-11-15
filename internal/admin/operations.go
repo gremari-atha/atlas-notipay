@@ -89,16 +89,19 @@ func (s *Service) Connections(ctx context.Context, opaque string, f url.Values) 
 }
 
 type Job struct {
-	ID         string     `json:"id"`
-	Kind       string     `json:"kind"`
-	Status     string     `json:"status"`
-	DueAt      time.Time  `json:"due_at"`
-	Attempts   int        `json:"attempts"`
-	LeaseUntil *time.Time `json:"lease_until"`
-	UserID     string     `json:"user_id"`
-	PaymentID  string     `json:"payment_id"`
-	EventID    string     `json:"event_id"`
-	BatchID    string     `json:"batch_id"`
+	ID              string     `json:"id"`
+	Kind            string     `json:"kind"`
+	Status          string     `json:"status"`
+	DueAt           time.Time  `json:"due_at"`
+	Attempts        int        `json:"attempts"`
+	LeaseUntil      *time.Time `json:"lease_until"`
+	UserID          string     `json:"user_id"`
+	PaymentID       string     `json:"payment_id"`
+	EventID         string     `json:"event_id"`
+	BatchID         string     `json:"batch_id"`
+	LastCompletedAt *time.Time `json:"last_completed_at"`
+	LastCleaned     int        `json:"last_cleaned"`
+	TotalCleaned    int64      `json:"total_cleaned"`
 }
 type JobsPage struct {
 	Items      []Job  `json:"items"`
@@ -116,7 +119,7 @@ func (s *Service) Jobs(ctx context.Context, opaque string, f url.Values) (JobsPa
 		return p, err
 	}
 	kind, status := f.Get("kind"), f.Get("status")
-	if kind != "" && kind != "connection" && kind != "deadline" && kind != "webhook" && kind != "batch" && kind != "webhook_summary" {
+	if kind != "" && kind != "connection" && kind != "deadline" && kind != "webhook" && kind != "batch" && kind != "webhook_summary" && kind != "retention" {
 		return p, invalidField("kind", "Jenis pekerjaan tidak valid.")
 	}
 	if status != "" && status != "due" && status != "running" && status != "retry" && status != "scheduled" && status != "paused" && status != "idle" {
@@ -138,14 +141,16 @@ func (s *Service) Jobs(ctx context.Context, opaque string, f url.Values) (JobsPa
 		FROM admin_credit_batch_recipients r JOIN admin_credit_batches b ON b.id=r.batch_id WHERE r.status<>'success'
 		UNION ALL SELECT b.id,'batch','due',b.created_at,0,NULL,'','','',b.id FROM admin_credit_batches b WHERE NOT b.snapshot_done
 		UNION ALL SELECT r.id,'webhook_summary','due',r.deadline,0,NULL,p.user_id,p.id,e.id,'' FROM webhook_runs r JOIN payment_events e ON e.id=r.event_id JOIN payments p ON p.id=e.payment_id WHERE r.status='failed' AND NOT r.failure_summarized
-	) SELECT id,kind,status,due_at,attempts,lease_until,user_id,payment_id,event_id,batch_id FROM jobs
-	WHERE ($2='' OR kind=$2) AND ($3='' OR status=$3) AND ($4 OR (due_at,kind||'/'||id)>($5,$6)) ORDER BY due_at,kind||'/'||id LIMIT 51`, s.now().UTC(), kind, status, f.Get("cursor") == "", c.At, c.ID)
+		UNION ALL SELECT id,'retention',CASE WHEN due_at<=$1 THEN 'due' ELSE 'scheduled' END,due_at,batches,NULL,'','','','' FROM retention_jobs
+	) SELECT j.id,j.kind,j.status,j.due_at,j.attempts,j.lease_until,j.user_id,j.payment_id,j.event_id,j.batch_id,r.last_completed_at,coalesce(r.last_cleaned,0),coalesce(r.total_cleaned,0) FROM jobs j
+	LEFT JOIN retention_jobs r ON j.kind='retention' AND r.id=j.id
+	WHERE ($2='' OR j.kind=$2) AND ($3='' OR j.status=$3) AND ($4 OR (j.due_at,j.kind||'/'||j.id)>($5,$6)) ORDER BY j.due_at,j.kind||'/'||j.id LIMIT 51`, s.now().UTC(), kind, status, f.Get("cursor") == "", c.At, c.ID)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var j Job
-		if err = rows.Scan(&j.ID, &j.Kind, &j.Status, &j.DueAt, &j.Attempts, &j.LeaseUntil, &j.UserID, &j.PaymentID, &j.EventID, &j.BatchID); err != nil {
+		if err = rows.Scan(&j.ID, &j.Kind, &j.Status, &j.DueAt, &j.Attempts, &j.LeaseUntil, &j.UserID, &j.PaymentID, &j.EventID, &j.BatchID, &j.LastCompletedAt, &j.LastCleaned, &j.TotalCleaned); err != nil {
 			rows.Close()
 			return p, err
 		}

@@ -6,6 +6,7 @@ package main
 import (
 	"atlas-notipay/internal/admin"
 	"atlas-notipay/internal/merchant"
+	"atlas-notipay/internal/operations"
 	"atlas-notipay/internal/payment"
 	"atlas-notipay/internal/provider/synthetic"
 	"atlas-notipay/internal/webhook"
@@ -41,6 +42,8 @@ func main() {
 	}
 	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: 2})
 	fmt.Println("ready")
+	retentionDone := make(chan struct{})
+	go func() { defer close(retentionDone); operations.NewRetentionWorker(pool, nil).Run(ctx) }()
 	batchDone := make(chan struct{})
 	go func() { defer close(batchDone); admin.NewBatchWorker(pool).Run(ctx) }()
 	deliveryDone := make(chan struct{})
@@ -51,4 +54,5 @@ func main() {
 	worker.Run(ctx)
 	<-deliveryDone
 	<-batchDone
+	<-retentionDone
 }

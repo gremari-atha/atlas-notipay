@@ -206,6 +206,39 @@ async function webhookSummaryFixture() {
   env.TEST_WEBHOOK_SUMMARY_PAYMENT = payment.id
 }
 
+async function retentionFixture() {
+  const email = `retention.${randomBytes(8).toString("hex")}@example.test`
+  let cookie = ""
+  async function post(path, data) {
+    const response = await fetch(`${env.TEST_ORIGIN}/api/v1/${path}`, { method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: cookie, "Idempotency-Key": randomBytes(16).toString("hex") }, body: JSON.stringify(data) })
+    if (!response.ok) throw new Error(`Retention fixture ${path} failed (${response.status})`)
+    if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
+    return (await response.json()).data
+  }
+  await post("auth/register", { email, password: "correct horse battery staple" })
+  const delivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const token = new URL((await delivery.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
+  await post("auth/verify", { token })
+  const merchant = await post("onboarding", { name: "Toko Retensi", code: "retention", provider: "shopeepay", provider_token: "synthetic-retention", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const payment = await post("dashboard/transactions", { merchant_code: "retention", amount: 100 })
+  // Arrange old operational records only. The production retention job, not
+  // fixture SQL, must remove payloads and publish the persisted pruning markers.
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `BEGIN;
+    INSERT INTO webhook_runs(id,event_id,created_at,deadline,next_attempt_at,attempts,status,failure_summarized)
+      SELECT '${payment.id}-old-run',id,now()-interval '32 days',date_trunc('hour',now())-interval '31 days',now()-interval '31 days',1,'failed',true FROM payment_events WHERE payment_id='${payment.id}';
+    INSERT INTO webhook_attempts(run_id,number,generation,started_at,finished_at,destination,configuration_version,http_status,outcome)
+      VALUES('${payment.id}-old-run',1,1,now()-interval '32 days',now()-interval '32 days','https://receiver.example.test/webhook',1,503,'http_error');
+    INSERT INTO user_notifications(id,user_id,kind,source_id,title,body,object_type,object_id,failure_window,created_at)
+      SELECT '${payment.id}-link',user_id,'webhook_failed','retention-link/${payment.id}','Log webhook lama','Detail upaya mengikuti retensi.','merchant',merchant_id,date_trunc('hour',now())-interval '31 days',now() FROM payments WHERE id='${payment.id}';
+    INSERT INTO user_notifications(id,user_id,kind,source_id,title,body,created_at)
+      SELECT '${payment.id}-old-notice',user_id,'admin_message','retention-old/${payment.id}','Pesan yang sudah lewat retensi','Pesan lama.',now()-interval '91 days' FROM payments WHERE id='${payment.id}';
+    UPDATE provider_connections SET diagnostic='{"source":"synthetic"}',diagnostic_recorded_at=now()-interval '8 days',diagnostic_expires_at=now()-interval '1 day' WHERE id='${merchant.connection.id}';
+    UPDATE retention_jobs SET due_at=now(); COMMIT;`)
+  env.TEST_RETENTION_EMAIL = email
+  env.TEST_RETENTION_PAYMENT = payment.id
+  env.TEST_RETENTION_CONNECTION = merchant.connection.id
+}
+
 async function adjustmentFixture() {
   // An immutable overdue purchase, as after downtime; only the production
   // deadline worker may finalize it. No forced-success or test-only HTTP API.
@@ -275,6 +308,7 @@ try {
   await grantAdminSession()
   await adjustmentFixture()
   await webhookSummaryFixture()
+  await retentionFixture()
   bulkRecipientFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
@@ -308,6 +342,7 @@ try {
   await grantAdminSession()
   await adjustmentFixture()
   await webhookSummaryFixture()
+  await retentionFixture()
   bulkRecipientFixture()
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()

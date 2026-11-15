@@ -30,6 +30,7 @@ type Page struct {
 	Items       []Item `json:"items"`
 	UnreadCount int64  `json:"unread_count"`
 	NextCursor  string `json:"next_cursor"`
+	PrunedCount int64  `json:"pruned_count"`
 }
 
 type cursor struct {
@@ -56,6 +57,9 @@ func List(ctx context.Context, pool *pgxpool.Pool, userID, after string, unread 
 		return page, err
 	}
 	defer tx.Rollback(context.Background())
+	if err = tx.QueryRow(ctx, `SELECT notifications_pruned FROM users WHERE id=$1`, userID).Scan(&page.PrunedCount); err != nil {
+		return page, err
+	}
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM user_notifications WHERE user_id=$1 AND read_at IS NULL`, userID).Scan(&page.UnreadCount); err != nil {
 		return page, err
 	}

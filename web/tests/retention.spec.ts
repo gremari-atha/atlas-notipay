@@ -1,0 +1,30 @@
+import { expect, test } from "@playwright/test"
+
+test.use({ trace: "off" })
+
+test("retained inbox links explain pruned webhook logs to users and Admin", async ({ page }) => {
+  test.setTimeout(90000)
+  test.skip(!process.env.TEST_RETENTION_EMAIL, "Requires production retention worker fixture")
+  const origin = process.env.TEST_ORIGIN!
+  expect((await page.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: { email: process.env.TEST_RETENTION_EMAIL, password: "correct horse battery staple" } })).ok()).toBe(true)
+  await expect.poll(async () => (await (await page.request.get("/api/v1/dashboard/notifications")).json()).data.pruned_count, { timeout: 15000 }).toBe(1)
+  await page.goto("/notifikasi")
+  await expect(page.getByRole("link", { name: "Notifikasi: 1 belum dibaca", exact: true })).toBeVisible()
+  await expect(page.getByText("1 notifikasi telah dibersihkan setelah retensi 90 hari.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Pesan yang sudah lewat retensi", exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "Buka objek terkait", exact: true }).click()
+  const results = page.getByRole("region", { name: "Hasil webhook", exact: true })
+  await expect(results).toContainText("1 log upaya telah dibersihkan setelah retensi 30 hari.")
+  await expect(results.getByText("Belum ada request terkirim.", { exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: /^Buka transaksi / }).click()
+  await expect(page.getByRole("heading", { name: "Riwayat webhook", exact: true })).toBeVisible()
+  await expect(page.getByText("1 log upaya telah dibersihkan setelah retensi 30 hari.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Kirim ulang event versi 1", exact: true })).toBeEnabled()
+  await page.context().addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: origin }])
+  await page.goto(`/admin/transaksi/${process.env.TEST_RETENTION_PAYMENT}`)
+  await expect(results).toContainText("1 log upaya telah dibersihkan setelah retensi 30 hari.")
+  await expect(results.getByText("Belum ada request terkirim.", { exact: true })).toHaveCount(0)
+  await page.goto(`/admin/operasional?connection_q=${process.env.TEST_RETENTION_CONNECTION}`)
+  await expect(page.getByRole("region", { name: "Hasil koneksi", exact: true })).toContainText("Diagnostik: expired")
+  await expect(page.getByRole("region", { name: "Hasil pekerjaan", exact: true })).toContainText("retention")
+})

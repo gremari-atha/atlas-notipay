@@ -124,6 +124,8 @@ func run() error {
 	if mode == "worker" {
 		go func() {
 			defer close(workerDone)
+			retentionDone := make(chan struct{})
+			go func() { defer close(retentionDone); operations.NewRetentionWorker(pool, nil).Run(ctx) }()
 			batchDone := make(chan struct{})
 			go func() { defer close(batchDone); admin.NewBatchWorker(pool).Run(ctx) }()
 			deliveryDone := make(chan struct{})
@@ -134,6 +136,7 @@ func run() error {
 			payment.NewWorker(payment.New(pool, "", nil), merchants, shopeepay.HTTP{}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
 			<-deliveryDone
 			<-batchDone
+			<-retentionDone
 		}()
 	} else {
 		close(workerDone)

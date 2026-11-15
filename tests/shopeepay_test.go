@@ -107,6 +107,7 @@ func TestShopeeHTTPSettlesOnceAndUpdatesPayerAfterRestart(t *testing.T) {
 	if err := shopeeWorker(t, f, server.URL).Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	retentionPoll(t, f)
 	c.call("POST", "/api/v1/auth/login", `{"email":"shopee@example.test","password":"correct horse battery staple"}`, 200)
 	got = c.call("GET", "/api/v1/dashboard/transactions/"+id, "", 200)["data"].(map[string]any)
 	if got["provider_evidence"].(map[string]any)["id"] != "000900719925474099312345" || got["connection"].(map[string]any)["diagnostic"] != nil {
@@ -181,12 +182,13 @@ func TestShopeeUnknownEvidenceIsDiagnosedWithoutLeakingResponseSecrets(t *testin
 	if read()["diagnostic_recorded_at"] != captured {
 		t.Fatal("identical snapshots must not accumulate or reset retention")
 	}
-	// Poll also performs bounded retention work even with no active connection.
+	// The independent cleanup job also runs with no active connection.
 	f.clock.Add(int64(7 * 24 * time.Hour))
 	if err := worker.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	c.call("POST", "/api/v1/auth/login", `{"email":"shopee-unknown@example.test","password":"correct horse battery staple"}`, 200)
+	retentionPoll(t, f)
 	conn = read()
 	if conn["diagnostic_state"] != "expired" || conn["diagnostic"] != nil {
 		t.Fatalf("raw diagnostics outlived retention: %v", conn)

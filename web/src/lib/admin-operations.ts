@@ -19,7 +19,7 @@ export type TransactionInspection = TransactionResult & {
 export type ConnectionDiagnostic = Omit<ProviderConnection, "token" | "credential_incident"> & {
   user_id: string; email: string; owner_kind: string; last_attempt_at: string | null; last_success_at: string | null; last_failure_at: string | null; incident_open: boolean
 }
-export type Job = { id: string; kind: string; status: string; due_at: string; attempts: number; lease_until: string | null; user_id: string; payment_id: string; event_id: string; batch_id: string }
+export type Job = { id: string; kind: string; status: string; due_at: string; attempts: number; lease_until: string | null; user_id: string; payment_id: string; event_id: string; batch_id: string; last_completed_at: string | null; last_cleaned: number; total_cleaned: number }
 export type RunInspection = WebhookRun & { event_id: string; payment_id: string; merchant_id: string; user_id: string }
 export const operationTime = (value: string | null) => value ? `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB` : "Belum tersedia"
 export const exactNumber = (value: string) => BigInt(value).toLocaleString("id-ID")

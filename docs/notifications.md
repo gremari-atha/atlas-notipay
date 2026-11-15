@@ -97,8 +97,10 @@ kepemilikan; produsen tidak menyimpan URL presentasi.
 Migrasi `016_notifications.sql` mempertahankan notifikasi saldo lama, menambahkan
 identitas target, dan membentuk insiden/pesan sekali untuk koneksi yang sudah
 ditolak sebelum migrasi. Riwayat insiden terpisah dari pesan: penghapusan pesan
-tidak boleh membuka insiden baru. Kebijakan retensi inbox 90 hari tetap bagian
-tiket operasi/retensi; implementasi ini tidak menghapus riwayat otomatis.
+tidak boleh membuka insiden baru. [Job retensi](retention.md) menghapus pesan
+setelah 90 hari dan menyimpan `pruned_count` pada proyeksi inbox agar pesan yang
+dibersihkan tidak dianggap belum pernah ada. Daftar dan unread count berubah
+dalam satu commit/snapshot; sumber operasi/insiden domain tidak ikut dibersihkan.
 
 ## Bukti
 

@@ -142,8 +142,10 @@ bukan callback eksternal. Run gagal final menghasilkan satu ringkasan inbox per
 Merchant dan jam deadline, dengan jumlah dan tautan ke daftar kegagalan. Retry
 job tidak menggandakan ringkasan; replay sukses tidak menghapus kegagalan run lama.
 Lihat [diagnostik operasional](admin-operations.md#ringkasan-webhook-di-inbox).
-Kebijakan pembersihan log 30 hari mengikuti tiket
-retensi, bukan menghapus body event immutable.
+Job [retensi](retention.md) membersihkan log upaya setelah 30 hari pada run
+terminal tanpa lease aktif. `attempts` tetap jumlah seluruh upaya;
+`pruned_attempts` menjelaskan jumlah log yang dibersihkan. Run, body event
+immutable, dan ikatan idempotensi replay tetap tersedia.
 
 ## Pemulihan dan kirim ulang manual
 

@@ -53,12 +53,14 @@ pengaturan yang sudah ada.
   adapter; URL attempt menghilangkan userinfo, query, dan fragment; outcome hanya
   kode terklasifikasi, tanpa body/error transport mentah.
 - Pekerjaan: 50 per halaman; jenis `connection`, `deadline`, `webhook`, `batch`,
-  `webhook_summary`. Status `running` hanya untuk lease belum kedaluwarsa;
+  `webhook_summary`, `retention`. Status `running` hanya untuk lease belum kedaluwarsa;
   `retry` berarti pernah gagal/menunggu percobaan selanjutnya, `due` siap,
   `scheduled` belum jatuh tempo, `paused` kredensial ditolak, `idle` tidak memiliki
   pembayaran aktif. Pekerjaan batch/deadline singkat menggunakan transaksi/row
   lock, bukan lease yang diada-adakan; daftar adalah keadaan antrean, bukan
   heartbeat proses. Due time dan jumlah upaya disertakan.
+  [Retensi](retention.md) menyertakan `last_completed_at`, `last_cleaned`,
+  `total_cleaned`; `attempts` adalah jumlah batch berhasil untuk jenis ini.
 
 ## Audit terpadu
 
