@@ -1,10 +1,49 @@
 # ShopeePay: implementasi dan uji pembayaran manual — tiket 10
 
-**Status: adapter terpasang; pembayaran live QRIS hasil Atlas belum diuji.**
-Pengguna menyiapkan QRIS dan akun ShopeePay berwenang, lalu menjalankan pembayaran
-manual. Tes otomatis memakai HTTP fixture dan PostgreSQL; tidak ada request live
-Shopee atau pembayaran uang nyata yang dilakukan agen. Jangan menganggap label
+**Status: uji pembayaran dan pencocokan live terbatas dilaporkan lulus oleh pengguna
+pada 2026-11-16.** Cakupan dan keterbatasannya dicatat di bawah. Tes otomatis memakai
+HTTP fixture dan PostgreSQL; agen tidak menjalankan pembayaran live atau memeriksa
+database deployment untuk memverifikasi laporan ini. Jangan menganggap label
 `provider_http` sebagai sertifikasi live: itu asal transport, termasuk pada fixture.
+
+## Hasil live yang dilaporkan pengguna — 2026-11-16
+
+Tanggal ini adalah tanggal pencatatan laporan percakapan, bukan timestamp setiap
+pembayaran. Pengguna menerima hasil uji pembayaran/pencocokan ShopeePay sebagai
+lulus untuk skenario berikut:
+
+- Pembayaran yang masih memenuhi batas waktu berhasil melalui dua aplikasi
+  bank/e-wallet. Nama aplikasi, versi, dan perangkat tidak disebutkan; tidak ada
+  klaim dukungan semua aplikasi QRIS.
+- Referensi ID transaksi provider cocok saat diperiksa manual pada portal web.
+  Dana masuk ke saldo ShopeePay sesuai pembayaran. Ini bukan laporan pemeriksaan
+  saldo **Kredit Atlas** atau jumlah posting biaya layanan.
+- `createTime` provider menurut pengamatan pengguna sesuai waktu transaksi masuk
+  saat QRIS dipindai dan dibayar. Tidak ada pengukuran independen akurasi clock,
+  pembulatan, atau latensi last-absent/first-visible.
+- Halaman pembayaran tetap melanjutkan alur setelah reload. Laporan tidak merinci
+  pengamatan pembaruan status otomatis tanpa reload atau sesudah restart worker.
+- Transfer sesudah batas pembayaran ketika masih menunggu verifikasi tidak
+  dikonfirmasi, mengikuti penjelasan pengguna bahwa `createTime` melewati expiry
+  tidak valid dan perilaku itu dinilai sesuai. Transfer sesudah akhir jendela
+  pengecekan juga tidak dikonfirmasi. QRIS tidak terlihat selama menunggu verifikasi.
+- Dua transaksi dengan Nominal pokok sama dan Kode unik berbeda terverifikasi
+  masing-masing. Pengguna juga mengamati ID provider yang telah dipakai tidak
+  dikonsumsi lagi ketika record dengan Total pembayaran sama masih ada dalam fetch.
+
+Aturan kode tetap `[created_at, expires_at)` untuk waktu bukti provider, dan
+penerapan harus sebelum `checking_ends_at`. Jendela penyelesaian pengecekan **bukan
+tambahan waktu membayar**: pembayaran tepat waktu yang datanya baru tersedia dalam
+jendela masih dapat dikonfirmasi, sedangkan pembayaran yang dilakukan setelah
+expiry tidak. Skenario data terlambat ini tetap dibuktikan secara terkontrol;
+laporan live tidak mengamati keterlambatan data tersebut secara khusus.
+
+Tidak ada nominal/ID konkret, capture mentah, atau waktu rinci yang diserahkan
+dalam laporan. Biaya tepat sekali pada ledger Kredit tetap dibuktikan tes otomatis,
+belum dikonfirmasi secara eksplisit dalam laporan live ini. Ketiadaan detail itu
+tidak membatalkan hasil live yang dilaporkan atau mewajibkan pembayaran ulang.
+Compose dimatikan dan data dipertahankan oleh pengguna; agen tidak menyalakan
+service, mengambil token, atau mengubah data saat mencatat hasil.
 
 ## Yang sudah diimplementasikan
 
@@ -111,19 +150,19 @@ provider, atau memaksakan keterlambatan untuk melengkapi bukti. Jika keterlambat
 nyata terjadi alami, catat terpisah; QRIS lama tetap dapat menerima dana walaupun
 Atlas sudah final expired.
 
-## Catatan hasil (isi setelah menjalankan)
+## Ringkasan kelengkapan laporan
 
 | Item | Hasil |
 | --- | --- |
-| Tanggal/zona waktu, versi/commit Atlas | Belum diuji |
-| Aplikasi Pembayar + versi/perangkat | Belum diuji |
-| ID Atlas / referensi provider (salinan tersanitasi) | Belum diuji |
-| Pokok/kode/total dan biaya/saldo sebelum–sesudah | Belum diuji |
-| Waktu konfirmasi aplikasi / provider_received | Belum diuji |
-| Last-absent / first-visible dan metode pengamatan | Belum teramati |
-| Status Atlas / halaman Pembayar / satu posting biaya | Belum diuji |
-| Reload/restart mempertahankan hasil | Belum diuji |
-| Keterlambatan alami dalam/di luar jendela | Belum teramati |
+| Tanggal/zona waktu, versi/commit Atlas | Laporan dicatat 2026-11-16; waktu pembayaran dan commit tidak dirinci |
+| Aplikasi Pembayar + versi/perangkat | Dua bank/e-wallet berhasil; nama/versi/perangkat tidak disebutkan |
+| ID Atlas / referensi provider (salinan tersanitasi) | Referensi provider diperiksa cocok di portal oleh pengguna; nilai tidak diserahkan |
+| Pokok/kode/total dan biaya/saldo sebelum–sesudah | Dana ShopeePay sesuai; nominal dan ledger Kredit/biaya tidak dirinci |
+| Waktu konfirmasi aplikasi / provider_received | Dilaporkan sesuai waktu transaksi masuk; tanpa timestamp pembanding |
+| Last-absent / first-visible dan metode pengamatan | Tidak dilaporkan; tidak disimpulkan latensi pasti |
+| Status Atlas / halaman Pembayar / satu posting biaya | Pencocokan berhasil dan reload melanjutkan; posting biaya live belum dikonfirmasi eksplisit |
+| Reload/restart mempertahankan hasil | Reload dilaporkan berhasil; restart worker tidak dilaporkan |
+| Keterlambatan alami dalam/di luar jendela | Data terlambat muncul belum dilaporkan; transfer setelah expiry/akhir pengecekan dilaporkan tidak dikonfirmasi |
 
 Laporan hanya menyebut aplikasi/skenario yang benar-benar diuji. Sanitasi semua
 bukti sebelum dibagikan; jangan commit respons/capture yang belum diperiksa.

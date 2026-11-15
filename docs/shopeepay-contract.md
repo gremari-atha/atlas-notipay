@@ -24,6 +24,13 @@ codec ketat bersama di `internal/shopeepaywire`; probe offline tetap terpisah da
 tidak memutus settlement. Status/deskripsi di bawah mencatat bukti saat tiket 02,
 bukan klaim pembayaran live. Lihat [implementasi dan panduan uji manual](shopeepay-testing.md).
 
+**Laporan live 2026-11-16:** pengguna melaporkan pembayaran QRIS Atlas berhasil
+melalui dua bank/e-wallet (nama tidak disebutkan), referensi provider cocok di
+portal, dana masuk, serta pengamatan waktu/finalitas dan deduplikasi yang sesuai.
+Laporan naratif dan batas buktinya dicatat di [hasil uji manual](shopeepay-testing.md#hasil-live-yang-dilaporkan-pengguna--2026-11-16).
+Ini tidak mengubah provenance capture tiket 02 atau mengklaim pengukuran latensi,
+keunikan global, dan pemeriksaan ledger Kredit live yang belum dilaporkan.
+
 ## Verifikasi mandiri
 
 ```sh

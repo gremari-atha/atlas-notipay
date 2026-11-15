@@ -4,8 +4,10 @@ Settlement diuji melalui provider sintetis dan **adapter Shopee HTTP nyata
 terhadap fixture**. Keduanya bukan pengujian pembayaran live. Worker deployment
 memakai `provider/shopeepay`, HTTP list-only sesuai ADR 0001. Binary/image produksi
 tidak mengimpor `provider/synthetic`, tidak menerima URL fixture lewat environment,
-dan tidak menyediakan endpoint paksa sukses. Lihat [panduan manual](shopeepay-testing.md)
-untuk pembayaran QRIS Atlas yang masih perlu diuji pengguna.
+dan tidak menyediakan endpoint paksa sukses. Pengguna melaporkan uji pembayaran
+dan pencocokan live terbatas lulus pada 2026-11-16; lihat
+[cakupan laporan dan panduan manual](shopeepay-testing.md). Ini bukan verifikasi
+live oleh agen atau bukti dukungan semua aplikasi Pembayar.
 
 ## Batas modul
 
