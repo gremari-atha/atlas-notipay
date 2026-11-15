@@ -1,12 +1,13 @@
-import { createRootRoute, HeadContent, Link, Outlet, Scripts } from "@tanstack/react-router"
+import { createRootRoute, HeadContent, Link, Outlet, Scripts, useLocation } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { ThemePicker, themeScript } from "@/components/theme-picker"
 import { readPublicSettings } from "@/lib/public-settings"
 import stylesheet from "@/styles.css?url"
 import { NotificationBell, NotificationProvider } from "@/components/notification"
+import { isPaymentPath, PaymentShell, PublicCheckoutFailure } from "@/components/payment-shell"
 
 export const Route = createRootRoute({
-  loader: async () => ({ settings: await readPublicSettings().catch(() => null) }),
+  loader: async ({ location }) => ({ settings: isPaymentPath(location.pathname) ? null : await readPublicSettings().catch(() => null) }),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -18,11 +19,25 @@ export const Route = createRootRoute({
   }),
   component: Layout,
   shellComponent: Document,
-  notFoundComponent: () => <main id="main" className="page-section"><h1>Halaman tidak ditemukan</h1><Link to="/">Kembali ke beranda</Link></main>,
-  errorComponent: () => <main id="main" className="page-section"><h1>Halaman belum dapat dimuat</h1><a href="/">Coba lagi</a></main>,
+  notFoundComponent: RootNotFound,
+  errorComponent: RootError,
 })
 
+function RootNotFound() {
+  const pathname = useLocation({ select: location => location.pathname })
+  if (isPaymentPath(pathname)) return <PublicCheckoutFailure missing />
+  return <main id="main" className="page-section"><h1>Halaman tidak ditemukan</h1><Link to="/">Kembali ke beranda</Link></main>
+}
+
+function RootError() {
+  const pathname = useLocation({ select: location => location.pathname })
+  if (isPaymentPath(pathname)) return <PaymentShell><PublicCheckoutFailure /></PaymentShell>
+  return <main id="main" className="page-section"><h1>Halaman belum dapat dimuat</h1><a href="/">Coba lagi</a></main>
+}
+
 function Layout() {
+  const pathname = useLocation({ select: location => location.pathname })
+  if (isPaymentPath(pathname)) return <PaymentShell><Outlet /></PaymentShell>
   return <NotificationProvider>
     <a href="#main" className="skip-link">Lewati ke konten</a>
     <header className="border-b bg-background">

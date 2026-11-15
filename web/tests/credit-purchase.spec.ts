@@ -68,11 +68,21 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     const id = user.url().split("/").pop()!
     const payment = (await (await user.request.get(`${origin}/api/v1/dashboard/transactions/${id}`)).json()).data
     await user.goto(url)
+    await expect(user.getByRole("navigation")).toHaveCount(0)
+    await user.getByRole("button", { name: "Butuh bantuan" }).click()
     await expect(user.getByRole("link", { name: "Hubungi Atlas via WhatsApp", exact: true })).toHaveAttribute("href", "https://wa.me/6289876543210")
+    await expect(user.getByRole("link", { name: "Hubungi Merchant via WhatsApp", exact: true })).toHaveCount(0)
     await expect(user.getByRole("img", { name: "QRIS pembayaran" })).toBeVisible()
     await expect(user.getByText("Rp50.007", { exact: true })).toBeVisible()
     const axe = await new AxeBuilder({ page: user }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()
     expect(axe.violations).toEqual([])
+    await user.getByRole("button", { name: "Butuh bantuan" }).click()
+    for (const width of [360, 1440]) {
+      await user.setViewportSize({ width, height: 900 })
+      await user.screenshot({ path: info.outputPath(`credit-pending-${width}.png`), fullPage: true })
+    }
+    await page.goto(url) // The still-authenticated Admin also gets only the checkout shell.
+    await expect(page.getByRole("navigation")).toHaveCount(0)
     const recordID = `atlas-${randomBytes(12).toString("hex")}`
     expect((await request.post(`${process.env.TEST_PROVIDER_URL}/records`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: {
       provider: "shopeepay", connection_id: atlas.connection.id, id: recordID, source_merchant_id: "synthetic-platform", outlet_id: "synthetic-outlet", outlet_name: "Merchant Atlas",
@@ -82,6 +92,10 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     } })).ok()).toBe(true)
     await expect(user.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible({ timeout: 25000 })
     await expect(user.getByText("50.000 Kredit ditambahkan", { exact: false })).toBeVisible()
+    for (const width of [360, 1440]) {
+      await user.setViewportSize({ width, height: 900 })
+      await user.screenshot({ path: info.outputPath(`credit-success-${width}.png`), fullPage: true })
+    }
     await user.reload()
     await expect(user.getByRole("img", { name: "QRIS pembayaran" })).toHaveCount(0)
     await user.goto(`${origin}/dashboard`)

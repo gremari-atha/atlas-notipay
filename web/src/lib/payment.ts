@@ -35,11 +35,6 @@ function validIdentifier(data: unknown): data is string {
   return typeof data === "string" && /^[A-Z2-7]{20,128}$/.test(data)
 }
 
-function identifier(data: string) {
-  if (!validIdentifier(data)) throw new Error("Pembayaran tidak ditemukan.")
-  return data
-}
-
 export const readPayment = createServerFn({ method: "GET" }).validator((data: string) => validIdentifier(data) ? data : null).handler(async ({ data }): Promise<Payment | null> => {
   setResponseHeader("Cache-Control", "private, no-store")
   if (data === null) return null
@@ -52,14 +47,16 @@ export const readPayment = createServerFn({ method: "GET" }).validator((data: st
   return (await response.json()).data
 })
 
-export const readPublicPayment = createServerFn({ method: "GET" }).validator(identifier).handler(async ({ data }): Promise<PublicPayment> => {
+export const readPublicPayment = createServerFn({ method: "GET" }).validator((data: string) => validIdentifier(data) ? data : null).handler(async ({ data }): Promise<PublicPayment | null> => {
   setResponseHeader("Cache-Control", "no-store")
   setResponseHeader("Referrer-Policy", "no-referrer")
+  if (data === null) return null
   if (!process.env.API_INTERNAL_URL) throw new Error("Pembayaran belum dapat dimuat.")
   const response = await fetch(new URL(`/api/v1/public/payments/${encodeURIComponent(data)}`, process.env.API_INTERNAL_URL), {
     cache: "no-store", signal: AbortSignal.timeout(5000),
   })
-  if (!response.ok) throw new Error("Pembayaran tidak ditemukan atau layanan belum tersedia.")
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error("Pembayaran belum dapat dimuat.")
   return (await response.json()).data
 })
 

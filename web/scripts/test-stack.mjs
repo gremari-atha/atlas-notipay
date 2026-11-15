@@ -173,6 +173,7 @@ async function paymentFixture() {
   // Inbox presentation fixture for future producers. Production incident and
   // balance triggers are exercised separately through the real worker/HTTP seam.
   env.TEST_NOTIFICATION_EMAIL = email
+  env.TEST_CHECKOUT_SESSION = cookie.split("=")[1]
   compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `INSERT INTO user_notifications(id,user_id,kind,source_id,title,body,link,object_type,object_id,created_at)
     SELECT 'inbox-${payment.id}-'||n,user_id,'admin_message','inbox-fixture/${payment.id}/'||n,
       'Pesan inbox '||lpad(n::text,2,'0'),'Isi teks biasa <script>tidak dijalankan</script>.',
@@ -313,46 +314,52 @@ try {
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
 
-  // Use the production Admin boundary, then prove the changed configuration
-  // survives a full PostgreSQL/API/worker/web restart.
-  const settingsHeaders = { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: `atlas_admin_session=${env.TEST_GRANT_ADMIN_SESSION}` }
-  const currentSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, { headers: settingsHeaders })
-  if (!currentSettings.ok) throw new Error(`Read settings before restart failed (${currentSettings.status})`)
-  const { data: current } = await currentSettings.json()
-  const savedSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, {
-    method: "PUT", headers: settingsHeaders,
-    body: JSON.stringify({ rate_percent: "0.875", payment_expiry_seconds: 1200, version: current.version, reason: "Bukti persistensi setelah restart stack" }),
-  })
-  if (!savedSettings.ok) throw new Error(`Save settings before restart failed (${savedSettings.status})`)
-  await stopFixtureWorker()
-  compose("stop", "api", "worker", "web")
-  compose("restart", "postgres")
-  compose("up", "--detach", "--wait", "--wait-timeout", "120")
-  compose("restart", "caddy")
-  env.TEST_ORIGIN = publicOrigin()
-  env.APP_ORIGIN = env.TEST_ORIGIN
-  compose("up", "--detach", "--wait", "api")
-  await startFixtureWorker()
-  await expiredLinkFixture()
-  await paymentFixture()
-  env.TEST_RATE_PERCENT = "0.875000"
-  env.TEST_EXPIRY_SECONDS = "1200"
-  env.TEST_STAGE = "restarted"
-  adminEnrollment("admin-totp-reset")
-  await grantAdminSession()
-  await adjustmentFixture()
-  await webhookSummaryFixture()
-  await retentionFixture()
-  bulkRecipientFixture()
-  console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
-  browserTests()
+  if (process.env.TEST_SINGLE_STAGE !== "1") {
+    // Use the production Admin boundary, then prove the changed configuration
+    // survives a full PostgreSQL/API/worker/web restart.
+    const settingsHeaders = { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: `atlas_admin_session=${env.TEST_GRANT_ADMIN_SESSION}` }
+    const currentSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, { headers: settingsHeaders })
+    if (!currentSettings.ok) throw new Error(`Read settings before restart failed (${currentSettings.status})`)
+    const { data: current } = await currentSettings.json()
+    const savedSettings = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/settings`, {
+      method: "PUT", headers: settingsHeaders,
+      body: JSON.stringify({ rate_percent: "0.875", payment_expiry_seconds: 1200, version: current.version, reason: "Bukti persistensi setelah restart stack" }),
+    })
+    if (!savedSettings.ok) throw new Error(`Save settings before restart failed (${savedSettings.status})`)
+    await stopFixtureWorker()
+    compose("stop", "api", "worker", "web")
+    compose("restart", "postgres")
+    compose("up", "--detach", "--wait", "--wait-timeout", "120")
+    compose("restart", "caddy")
+    env.TEST_ORIGIN = publicOrigin()
+    env.APP_ORIGIN = env.TEST_ORIGIN
+    compose("up", "--detach", "--wait", "api")
+    await startFixtureWorker()
+    await expiredLinkFixture()
+    await paymentFixture()
+    env.TEST_RATE_PERCENT = "0.875000"
+    env.TEST_EXPIRY_SECONDS = "1200"
+    env.TEST_STAGE = "restarted"
+    adminEnrollment("admin-totp-reset")
+    await grantAdminSession()
+    await adjustmentFixture()
+    await webhookSummaryFixture()
+    await retentionFixture()
+    bulkRecipientFixture()
+    console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
+    browserTests()
+  }
 
-  await stopFixtureWorker()
-  compose("stop", "postgres")
-  env.TEST_OUTAGE = "1"
-  env.TEST_STAGE = "outage"
-  console.log("\nChecking real database outage without falling back to a hard-coded tariff")
-  run("npm", ["run", "test:browser"], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+  // Focused UI work can opt into just the relevant real-outage scenario without
+  // implicitly running the unrelated marketing/auth/admin browser suite.
+  if (process.env.TEST_SINGLE_STAGE !== "1" || process.env.TEST_OUTAGE_GREP) {
+    await stopFixtureWorker()
+    compose("stop", "postgres")
+    env.TEST_OUTAGE = "1"
+    env.TEST_STAGE = "outage"
+    console.log("\nChecking real database outage without falling back to a hard-coded tariff")
+    run("npm", ["run", "test:browser", ...(process.env.TEST_OUTAGE_GREP ? ["--", "--grep", process.env.TEST_OUTAGE_GREP] : [])], { cwd: fileURLToPath(new URL("../", import.meta.url)) })
+  }
 } catch (error) {
   compose("logs", "--tail", "60")
   console.error(error.message)

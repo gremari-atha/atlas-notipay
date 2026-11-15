@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
+import { CheckCircle2, ChevronDown, Clock3, LoaderCircle, CircleHelp } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Separator } from "@/components/ui/separator"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
@@ -95,6 +97,7 @@ export function usePaymentStatus<T extends PublicPayment>(initial: T, path: stri
   const [serverNow, setServerNow] = useState(Date.parse(initial.server_now))
   const [error, setError] = useState("")
   const [synchronized, setSynchronized] = useState(false)
+  const refreshNow = useRef<() => void>(() => {})
   useEffect(() => {
     let active = true
     let terminal = initial.status === "success" || initial.status === "expired"
@@ -125,7 +128,7 @@ export function usePaymentStatus<T extends PublicPayment>(initial: T, path: stri
         if (terminal && poll) clearInterval(poll)
         setError(""); updateTime()
       } catch {
-        if (active && !request.signal.aborted) setError("Koneksi bermasalah. Status terakhir dipertahankan; Atlas akan mencoba lagi.")
+        if (active && !request.signal.aborted) setError("Status belum diperbarui. Periksa koneksi Anda atau coba lagi.")
       } finally { if (controller === request) controller = null }
     }
     function visibility() {
@@ -133,11 +136,12 @@ export function usePaymentStatus<T extends PublicPayment>(initial: T, path: stri
       else { updateTime(); void refresh() }
     }
     const tick = setInterval(updateTime, 250)
+    refreshNow.current = () => void refresh()
     if (!terminal) { poll = setInterval(() => void refresh(), 10000); void refresh() }
     document.addEventListener("visibilitychange", visibility)
-    return () => { active = false; controller?.abort(); clearInterval(tick); if (poll) clearInterval(poll); if (deadline) clearTimeout(deadline); document.removeEventListener("visibilitychange", visibility) }
+    return () => { active = false; refreshNow.current = () => {}; controller?.abort(); clearInterval(tick); if (poll) clearInterval(poll); if (deadline) clearTimeout(deadline); document.removeEventListener("visibilitychange", visibility) }
   }, [initial, path])
-  return { payment, serverNow, error, synchronized }
+  return { payment, serverNow, error, synchronized, retry: () => refreshNow.current() }
 }
 
 export function PaymentAmounts({ payment }: { payment: PublicPayment }) {
@@ -149,31 +153,54 @@ export function PaymentAmounts({ payment }: { payment: PublicPayment }) {
 }
 
 export function PublicCheckout({ initial, token }: { initial: PublicPayment; token: string }) {
-  const { payment, serverNow, error, synchronized } = usePaymentStatus(initial, `/api/v1/public/payments/${encodeURIComponent(token)}`)
+  const { payment, serverNow, error, synchronized, retry } = usePaymentStatus(initial, `/api/v1/public/payments/${encodeURIComponent(token)}`)
+  const [imageError, setImageError] = useState(false)
+  const [imageAttempt, setImageAttempt] = useState(0)
   const remaining = Math.max(0, Math.ceil((Date.parse(payment.expires_at) - serverNow) / 1000))
   // Do not render an invitation to pay from a possibly delayed SSR response.
   const showQRIS = synchronized && payment.status === "pending" && remaining > 0 && !!payment.qris_payload
   const checking = payment.status === "verifying" || (payment.status === "pending" && remaining === 0)
-  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
-    <p className="eyebrow">{payment.kind === "credit_purchase" ? "PEMBELIAN KREDIT" : "PEMBAYARAN QRIS"}</p><h1 className="section-heading">{payment.merchant_name}</h1>
+  const expired = payment.status === "expired"
+  const success = payment.status === "success"
+  const contact = payment.kind === "credit_purchase" ? "Atlas" : "Merchant"
+  const whatsapp = `https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`
+  const StatusIcon = success ? CheckCircle2 : expired ? CircleHelp : checking ? LoaderCircle : Clock3
+  return <main id="main" className="mx-auto flex max-w-lg flex-col gap-5 px-4 pt-6 pb-10 sm:px-6">
     <Card>
-      <CardHeader><CardTitle>{statusLabel[payment.status]}</CardTitle><CardDescription>{payment.description || "Bayar langsung ke QRIS Merchant."}</CardDescription></CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <Badge variant="outline">{checking ? statusLabel.verifying : statusLabel[payment.status]}</Badge>
-        <PaymentAmounts payment={payment} />
-        <p>Tenggat: <time dateTime={payment.expires_at}>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></p>
-        {showQRIS && <><p aria-label="Sisa waktu pembayaran">Sisa waktu: {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p>
-          <img src={`/api/v1/public/payments/${encodeURIComponent(token)}/qris.png`} alt="QRIS pembayaran" className="size-72 max-w-full self-center object-contain" width="288" height="288" />
-          <p>Pindai QRIS dengan aplikasi pembayaran. Bayar tepat {rupiah(payment.total)} sebelum tenggat; jangan ubah nominal.</p>
-        </>}
-        {checking && <p role="status">Masih memeriksa pembayaran tepat waktu.</p>}
-        {payment.status === "expired" && <p role="status">Pembayaran tidak terkonfirmasi dalam batas waktu.</p>}
-        {payment.status === "success" && <p role="status">Pembayaran berhasil dikonfirmasi.</p>}
-        {payment.kind === "credit_purchase" && <p>{payment.status === "success" ? `${payment.amount.toLocaleString("id-ID")} Kredit ditambahkan ke saldo pembeli oleh Atlas.` : "Kredit ditambahkan setelah pembayaran berhasil dikonfirmasi."} Kode unik tidak dikreditkan; tanpa biaya Atlas.</p>}
-        {(payment.status === "success" || payment.status === "expired") && payment.return_url && <FinalReturn url={payment.return_url} />}
-        {error && <Alert variant="destructive"><AlertTitle>Koneksi terputus</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-        <p className="text-sm text-muted-foreground">Tenggat Atlas tidak menghentikan QRIS di provider. Jika sudah membayar tetapi belum terkonfirmasi, hubungi {payment.kind === "credit_purchase" ? "Atlas" : "Merchant"}; ini bukan kepastian bahwa uang tidak masuk.</p>
-        <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi {payment.kind === "credit_purchase" ? "Atlas" : "Merchant"} via WhatsApp</a>
+      <CardHeader className="text-center"><CardDescription>{payment.kind === "credit_purchase" ? "Pembelian Kredit" : "Pembayaran kepada"}</CardDescription><CardTitle><h1 className="break-words">{payment.merchant_name}</h1></CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <dl className="text-center"><dt className="text-sm text-muted-foreground">Total pembayaran</dt><dd className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{rupiah(payment.total)}</dd></dl>
+        <section aria-label="Status pembayaran" className="flex flex-col items-center gap-4 text-center">
+          {(success || expired || checking) && <StatusIcon aria-hidden="true" className="mt-3 size-12 text-primary" />}
+          <p role="status">{success ? "Pembayaran berhasil dikonfirmasi." : expired ? "Pembayaran tidak terkonfirmasi dalam batas waktu." : checking ? "Masih memeriksa pembayaran tepat waktu." : "Menunggu pembayaran"}</p>
+          {showQRIS && <>
+            {imageError ? <Alert variant="destructive"><AlertTitle>QRIS belum dapat dimuat</AlertTitle><AlertDescription><p>Periksa koneksi lalu coba muat kembali.</p><Button variant="outline" onClick={() => { setImageError(false); setImageAttempt(attempt => attempt + 1) }}>Coba muat QRIS</Button></AlertDescription></Alert> : <img src={`/api/v1/public/payments/${encodeURIComponent(token)}/qris.png${imageAttempt ? `?retry=${imageAttempt}` : ""}`} onError={() => setImageError(true)} alt="QRIS pembayaran" className="size-72 max-w-full object-contain [image-rendering:pixelated]" width="288" height="288" />}
+            <p aria-label="Sisa waktu pembayaran" className="text-sm tabular-nums">Sisa waktu <span className="font-semibold">{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</span></p>
+          </>}
+          {!synchronized && !error && !checking && !success && !expired && <p className="text-sm text-muted-foreground">Menyiapkan QRIS…</p>}
+          {payment.kind === "credit_purchase" && <p className="text-sm text-muted-foreground">{success ? `${payment.amount.toLocaleString("id-ID")} Kredit ditambahkan ke saldo Anda.` : expired ? "Kredit belum ditambahkan dari pembayaran ini." : "Kredit ditambahkan setelah pembayaran dikonfirmasi."}</p>}
+          {expired && <><p className="text-sm text-muted-foreground">Sudah membayar? Simpan bukti pembayaran dan hubungi {contact} sebelum membayar ulang.</p><a className={buttonVariants({ variant: "outline" })} href={whatsapp} rel="noreferrer">Hubungi {contact} via WhatsApp</a></>}
+        </section>
+        {(success || expired) && payment.return_url && <FinalReturn url={payment.return_url} />}
+        {error && <Alert variant="destructive"><AlertTitle>Koneksi bermasalah</AlertTitle><AlertDescription><p>{error}</p><Button variant="outline" onClick={retry}>Coba lagi</Button></AlertDescription></Alert>}
+        <Separator />
+        <Collapsible>
+          <CollapsibleTrigger render={<Button variant="ghost" className="w-full justify-between" />}>Detail pembayaran<ChevronDown data-icon="inline-end" aria-hidden="true" /></CollapsibleTrigger>
+          <CollapsibleContent><div className="flex flex-col gap-4 px-2 pt-3 pb-1">
+            <dl className="grid grid-cols-2 gap-3"><div><dt className="text-muted-foreground">Nominal pokok</dt><dd>{rupiah(payment.amount)}</dd></div><div><dt className="text-muted-foreground">Kode unik</dt><dd>{rupiah(payment.unique_code)}</dd></div></dl>
+            {payment.description && <p className="whitespace-pre-wrap break-words">{payment.description}</p>}
+            <p className="text-muted-foreground">Batas pembayaran <time dateTime={payment.expires_at}>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></p>
+            {payment.kind === "credit_purchase" && <p className="text-muted-foreground">Pembelian {payment.amount.toLocaleString("id-ID")} Kredit. Kode unik tidak ditambahkan ke saldo; tanpa biaya layanan.</p>}
+          </div></CollapsibleContent>
+        </Collapsible>
+        <Collapsible>
+          <CollapsibleTrigger render={<Button variant="ghost" className="w-full justify-between" />}>Butuh bantuan<ChevronDown data-icon="inline-end" aria-hidden="true" /></CollapsibleTrigger>
+          <CollapsibleContent><div className="flex flex-col items-start gap-3 px-2 pt-3 pb-1 text-sm">
+            <p>Pindai QRIS dengan aplikasi pembayaran dan bayar sesuai total sebelum waktu habis.</p>
+            <p className="text-muted-foreground">Batas waktu halaman tidak membatalkan QRIS. Jika saldo sudah terpotong tetapi pembayaran belum terkonfirmasi, simpan bukti dan hubungi {contact}. Jangan membayar ulang sebelum mendapat kepastian.</p>
+            {!expired && <a className="underline underline-offset-4" href={whatsapp} rel="noreferrer">Hubungi {contact} via WhatsApp</a>}
+          </div></CollapsibleContent>
+        </Collapsible>
       </CardContent>
     </Card>
   </main>
@@ -189,7 +216,6 @@ function FinalReturn({ url }: { url: string }) {
   return <div className="flex flex-col items-start gap-3">
     {ready && <p role="status">Kembali otomatis dalam 5 detik.</p>}
     <a href={url} className={buttonVariants()} rel="noreferrer">Kembali sekarang</a>
-    <p className="text-sm text-muted-foreground">Status pada URL kembali hanya petunjuk tampilan. Aplikasi Merchant harus memverifikasi hasil melalui API atau webhook bertanda tangan.</p>
   </div>
 }
 
