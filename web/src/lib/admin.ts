@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server"
 import type { Merchant } from "@/lib/merchant"
+import type { PlatformSummary } from "@/lib/admin-operations"
 
 export type AdminDashboard = {
   authenticated: true
   totp_initialized: true
   generation: number
   expires_at: string
+  summary: PlatformSummary
   audit: { id: number; actor: string; action: string; occurred_at: string; target: string; reason: string; result: string }[]
 }
 

@@ -100,6 +100,17 @@ Landing membaca tarif dari sumber persisten yang sama; pembayaran lama/retry
 mempertahankan snapshot biaya, QRIS, dan deadline. Jendela pengecekan tetap dua
 menit. Lihat [kontrak dan batas nilai](docs/global-settings.md).
 
+### Ringkasan dan operasional Admin (tiket 26)
+
+`/admin` merangkum Pengguna, pembayaran pelanggan, pembelian Kredit, posting biaya,
+pemberian/bonus/penyesuaian dan masalah operasional dari PostgreSQL. Telusuri
+`/admin/transaksi` → snapshot/bukti/ledger/event, `/admin/operasional` → koneksi,
+upaya/keberhasilan terakhir, job dan hasil batch, serta `/admin/audit` → audit
+terpadu berhalaman. Tidak ada token mentah atau mutasi status final lewat diagnostik.
+Run webhook gagal setelah deadline diringkas dalam inbox Pengguna per Merchant
+dan jam deadline, dengan hitungan serta tautan kegagalan tanpa duplikasi tick.
+Lihat [kontrak, sumber diagnostik dan semantik job](docs/admin-operations.md).
+
 ## Merchant pertama dan dashboard
 
 - Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, provider ShopeePay, token tidak kosong, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.

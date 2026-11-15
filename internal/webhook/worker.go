@@ -79,7 +79,7 @@ func (w *Worker) Poll(ctx context.Context) error {
 	for next := range errorsOut {
 		err = errors.Join(err, next)
 	}
-	return err
+	return errors.Join(err, w.summarize(ctx))
 }
 
 func (w *Worker) claim(ctx context.Context) (*delivery, error) {

@@ -52,5 +52,5 @@ func diagnose(status int, failure provider.Failure, body []byte, codes []string)
 	}
 	sort.Strings(codes)
 	sanitized, _ := json.Marshal(projection)
-	return &provider.Diagnostic{HTTPStatus: status, Failure: failure, Codes: codes, Body: sanitized}
+	return &provider.Diagnostic{Source: "shopeepay_http", HTTPStatus: status, Failure: failure, Codes: codes, Body: sanitized}
 }

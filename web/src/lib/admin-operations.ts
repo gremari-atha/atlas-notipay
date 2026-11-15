@@ -1,0 +1,28 @@
+import type { Payment } from "@/lib/payment"
+import type { CreditEntry } from "@/lib/credit"
+import type { ProviderConnection } from "@/lib/merchant"
+import type { WebhookRun } from "@/components/webhook-history"
+import type { Adjustment } from "@/lib/credit-adjustment"
+
+export type PlatformSummary = {
+  user_count: number; payment_count: number; active_payment_count: number; successful_payment_count: number
+  payment_principal_exact: string; payment_total_exact: string; purchase_count: number; purchase_principal_exact: string; purchase_total_exact: string
+  service_fees_exact: string; grants_exact: string; adjustments_exact: string; registration_bonus_exact: string; credit_balance_exact: string
+  problem_connection_count: number; failed_webhook_count: number; failed_batch_recipient_count: number
+}
+export type TransactionResult = { payment: Payment; user_id: string; email: string; provider: string; connection_id: string }
+export type TransactionInspection = TransactionResult & {
+  merchant_id: string; postings: CreditEntry[]
+  adjustment?: Adjustment
+  events: { id: string; status_version: number; occurred_at: string; body: string }[]
+}
+export type ConnectionDiagnostic = Omit<ProviderConnection, "token" | "credential_incident"> & {
+  user_id: string; email: string; owner_kind: string; last_attempt_at: string | null; last_success_at: string | null; last_failure_at: string | null; incident_open: boolean
+}
+export type Job = { id: string; kind: string; status: string; due_at: string; attempts: number; lease_until: string | null; user_id: string; payment_id: string; event_id: string; batch_id: string }
+export type RunInspection = WebhookRun & { event_id: string; payment_id: string; merchant_id: string; user_id: string }
+export const operationTime = (value: string | null) => value ? `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB` : "Belum tersedia"
+export const exactNumber = (value: string) => BigInt(value).toLocaleString("id-ID")
+export const transactionLink = (id: string) => `/admin/transaksi/${encodeURIComponent(id)}`
+export const userLink = (id: string) => `/admin/pengguna?user_id=${encodeURIComponent(id)}`
+export const queryStrings = (search: Record<string, unknown>, names: string[]) => Object.fromEntries(names.flatMap(name => typeof search[name] === "string" && search[name].length <= 512 ? [[name, search[name]]] : [])) as Record<string, string>

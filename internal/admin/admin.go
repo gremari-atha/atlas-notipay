@@ -166,7 +166,8 @@ func (s *Service) Login(ctx context.Context, token, code string) (Session, strin
 
 type Dashboard struct {
 	Session
-	Audit []operations.Audit `json:"audit"`
+	Audit   []operations.Audit `json:"audit"`
+	Summary Summary            `json:"summary"`
 }
 
 func (s *Service) ReadDashboard(ctx context.Context, opaque string) (Dashboard, error) {
@@ -174,7 +175,7 @@ func (s *Service) ReadDashboard(ctx context.Context, opaque string) (Dashboard, 
 	if !s.enabled || opaque == "" || len(opaque) > 256 {
 		return dashboard, unauthorized()
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return dashboard, err
 	}
@@ -188,6 +189,9 @@ func (s *Service) ReadDashboard(ctx context.Context, opaque string) (Dashboard, 
 		return dashboard, err
 	}
 	dashboard.Authenticated, dashboard.TOTPInitialized = true, true
+	if dashboard.Summary, err = readSummary(ctx, tx); err != nil {
+		return dashboard, err
+	}
 	dashboard.Audit, err = operations.ReadAudit(ctx, tx)
 	if err != nil {
 		return dashboard, err

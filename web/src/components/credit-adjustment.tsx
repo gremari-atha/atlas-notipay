@@ -18,7 +18,7 @@ function remember(draft: Draft | null) {
   try { if (draft) sessionStorage.setItem(storageKey, JSON.stringify(draft)); else sessionStorage.removeItem(storageKey) } catch { /* Retain the in-memory operation key. */ }
 }
 
-export function CreditAdjustments() {
+export function CreditAdjustments({ initialAdjustmentID = "" }: { initialAdjustmentID?: string }) {
   const [query, setQuery] = useState("")
   const [searched, setSearched] = useState("")
   const [page, setPage] = useState<PurchaseSearch | null>(null)
@@ -35,6 +35,11 @@ export function CreditAdjustments() {
     let active = true
     async function restore() {
       try {
+        if (initialAdjustmentID) {
+          const completed = await adjustmentRequest<Adjustment>(`credit-adjustments/${encodeURIComponent(initialAdjustmentID)}`)
+          if (active) setResult(completed)
+          return
+        }
         const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as Draft | null
         if (saved && typeof saved.key === "string" && Number.isSafeInteger(saved.input?.delta) && [saved.input.user_id, saved.input.reason, saved.input.source_reference, saved.input.payment_id, saved.input.provider_id].every(value => typeof value === "string") && typeof saved.input.payment_reviewed === "boolean") {
           setDraft(saved)
@@ -53,7 +58,7 @@ export function CreditAdjustments() {
     }
     void restore()
     return () => { active = false }
-  }, [])
+  }, [initialAdjustmentID])
 
   async function search(cursor = "") {
     if (locked) return

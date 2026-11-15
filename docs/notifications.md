@@ -67,7 +67,11 @@ Endpoint tujuan tetap menerapkan otorisasi sendiri.
   dipertahankan tanpa alasan internal; link menuju riwayat Kredit akun. Posting,
   saldo, hasil, audit dan notifikasi commit bersama; rollback tidak mengirim pesan.
 - Tidak ada pesan untuk setiap sukses pembayaran pelanggan, atau email
-  operasional. Pembatasan akun dan ringkasan webhook tetap tiket masing-masing.
+  operasional. [Pembatasan akun](account-restrictions.md) mengirim pesan tanpa
+  alasan internal. [Ringkasan webhook](admin-operations.md#ringkasan-webhook-di-inbox)
+  hanya menghitung run gagal final per Merchant/jam deadline; kegagalan sementara
+  tidak mengirim pesan. Hitungan tambahan memperbarui item yang sama tanpa
+  mereset tanda dibaca.
 
 Proyeksi koneksi/dashboard/detail pembayaran menyertakan `credential_incident`
 (`id`, `opened_at`, atau null) dari record worker yang sama. Browser tidak
@@ -84,6 +88,11 @@ field bernama dan `Target{Type,ID}`; produsen tidak mengetahui URL presentasi.
 Target akun `credit_history` mengarah ke riwayat Kredit. Kolom link lama hanya
 dipertahankan untuk migrasi; link publik dibentuk oleh proyeksi inbox. Tidak ada
 endpoint publik untuk membuat notifikasi sewenang-wenang.
+
+Job ringkasan webhook memakai upsert hitungan, bukan `Record` yang insert-only:
+marker pada run dan penambahan jumlah commit bersama. Target tetap bertipe
+Merchant, dan proyeksi inbox membangun link daftar kegagalan dengan memeriksa
+kepemilikan; produsen tidak menyimpan URL presentasi.
 
 Migrasi `016_notifications.sql` mempertahankan notifikasi saldo lama, menambahkan
 identitas target, dan membentuk insiden/pesan sekali untuk koneksi yang sudah

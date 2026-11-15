@@ -28,17 +28,22 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SyaratRouteImport } from './routes/syarat'
 import { Route as VerifikasiRouteImport } from './routes/verifikasi'
 import { Route as VerifikasiEmailRouteImport } from './routes/verifikasi-email'
+import { Route as WebhookGagalRouteImport } from './routes/webhook-gagal'
+import { Route as AdminAuditRouteImport } from './routes/admin_.audit'
 import { Route as AdminKreditRouteImport } from './routes/admin_.kredit'
 import { Route as AdminKreditMassalRouteImport } from './routes/admin_.kredit-massal'
 import { Route as AdminMasukRouteImport } from './routes/admin_.masuk'
 import { Route as AdminMerchantAtlasRouteImport } from './routes/admin_.merchant-atlas'
+import { Route as AdminOperasionalRouteImport } from './routes/admin_.operasional'
 import { Route as AdminPengaturanRouteImport } from './routes/admin_.pengaturan'
 import { Route as AdminPenggunaRouteImport } from './routes/admin_.pengguna'
 import { Route as AdminPenyesuaianKreditRouteImport } from './routes/admin_.penyesuaian-kredit'
+import { Route as AdminTransaksiRouteImport } from './routes/admin_.transaksi'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
 import { Route as TransaksiIndexRouteImport } from './routes/transaksi.index'
 import { Route as TransaksiIdRouteImport } from './routes/transaksi.$id'
 import { Route as TransaksiBaruRouteImport } from './routes/transaksi.baru'
+import { Route as AdminTransaksiIdRouteImport } from './routes/admin_.transaksi_.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -135,6 +140,16 @@ const VerifikasiEmailRoute = VerifikasiEmailRouteImport.update({
   path: '/verifikasi-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WebhookGagalRoute = WebhookGagalRouteImport.update({
+  id: '/webhook-gagal',
+  path: '/webhook-gagal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/admin_/audit',
+  path: '/admin/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminKreditRoute = AdminKreditRouteImport.update({
   id: '/admin_/kredit',
   path: '/admin/kredit',
@@ -155,6 +170,11 @@ const AdminMerchantAtlasRoute = AdminMerchantAtlasRouteImport.update({
   path: '/admin/merchant-atlas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminOperasionalRoute = AdminOperasionalRouteImport.update({
+  id: '/admin_/operasional',
+  path: '/admin/operasional',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminPengaturanRoute = AdminPengaturanRouteImport.update({
   id: '/admin_/pengaturan',
   path: '/admin/pengaturan',
@@ -168,6 +188,11 @@ const AdminPenggunaRoute = AdminPenggunaRouteImport.update({
 const AdminPenyesuaianKreditRoute = AdminPenyesuaianKreditRouteImport.update({
   id: '/admin_/penyesuaian-kredit',
   path: '/admin/penyesuaian-kredit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminTransaksiRoute = AdminTransaksiRouteImport.update({
+  id: '/admin_/transaksi',
+  path: '/admin/transaksi',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PayTokenRoute = PayTokenRouteImport.update({
@@ -188,6 +213,11 @@ const TransaksiIdRoute = TransaksiIdRouteImport.update({
 const TransaksiBaruRoute = TransaksiBaruRouteImport.update({
   id: '/transaksi/baru',
   path: '/transaksi/baru',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminTransaksiIdRoute = AdminTransaksiIdRouteImport.update({
+  id: '/admin_/transaksi_/$id',
+  path: '/admin/transaksi/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -211,17 +241,22 @@ export interface FileRoutesByFullPath {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/webhook-gagal': typeof WebhookGagalRoute
+  '/admin/audit': typeof AdminAuditRoute
   '/admin/kredit': typeof AdminKreditRoute
   '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin/operasional': typeof AdminOperasionalRoute
   '/admin/pengaturan': typeof AdminPengaturanRoute
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
+  '/admin/transaksi': typeof AdminTransaksiRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi/': typeof TransaksiIndexRoute
+  '/admin/transaksi/$id': typeof AdminTransaksiIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -243,17 +278,22 @@ export interface FileRoutesByTo {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/webhook-gagal': typeof WebhookGagalRoute
+  '/admin/audit': typeof AdminAuditRoute
   '/admin/kredit': typeof AdminKreditRoute
   '/admin/kredit-massal': typeof AdminKreditMassalRoute
   '/admin/masuk': typeof AdminMasukRoute
   '/admin/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin/operasional': typeof AdminOperasionalRoute
   '/admin/pengaturan': typeof AdminPengaturanRoute
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
+  '/admin/transaksi': typeof AdminTransaksiRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi': typeof TransaksiIndexRoute
+  '/admin/transaksi/$id': typeof AdminTransaksiIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -276,17 +316,22 @@ export interface FileRoutesById {
   '/syarat': typeof SyaratRoute
   '/verifikasi': typeof VerifikasiRoute
   '/verifikasi-email': typeof VerifikasiEmailRoute
+  '/webhook-gagal': typeof WebhookGagalRoute
+  '/admin_/audit': typeof AdminAuditRoute
   '/admin_/kredit': typeof AdminKreditRoute
   '/admin_/kredit-massal': typeof AdminKreditMassalRoute
   '/admin_/masuk': typeof AdminMasukRoute
   '/admin_/merchant-atlas': typeof AdminMerchantAtlasRoute
+  '/admin_/operasional': typeof AdminOperasionalRoute
   '/admin_/pengaturan': typeof AdminPengaturanRoute
   '/admin_/pengguna': typeof AdminPenggunaRoute
   '/admin_/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
+  '/admin_/transaksi': typeof AdminTransaksiRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi/': typeof TransaksiIndexRoute
+  '/admin_/transaksi_/$id': typeof AdminTransaksiIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -310,17 +355,22 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/webhook-gagal'
+    | '/admin/audit'
     | '/admin/kredit'
     | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
+    | '/admin/operasional'
     | '/admin/pengaturan'
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
+    | '/admin/transaksi'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi/'
+    | '/admin/transaksi/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -342,17 +392,22 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/webhook-gagal'
+    | '/admin/audit'
     | '/admin/kredit'
     | '/admin/kredit-massal'
     | '/admin/masuk'
     | '/admin/merchant-atlas'
+    | '/admin/operasional'
     | '/admin/pengaturan'
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
+    | '/admin/transaksi'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi'
+    | '/admin/transaksi/$id'
   id:
     | '__root__'
     | '/'
@@ -374,17 +429,22 @@ export interface FileRouteTypes {
     | '/syarat'
     | '/verifikasi'
     | '/verifikasi-email'
+    | '/webhook-gagal'
+    | '/admin_/audit'
     | '/admin_/kredit'
     | '/admin_/kredit-massal'
     | '/admin_/masuk'
     | '/admin_/merchant-atlas'
+    | '/admin_/operasional'
     | '/admin_/pengaturan'
     | '/admin_/pengguna'
     | '/admin_/penyesuaian-kredit'
+    | '/admin_/transaksi'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi/'
+    | '/admin_/transaksi_/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -407,17 +467,22 @@ export interface RootRouteChildren {
   SyaratRoute: typeof SyaratRoute
   VerifikasiRoute: typeof VerifikasiRoute
   VerifikasiEmailRoute: typeof VerifikasiEmailRoute
+  WebhookGagalRoute: typeof WebhookGagalRoute
+  AdminAuditRoute: typeof AdminAuditRoute
   AdminKreditRoute: typeof AdminKreditRoute
   AdminKreditMassalRoute: typeof AdminKreditMassalRoute
   AdminMasukRoute: typeof AdminMasukRoute
   AdminMerchantAtlasRoute: typeof AdminMerchantAtlasRoute
+  AdminOperasionalRoute: typeof AdminOperasionalRoute
   AdminPengaturanRoute: typeof AdminPengaturanRoute
   AdminPenggunaRoute: typeof AdminPenggunaRoute
   AdminPenyesuaianKreditRoute: typeof AdminPenyesuaianKreditRoute
+  AdminTransaksiRoute: typeof AdminTransaksiRoute
   PayTokenRoute: typeof PayTokenRoute
   TransaksiIdRoute: typeof TransaksiIdRoute
   TransaksiBaruRoute: typeof TransaksiBaruRoute
   TransaksiIndexRoute: typeof TransaksiIndexRoute
+  AdminTransaksiIdRoute: typeof AdminTransaksiIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -555,6 +620,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifikasiEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/webhook-gagal': {
+      id: '/webhook-gagal'
+      path: '/webhook-gagal'
+      fullPath: '/webhook-gagal'
+      preLoaderRoute: typeof WebhookGagalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin_/audit': {
+      id: '/admin_/audit'
+      path: '/admin/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/kredit': {
       id: '/admin_/kredit'
       path: '/admin/kredit'
@@ -583,6 +662,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMerchantAtlasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/operasional': {
+      id: '/admin_/operasional'
+      path: '/admin/operasional'
+      fullPath: '/admin/operasional'
+      preLoaderRoute: typeof AdminOperasionalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/pengaturan': {
       id: '/admin_/pengaturan'
       path: '/admin/pengaturan'
@@ -602,6 +688,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/penyesuaian-kredit'
       fullPath: '/admin/penyesuaian-kredit'
       preLoaderRoute: typeof AdminPenyesuaianKreditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin_/transaksi': {
+      id: '/admin_/transaksi'
+      path: '/admin/transaksi'
+      fullPath: '/admin/transaksi'
+      preLoaderRoute: typeof AdminTransaksiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pay/$token': {
@@ -632,6 +725,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TransaksiBaruRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/transaksi_/$id': {
+      id: '/admin_/transaksi_/$id'
+      path: '/admin/transaksi/$id'
+      fullPath: '/admin/transaksi/$id'
+      preLoaderRoute: typeof AdminTransaksiIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -655,17 +755,22 @@ const rootRouteChildren: RootRouteChildren = {
   SyaratRoute: SyaratRoute,
   VerifikasiRoute: VerifikasiRoute,
   VerifikasiEmailRoute: VerifikasiEmailRoute,
+  WebhookGagalRoute: WebhookGagalRoute,
+  AdminAuditRoute: AdminAuditRoute,
   AdminKreditRoute: AdminKreditRoute,
   AdminKreditMassalRoute: AdminKreditMassalRoute,
   AdminMasukRoute: AdminMasukRoute,
   AdminMerchantAtlasRoute: AdminMerchantAtlasRoute,
+  AdminOperasionalRoute: AdminOperasionalRoute,
   AdminPengaturanRoute: AdminPengaturanRoute,
   AdminPenggunaRoute: AdminPenggunaRoute,
   AdminPenyesuaianKreditRoute: AdminPenyesuaianKreditRoute,
+  AdminTransaksiRoute: AdminTransaksiRoute,
   PayTokenRoute: PayTokenRoute,
   TransaksiIdRoute: TransaksiIdRoute,
   TransaksiBaruRoute: TransaksiBaruRoute,
   TransaksiIndexRoute: TransaksiIndexRoute,
+  AdminTransaksiIdRoute: AdminTransaksiIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

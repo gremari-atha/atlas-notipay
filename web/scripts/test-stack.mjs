@@ -182,6 +182,30 @@ async function paymentFixture() {
     FROM payments CROSS JOIN generate_series(1,23) n WHERE id='${payment.id}'`)
 }
 
+async function webhookSummaryFixture() {
+  const email = `webhook-summary.${randomBytes(8).toString("hex")}@example.test`
+  let cookie = ""
+  async function post(path, data) {
+    const response = await fetch(`${env.TEST_ORIGIN}/api/v1/${path}`, { method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json", Cookie: cookie, "Idempotency-Key": randomBytes(16).toString("hex") }, body: JSON.stringify(data) })
+    if (!response.ok) throw new Error(`Webhook summary fixture ${path} failed (${response.status})`)
+    if (response.headers.get("set-cookie")) cookie = response.headers.get("set-cookie").split(";")[0]
+    return (await response.json()).data
+  }
+  await post("auth/register", { email, password: "correct horse battery staple" })
+  const delivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
+  const token = new URL((await delivery.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
+  await post("auth/verify", { token })
+  await post("onboarding", { name: "Toko Webhook Ringkasan", code: "webhook-summary", provider: "shopeepay", provider_token: "synthetic-webhook-summary", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const payment = await post("dashboard/transactions", { merchant_code: "webhook-summary", amount: 100 })
+  // Arrange restart-overdue runs, not final statuses or notifications. Production
+  // claims, deadlines and the summary job must produce both observable outcomes.
+  compose("exec", "-T", "postgres", "psql", "-U", "notipay", "-d", "notipay", "-v", "ON_ERROR_STOP=1", "-c", `INSERT INTO webhook_runs(id,event_id,created_at,deadline,next_attempt_at,kind)
+    SELECT '${payment.id}-overdue-'||n,e.id,now()-interval '2 hours',date_trunc('hour',now())-interval '1 hour',now()-interval '1 hour','manual'
+    FROM payment_events e CROSS JOIN generate_series(1,2) n WHERE e.payment_id='${payment.id}'`)
+  env.TEST_WEBHOOK_SUMMARY_EMAIL = email
+  env.TEST_WEBHOOK_SUMMARY_PAYMENT = payment.id
+}
+
 async function adjustmentFixture() {
   // An immutable overdue purchase, as after downtime; only the production
   // deadline worker may finalize it. No forced-success or test-only HTTP API.
@@ -250,6 +274,7 @@ try {
   await paymentFixture()
   await grantAdminSession()
   await adjustmentFixture()
+  await webhookSummaryFixture()
   bulkRecipientFixture()
   console.log(`\nBrowser smoke via Caddy: ${env.TEST_ORIGIN}`)
   browserTests()
@@ -282,6 +307,7 @@ try {
   adminEnrollment("admin-totp-reset")
   await grantAdminSession()
   await adjustmentFixture()
+  await webhookSummaryFixture()
   bulkRecipientFixture()
   console.log("\nChecking changed configuration after PostgreSQL/API/worker/web restart")
   browserTests()

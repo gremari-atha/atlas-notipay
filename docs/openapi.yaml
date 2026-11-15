@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.25.0
+  version: 0.26.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -19,6 +19,163 @@ info:
     QRIS image decoding is local to the browser. Immutable signed webhook events
     are delivered by the persistent worker; see docs/webhooks.md for verification.
 paths:
+  /api/v1/admin/users/{id}/credits:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Paginate a user's full Kredit ledger beyond the detail preview
+      description: 50 per page, posting time and ID descending; no balance changes. Entries contain exact balance_after_exact and source payment/adjustment links where applicable.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: ['', registration_bonus, credit_purchase, admin_grant, service_fee, credit_adjustment] } }
+        - { $ref: '#/components/parameters/OperationsCursor' }
+      responses:
+        '200':
+          description: data.items (up to 50 ledger entries) and next_cursor (empty at end).
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/transactions:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Search payments and credit purchases across users without mutation
+      description: 50 per page, creation time and ID descending. See admin-operations.md. Cursor is self-contained, not an anchor row lookup.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 254 }, description: Literal email substring (case-insensitive) or exact transaction/user/reference ID. }
+        - { $ref: '#/components/parameters/HistoryKind' }
+        - { $ref: '#/components/parameters/HistoryStatus' }
+        - { name: user_id, in: query, schema: { type: string, maxLength: 254 } }
+        - { name: connection_id, in: query, schema: { type: string, maxLength: 254 } }
+        - { $ref: '#/components/parameters/OperationsCursor' }
+      responses:
+        '200':
+          description: Bounded inspection summaries; no credentials
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminTransaction' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/transactions/{id}:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Inspect snapshot, provider evidence, ledger postings, linked adjustment and immutable events
+      description: Read-only; never rewrites final status or polls provider. Run history is paged separately using payment_id or event_id.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Authorized support projection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/AdminTransaction' }
+                      - type: object
+                        properties:
+                          merchant_id: { type: string }
+                          adjustment: { $ref: '#/components/schemas/CreditAdjustment' }
+                          postings: { type: array, items: { type: object }, description: Related ledger entries with exact balance and adjustment source links. }
+                          events: { type: array, maxItems: 4, items: { type: object }, description: Immutable id, status_version, occurred_at and body; no secrets. }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/operations/connections:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Paginate safe provider health using the worker's persistent diagnostic source
+      description: 50 per page, ID ascending. No tokens (including encrypted), webhook secrets or raw transport errors. Diagnostic source describes adapter transport, never claims live verification.
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 254 }, description: Email substring or exact user/connection ID. }
+        - { name: status, in: query, schema: { type: string, enum: ['', problem, healthy, untested, temporary_failure, credentials_rejected] } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 128 }, description: Last connection ID from next_cursor. }
+      responses:
+        '200':
+          description: data.items (up to 50) and next_cursor. Each item contains id, user_id, email, owner_kind, provider, status, last_attempt_at, last_checked_at, last_success_at, last_failure_at, last_failure, incident_open, diagnostic and its retention timestamps/state.
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/operations/jobs:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Read due, running, retry and scheduled work from production queues
+      description: 50 per page ordered due time then kind/ID ascending. No fabricated process heartbeat; short batch/deadline work uses transactional locks rather than leases.
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: ['', connection, deadline, webhook, batch, webhook_summary] } }
+        - { name: status, in: query, schema: { type: string, enum: ['', due, running, retry, scheduled, paused, idle] } }
+        - { $ref: '#/components/parameters/OperationsCursor' }
+      responses:
+        '200':
+          description: data.items (up to 50) and next_cursor. Items contain id, kind, status, due_at, attempts, lease_until and source user_id/payment_id/event_id/batch_id where applicable.
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/audit:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Paginate the existing unified audit without duplicating historical records
+      parameters:
+        - { name: action, in: query, schema: { type: string, maxLength: 254 }, description: Exact action code. }
+        - { name: target, in: query, schema: { type: string, maxLength: 254 }, description: Exact target identity. }
+        - { name: cursor, in: query, schema: { type: string, pattern: '^[1-9][0-9]*$' }, description: Last audit ID from next_cursor; descending order. }
+      responses:
+        '200':
+          description: Existing actor/action/target/time/reason/result projection, 50 per page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/AdminAudit' } }
+                      next_cursor: { type: string }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/webhook-runs:
+    get:
+      security: [{ adminSession: [] }]
+      summary: Paginate automatic and manual delivery runs with safe attempt history
+      parameters:
+        - { name: event_id, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: payment_id, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: merchant_id, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: user_id, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: status, in: query, schema: { type: string, enum: ['', pending, delivered, failed] } }
+        - { $ref: '#/components/parameters/OperationsCursor' }
+      responses:
+        '200': { $ref: '#/components/responses/OperationalWebhookPage' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/dashboard/webhook-failures:
+    get:
+      security: [{ userSession: [] }]
+      summary: Open the Merchant/hour failure list linked by a grouped inbox notification
+      description: Requires verified onboarded owner, rejects freeze; archives and payment block preserve history. Only failed final runs, never temporary errors. Different owners return 404.
+      parameters:
+        - { name: merchant_id, in: query, required: true, schema: { type: string } }
+        - { name: window, in: query, schema: { type: string, format: date-time }, description: Optional RFC3339 start of UTC deadline hour; inclusive start and exclusive end one hour later. }
+        - { $ref: '#/components/parameters/OperationsCursor' }
+      responses:
+        '200': { $ref: '#/components/responses/OperationalWebhookPage' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/users/{id}/restrictions:
     post:
       operationId: restrictAccount
@@ -953,7 +1110,7 @@ paths:
   /api/v1/admin/dashboard:
     get:
       security: [{ adminSession: [] }]
-      summary: Read authoritative Admin authentication state and the latest 100 audit events
+      summary: Read Admin authentication, persistent platform summary and latest 100 audit events
       description: |
         Every request checks the persistent session expiry, generation and token
         fingerprint; no process-local authentication cache. CLI reset atomically
@@ -973,8 +1130,9 @@ paths:
                     allOf:
                       - { $ref: '#/components/schemas/AdminSession' }
                       - type: object
-                        required: [audit]
+                        required: [audit, summary]
                         properties:
+                          summary: { $ref: '#/components/schemas/PlatformSummary' }
                           audit:
                             type: array
                             maxItems: 100
@@ -1949,6 +2107,11 @@ components:
       name: atlas_session
       description: Opaque seven-day PostgreSQL session; HttpOnly, Path=/, SameSite=Lax, host-only and Secure when APP_ORIGIN is HTTPS.
   parameters:
+    OperationsCursor:
+      name: cursor
+      in: query
+      schema: { type: string, maxLength: 512 }
+      description: Opaque next_cursor, replay unchanged with the same filters. Time/ID keysets survive missing anchor rows.
     HistoryKind:
       name: kind
       in: query
@@ -2023,6 +2186,35 @@ components:
               email: { type: string, maxLength: 254 }
               password: { type: string, writeOnly: true }
   schemas:
+    PlatformSummary:
+      type: object
+      description: All-time repeatable-read aggregates. Successful principal/total only; counts include all requests. Ledger fees/grants/bonus/adjustments remain separate. Exact decimal totals never round through JS Number.
+      properties:
+        user_count: { type: integer }
+        payment_count: { type: integer }
+        active_payment_count: { type: integer }
+        successful_payment_count: { type: integer }
+        payment_principal_exact: { type: string, pattern: '^[0-9]+$' }
+        payment_total_exact: { type: string, pattern: '^[0-9]+$' }
+        purchase_count: { type: integer }
+        purchase_principal_exact: { type: string, pattern: '^[0-9]+$' }
+        purchase_total_exact: { type: string, pattern: '^[0-9]+$' }
+        service_fees_exact: { type: string, pattern: '^[0-9]+$' }
+        grants_exact: { type: string, pattern: '^[0-9]+$' }
+        registration_bonus_exact: { type: string, pattern: '^[0-9]+$' }
+        adjustments_exact: { type: string, pattern: '^-?[0-9]+$' }
+        credit_balance_exact: { type: string, pattern: '^-?[0-9]+$' }
+        problem_connection_count: { type: integer }
+        failed_webhook_count: { type: integer }
+        failed_batch_recipient_count: { type: integer }
+    AdminTransaction:
+      type: object
+      properties:
+        payment: { $ref: '#/components/schemas/Payment' }
+        user_id: { type: string }
+        email: { type: string }
+        provider: { type: string }
+        connection_id: { type: string }
     CreditAdjustmentInput:
       type: object
       required: [user_id, delta, reason, source_reference]
@@ -2476,6 +2668,47 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    OperationalWebhookPage:
+      description: Latest 20 runs and next_cursor (empty at end), including event/payment/Merchant/user source IDs. Only safe attempt destinations, HTTP status and classified outcomes; no response bodies, signatures or secrets.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  next_cursor: { type: string }
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        event_id: { type: string }
+                        payment_id: { type: string }
+                        merchant_id: { type: string }
+                        user_id: { type: string }
+                        created_at: { type: string, format: date-time }
+                        deadline: { type: string, format: date-time }
+                        next_attempt_at: { type: string, format: date-time }
+                        attempts: { type: integer }
+                        status: { type: string, enum: [pending, delivered, failed] }
+                        kind: { type: string, enum: [automatic, manual] }
+                        active: { type: boolean }
+                        history:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              number: { type: integer }
+                              started_at: { type: string, format: date-time }
+                              finished_at: { type: [string, 'null'], format: date-time }
+                              destination: { type: string, description: URL without userinfo/query/fragment. }
+                              configuration_version: { type: integer }
+                              http_status: { type: [integer, 'null'] }
+                              outcome: { type: string, enum: [sending, accepted, http_error, timeout, network_error, interrupted, credential_unavailable, deadline_elapsed] }
     AdminCreditBatch:
       description: Durable batch intent and current atomic progress
       content:

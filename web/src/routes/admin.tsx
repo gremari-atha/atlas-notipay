@@ -1,9 +1,10 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AdminLogout, AdminUnavailable } from "@/components/admin"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { readAdmin } from "@/lib/admin"
 import { restrictionLabels } from "@/lib/account-restriction"
+import { AdminNavigation, PlatformOverview } from "@/components/admin-operations"
 
 export const Route = createFileRoute("/admin")({
   loader: async () => {
@@ -24,12 +25,11 @@ function Dashboard() {
   const dashboard = Route.useLoaderData()
   return <main id="main" className="page-section flex flex-col gap-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Satu Admin penuh.</p><Link to="/admin/merchant-atlas" className="underline">Konfigurasi Merchant Atlas</Link><Link to="/admin/kredit" className="underline">Pemberian Kredit</Link><Link to="/admin/kredit-massal" className="underline">Pemberian Kredit massal</Link></div>
+      <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Satu Admin penuh.</p></div>
       <AdminLogout />
     </div>
-    <Link to="/admin/penyesuaian-kredit" className="underline">Penyesuaian Kredit</Link>
-    <Link to="/admin/pengguna" className="underline">Pengguna dan pembatasan akun</Link>
-    <Link to="/admin/pengaturan" className="underline">Pengaturan global</Link>
+    <AdminNavigation />
+    <PlatformOverview summary={dashboard.summary} />
     <Card>
       <CardHeader><CardTitle>Keadaan autentikasi</CardTitle><CardDescription>Token tidak dikirim ulang pada operasi dashboard. Sesi tidak diperpanjang oleh aktivitas.</CardDescription></CardHeader>
       <CardContent className="flex flex-col items-start gap-4">

@@ -159,6 +159,11 @@ func TestShopeeUnknownEvidenceIsDiagnosedWithoutLeakingResponseSecrets(t *testin
 		t.Fatalf("missing safe diagnostic: %v", conn)
 	}
 	diagnostic := conn["diagnostic"].(map[string]any)
+	a := atlasAdmin(t, f)
+	ops := a.call("GET", "/api/v1/admin/operations/connections?q="+connection, "", 200)["data"].(map[string]any)["items"].([]any)[0].(map[string]any)
+	if jsonInput(ops["diagnostic"].(map[string]any)) != jsonInput(diagnostic) || ops["diagnostic"].(map[string]any)["source"] != "shopeepay_http" || ops["last_checked_at"] != conn["last_checked_at"] || ops["last_success_at"] == nil {
+		t.Fatalf("Admin must inspect the same worker diagnostic, not invented live results: %v", ops)
+	}
 	encoded, _ := json.Marshal(diagnostic)
 	for _, secret := range []string{"private-provider-token", "private-record-id", "private-name", "+6281234567890", "msg"} {
 		if strings.Contains(string(encoded), secret) {

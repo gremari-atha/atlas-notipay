@@ -66,5 +66,8 @@ func (h HTTP) Fetch(ctx context.Context, request provider.Request) (provider.Pag
 			return provider.Page{}, provider.Incomplete
 		}
 	}
+	if page.Diagnostic != nil {
+		page.Diagnostic.Source = "synthetic"
+	}
 	return page, ""
 }

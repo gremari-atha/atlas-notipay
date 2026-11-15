@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 
 type Attempt = { number: number; started_at: string; finished_at: string | null; destination: string; configuration_version: number; http_status: number | null; outcome: string }
-type Run = { id: string; kind: "automatic" | "manual"; active: boolean; created_at: string; deadline: string; next_attempt_at: string; attempts: number; status: "pending" | "delivered" | "failed"; history: Attempt[] }
+export type WebhookRun = { id: string; kind: "automatic" | "manual"; active: boolean; created_at: string; deadline: string; next_attempt_at: string; attempts: number; status: "pending" | "delivered" | "failed"; history: Attempt[] }
+type Run = WebhookRun
 type Event = { id: string; occurred_at: string; status_version: number; body: string; webhook_configured: boolean; runs: Run[] }
 const runLabel = { pending: "Menunggu pengiriman / retry", delivered: "Diterima (2xx)", failed: "Jendela retry berakhir" }
 const time = (value: string) => `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`

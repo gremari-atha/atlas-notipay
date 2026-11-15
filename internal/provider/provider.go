@@ -71,6 +71,7 @@ type Page struct {
 // Diagnostic contains only the adapter's bounded, allowlisted response projection,
 // never a request or arbitrary provider messages. It expires separately from evidence.
 type Diagnostic struct {
+	Source     string          `json:"source"`
 	HTTPStatus int             `json:"http_status"`
 	Failure    Failure         `json:"failure"`
 	Codes      []string        `json:"codes"`

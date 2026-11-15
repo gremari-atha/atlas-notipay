@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { restrictionLabels, restrictionRequest, type AccountDetail, type Restriction, type RestrictionAction, type RestrictionInput } from "@/lib/account-restriction"
 import type { UserPage } from "@/lib/admin-credit-grant"
 import { AuthError } from "@/lib/session"
+import { AdminCreditHistory } from "@/components/admin-credit-history"
 
 const storageKey = "atlas-admin-account-restriction-intent"
 type Draft = { key: string; userID: string; email: string; input: RestrictionInput }
@@ -17,7 +18,7 @@ function remember(draft: Draft | null) {
 }
 const date = (value: string) => new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB"
 
-export function AccountRestrictions() {
+export function AccountRestrictions({ initialUserID = "" }: { initialUserID?: string }) {
   const [query, setQuery] = useState("")
   const [searched, setSearched] = useState("")
   const [page, setPage] = useState<UserPage | null>(null)
@@ -41,11 +42,15 @@ export function AccountRestrictions() {
           if (active) setDetail(selected)
         } catch (caught) { if (active) setError(caught as AuthError) }
       }
+      if (!saved && initialUserID) {
+        try { const selected = await restrictionRequest<AccountDetail>(`users/${encodeURIComponent(initialUserID)}`); if (active) setDetail(selected) }
+        catch (caught) { if (active) setError(caught as AuthError) }
+      }
       if (active) setPending(false)
     }
     void restore()
     return () => { active = false }
-  }, [])
+  }, [initialUserID])
   async function search(cursor = "") {
     if (locked || busy.current) return
     busy.current = true; setPending(true); setError(null)
@@ -103,7 +108,7 @@ export function AccountRestrictions() {
           <p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p>
           <p data-testid="restriction-state">{detail.user.payments_blocked ? "Transaksi diblokir" : "Transaksi tidak diblokir"} · {detail.user.access_frozen ? "Akses dibekukan" : "Akses aktif"}</p>
           <p>Saldo: {BigInt(detail.credits.balance_exact).toLocaleString("id-ID")} Kredit · {detail.user.email_verified ? "Email terverifikasi" : "Belum verifikasi"}</p>
-          <details><summary>Riwayat Kredit (hingga 100 terbaru)</summary><ul>{detail.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {entry.delta.toLocaleString("id-ID")} Kredit · {date(entry.created_at)}</li>)}</ul></details>
+          <details><summary>Riwayat Kredit (berhalaman dan berfilter)</summary><AdminCreditHistory userID={detail.user.id} /></details>
         </>}
         <p>Blokir hanya menghentikan pembayaran baru; login, riwayat, dan pembelian Kredit tetap tersedia. Freeze mencabut semua sesi serta menolak API key dan pembelian Kredit baru. Unfreeze memerlukan login baru; sesi lama tidak dipulihkan.</p>
         <FieldGroup><Field data-disabled={locked} data-invalid={!!error?.fields.reason}>

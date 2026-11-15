@@ -62,6 +62,7 @@ func List(ctx context.Context, pool *pgxpool.Pool, userID, after string, unread 
 	rows, err := tx.Query(ctx, `SELECT n.id,n.kind,n.title,n.body,
 		CASE WHEN p.id IS NOT NULL THEN '/transaksi/'||p.id
 		     WHEN c.id IS NOT NULL THEN '/koneksi#connection-'||c.id
+		     WHEN m.id IS NOT NULL AND n.kind='webhook_failed' THEN '/webhook-gagal?merchant_id='||m.id||'&window='||to_char(n.failure_window AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		     WHEN m.id IS NOT NULL THEN '/merchant#merchant-'||m.id
 		     WHEN n.object_type='account' AND n.object_id='credit_history' THEN '/dashboard#kredit'
 		     WHEN n.object_type='account' AND n.object_id='restrictions' THEN '/dashboard' ELSE '' END,

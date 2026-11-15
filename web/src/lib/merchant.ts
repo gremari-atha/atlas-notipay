@@ -7,7 +7,7 @@ import type { CreditHistory } from "@/lib/credit"
 export type ProviderConnection = {
   id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
   last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
-  diagnostic: { http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
+  diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
   diagnostic_state: "unavailable" | "available" | "expired"
   diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
   merchant_codes?: string[]

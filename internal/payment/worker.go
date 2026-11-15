@@ -93,7 +93,7 @@ func (w *Worker) pollOne(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = tx.QueryRow(ctx, `UPDATE connection_jobs SET lease_until=$2,generation=generation+1,attempts=attempts+1 WHERE connection_id=$1 RETURNING generation`, c.connection, now.Add(30*time.Second)).Scan(&c.generation); err != nil {
+	if err = tx.QueryRow(ctx, `UPDATE connection_jobs SET lease_until=$2,generation=generation+1,attempts=attempts+1,last_attempt_at=$3 WHERE connection_id=$1 RETURNING generation`, c.connection, now.Add(30*time.Second), now).Scan(&c.generation); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -150,7 +150,7 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 	if err = notification.ConnectionResult(ctx, tx, c.user, c.connection, status, now); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4 WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4,last_success_at=CASE WHEN $2='healthy' THEN $3 ELSE last_success_at END,last_failure_at=CASE WHEN $4<>'' THEN $3 ELSE last_failure_at END WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {
 		return err
 	}
 	if result.Diagnostic != nil {

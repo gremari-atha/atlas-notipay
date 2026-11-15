@@ -22,7 +22,7 @@ function remember(draft: Draft | null) {
   catch { /* In-memory recovery still retains the original key and intent. */ }
 }
 
-export function AdminCreditBatches() {
+export function AdminCreditBatches({ initialBatchID = "" }: { initialBatchID?: string }) {
   const [audience, setAudience] = useState<BatchInput["audience"]>("selected")
   const [recipients, setRecipients] = useState<Recipient[]>([])
   const [query, setQuery] = useState("")
@@ -30,7 +30,7 @@ export function AdminCreditBatches() {
   const [users, setUsers] = useState<UserPage | null>(null)
   const [values, setValues] = useState(empty)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [id, setID] = useState("")
+  const [id, setID] = useState(initialBatchID)
   const [batch, setBatch] = useState<Batch | null>(null)
   const [results, setResults] = useState<BatchResults | null>(null)
   const [resultsPending, setResultsPending] = useState(false)

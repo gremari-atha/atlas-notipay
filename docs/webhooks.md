@@ -138,7 +138,10 @@ terima secret sebelumnya secara terbatas selama transisi.
 
 Pengiriman tidak memegang transaksi DB domain dan tidak memotong Kredit atau
 mengubah status pembayaran. Pembelian Kredit diposting oleh settlement internal,
-bukan callback eksternal. Notifikasi ringkasan kegagalan tetap tiket 26.
+bukan callback eksternal. Run gagal final menghasilkan satu ringkasan inbox per
+Merchant dan jam deadline, dengan jumlah dan tautan ke daftar kegagalan. Retry
+job tidak menggandakan ringkasan; replay sukses tidak menghapus kegagalan run lama.
+Lihat [diagnostik operasional](admin-operations.md#ringkasan-webhook-di-inbox).
 Kebijakan pembersihan log 30 hari mengikuti tiket
 retensi, bukan menghapus body event immutable.
 

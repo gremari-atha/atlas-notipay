@@ -17,13 +17,30 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	method := map[string]string{"/api/v1/admin/auth/login": "POST", "/api/v1/admin/auth/logout": "POST", "/api/v1/admin/dashboard": "GET", "/api/v1/admin/atlas-merchant": "GET"}[r.URL.Path]
 	userID := ""
 	userRestriction := false
+	userCredits := false
 	grantID := ""
 	adjustmentID := ""
 	purchaseID := ""
 	batchID := ""
 	batchAction := ""
+	transactionID := ""
+	for _, path := range []string{"/api/v1/admin/operations/connections", "/api/v1/admin/operations/jobs", "/api/v1/admin/audit", "/api/v1/admin/webhook-runs"} {
+		if r.URL.Path == path {
+			method = "GET"
+		}
+	}
+	if r.URL.Path == "/api/v1/admin/transactions" {
+		method = "GET"
+	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/transactions/"); ok && id != "" && !strings.Contains(id, "/") {
+		method, transactionID = "GET", id
+	}
 	if r.URL.Path == "/api/v1/admin/users" {
 		method = "GET"
+	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && strings.HasSuffix(rest, "/credits") {
+		id := strings.TrimSuffix(rest, "/credits")
+		if id != "" && !strings.Contains(id, "/") {
+			method, userID, userCredits = "GET", id, true
+		}
 	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && strings.HasSuffix(rest, "/restrictions") {
 		id := strings.TrimSuffix(rest, "/restrictions")
 		if id != "" && !strings.Contains(id, "/") {
@@ -114,7 +131,19 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/settings" {
+		if r.URL.Path == "/api/v1/admin/operations/connections" {
+			data, err = service.Connections(ctx, opaque, r.URL.Query())
+		} else if r.URL.Path == "/api/v1/admin/operations/jobs" {
+			data, err = service.Jobs(ctx, opaque, r.URL.Query())
+		} else if r.URL.Path == "/api/v1/admin/audit" {
+			data, err = service.Audit(ctx, opaque, r.URL.Query())
+		} else if r.URL.Path == "/api/v1/admin/webhook-runs" {
+			data, err = service.WebhookRuns(ctx, opaque, r.URL.Query())
+		} else if r.URL.Path == "/api/v1/admin/transactions" {
+			data, err = service.SearchTransactions(ctx, opaque, r.URL.Query())
+		} else if transactionID != "" {
+			data, err = service.InspectTransaction(ctx, opaque, transactionID)
+		} else if r.URL.Path == "/api/v1/admin/settings" {
 			if method == "GET" {
 				data, err = service.ReadSettings(ctx, opaque)
 			} else {
@@ -151,7 +180,9 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		} else if r.URL.Path == "/api/v1/admin/users" {
 			data, err = service.SearchUsers(ctx, opaque, r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
 		} else if userID != "" {
-			if userRestriction {
+			if userCredits {
+				data, err = service.UserCredits(ctx, opaque, userID, r.URL.Query())
+			} else if userRestriction {
 				var input admin.RestrictionInput
 				if decode(w, r, &input) != nil {
 					fail(400, "validation_error", "Kirim tindakan pembatasan dan alasan internal sebagai JSON.")

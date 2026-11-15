@@ -10,16 +10,21 @@ import (
 
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/notification"
+	"atlas-notipay/internal/webhook"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func serveNotifications(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, accounts *identity.Service, requestID string, fail func(int, string, string)) bool {
 	const base = "/api/v1/dashboard/notifications"
-	if r.URL.Path != base && !strings.HasPrefix(r.URL.Path, base+"/") {
+	failures := r.URL.Path == "/api/v1/dashboard/webhook-failures"
+	if !failures && r.URL.Path != base && !strings.HasPrefix(r.URL.Path, base+"/") {
 		return false
 	}
 	path := strings.TrimPrefix(r.URL.Path, base)
+	if failures {
+		path = ""
+	}
 	id, singleRead := strings.CutSuffix(strings.TrimPrefix(path, "/"), "/read")
 	singleRead = singleRead && id != "" && !strings.Contains(id, "/")
 	method := http.MethodGet
@@ -51,6 +56,34 @@ func serveNotifications(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 	var data any
 	if err == nil {
 		switch {
+		case failures:
+			merchantID := r.URL.Query().Get("merchant_id")
+			var window *time.Time
+			if v := r.URL.Query().Get("window"); v != "" {
+				parsed, e := time.Parse(time.RFC3339, v)
+				if e != nil || !parsed.Equal(parsed.UTC().Truncate(time.Hour)) {
+					fail(400, "validation_error", "Jendela kegagalan harus awal jam RFC3339.")
+					return true
+				}
+				window = &parsed
+			}
+			tx, e := pool.Begin(ctx)
+			if e != nil {
+				err = e
+				break
+			}
+			defer tx.Rollback(context.Background())
+			var exists bool
+			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM merchants WHERE id=$1 AND user_id=$2)`, merchantID, u.ID).Scan(&exists)
+			if err == nil && !exists {
+				err = pgx.ErrNoRows
+			}
+			if err == nil {
+				data, err = webhook.ListRuns(ctx, tx, webhook.RunFilter{MerchantID: merchantID, UserID: u.ID, Status: "failed", Window: window, Cursor: r.URL.Query().Get("cursor")}, time.Now().UTC())
+			}
+			if err == nil {
+				err = tx.Commit(ctx)
+			}
 		case method == http.MethodPost:
 			var input *struct{}
 			if decode(w, r, &input) != nil || input == nil {
@@ -84,6 +117,8 @@ func serveNotifications(w http.ResponseWriter, r *http.Request, pool *pgxpool.Po
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{domain.Code, domain.Message, requestID, domain.Fields}})
 		case errors.Is(err, notification.InvalidCursor):
 			fail(400, "validation_error", "Cursor notifikasi tidak valid.")
+		case errors.Is(err, webhook.InvalidFilter):
+			fail(400, "validation_error", "Filter webhook tidak valid.")
 		case errors.Is(err, pgx.ErrNoRows):
 			fail(404, "not_found", "Notifikasi tidak ditemukan.")
 		default:
