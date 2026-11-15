@@ -16,8 +16,12 @@ lulus untuk skenario berikut:
   bank/e-wallet. Nama aplikasi, versi, dan perangkat tidak disebutkan; tidak ada
   klaim dukungan semua aplikasi QRIS.
 - Referensi ID transaksi provider cocok saat diperiksa manual pada portal web.
-  Dana masuk ke saldo ShopeePay sesuai pembayaran. Ini bukan laporan pemeriksaan
-  saldo **Kredit Atlas** atau jumlah posting biaya layanan.
+  Dana masuk ke saldo ShopeePay sesuai pembayaran; saldo provider ini terpisah
+  dari saldo **Kredit Atlas** yang dikonfirmasi pada laporan lanjutan berikut.
+- Pengguna mengonfirmasi **dua pembayaran sukses dan dua pembayaran gagal/tidak
+  terkonfirmasi**, dengan **tepat dua potongan Kredit Atlas**, hanya pada dua
+  pembayaran sukses. Dua pembayaran gagal tidak menghasilkan potongan biaya.
+  Perilaku biaya tepat sekali pada skenario ini dinyatakan lulus uji live oleh pengguna.
 - `createTime` provider menurut pengamatan pengguna sesuai waktu transaksi masuk
   saat QRIS dipindai dan dibayar. Tidak ada pengukuran independen akurasi clock,
   pembulatan, atau latensi last-absent/first-visible.
@@ -39,9 +43,9 @@ expiry tidak. Skenario data terlambat ini tetap dibuktikan secara terkontrol;
 laporan live tidak mengamati keterlambatan data tersebut secara khusus.
 
 Tidak ada nominal/ID konkret, capture mentah, atau waktu rinci yang diserahkan
-dalam laporan. Biaya tepat sekali pada ledger Kredit tetap dibuktikan tes otomatis,
-belum dikonfirmasi secara eksplisit dalam laporan live ini. Ketiadaan detail itu
-tidak membatalkan hasil live yang dilaporkan atau mewajibkan pembayaran ulang.
+dalam laporan. Biaya tepat sekali kini didukung tes otomatis dan konfirmasi live
+pengguna tentang jumlah potongan; nilai rupiah/Kredit setiap posting tidak dirinci.
+Ketiadaan detail itu tidak membatalkan hasil live yang dilaporkan atau mewajibkan pembayaran ulang.
 Compose dimatikan dan data dipertahankan oleh pengguna; agen tidak menyalakan
 service, mengambil token, atau mengubah data saat mencatat hasil.
 
@@ -157,10 +161,10 @@ Atlas sudah final expired.
 | Tanggal/zona waktu, versi/commit Atlas | Laporan dicatat 2026-11-16; waktu pembayaran dan commit tidak dirinci |
 | Aplikasi Pembayar + versi/perangkat | Dua bank/e-wallet berhasil; nama/versi/perangkat tidak disebutkan |
 | ID Atlas / referensi provider (salinan tersanitasi) | Referensi provider diperiksa cocok di portal oleh pengguna; nilai tidak diserahkan |
-| Pokok/kode/total dan biaya/saldo sebelum–sesudah | Dana ShopeePay sesuai; nominal dan ledger Kredit/biaya tidak dirinci |
+| Pokok/kode/total dan biaya/saldo sebelum–sesudah | Dana ShopeePay sesuai; tepat dua potongan Kredit untuk dua pembayaran sukses, tidak ada potongan untuk dua pembayaran gagal; nilai per posting tidak dirinci |
 | Waktu konfirmasi aplikasi / provider_received | Dilaporkan sesuai waktu transaksi masuk; tanpa timestamp pembanding |
 | Last-absent / first-visible dan metode pengamatan | Tidak dilaporkan; tidak disimpulkan latensi pasti |
-| Status Atlas / halaman Pembayar / satu posting biaya | Pencocokan berhasil dan reload melanjutkan; posting biaya live belum dikonfirmasi eksplisit |
+| Status Atlas / halaman Pembayar / satu posting biaya | Dua sukses, dua gagal/tidak terkonfirmasi; satu potongan Kredit per pembayaran sukses dikonfirmasi live. Reload melanjutkan; pembaruan otomatis tanpa reload tidak dirinci |
 | Reload/restart mempertahankan hasil | Reload dilaporkan berhasil; restart worker tidak dilaporkan |
 | Keterlambatan alami dalam/di luar jendela | Data terlambat muncul belum dilaporkan; transfer setelah expiry/akhir pengecekan dilaporkan tidak dikonfirmasi |
 

@@ -42,3 +42,8 @@ Status: ready-for-human
 - Pengguna menerima **alur pembayaran/pencocokan live yang diuji sebagai lulus**. [Catatan hasil](../../../docs/shopeepay-testing.md) kini membedakan laporan ini dari fixture dan pemeriksaan langsung agen. Keterlambatan kemunculan data dalam jendela tetap tes terkontrol; tidak perlu memaksa pengamatan live tambahan.
 - Kriteria end-to-end gabungan tetap belum dicentang seluruhnya: laporan belum secara eksplisit mengonfirmasi satu posting biaya pada **ledger Kredit Atlas** dan pembaruan status Pembayar otomatis. Dana masuk ke saldo ShopeePay bukan bukti potongan Kredit. Ini batas dokumentasi laporan, bukan temuan kegagalan atau permintaan membayar ulang; tidak menghambat implementasi tiket berikutnya.
 - Compose sedang dimatikan dan data dipertahankan menurut pengguna. Agen hanya membaca kode aturan waktu/deduplikasi dan memperbarui dokumentasi; tidak menyalakan deployment, mengakses kredensial/database live, atau mengubah data.
+
+### Konfirmasi biaya live — 2026-11-16
+
+- Pengguna mengonfirmasi **dua pembayaran sukses dan dua pembayaran gagal/tidak terkonfirmasi**, serta **tepat dua potongan Kredit**, masing-masing untuk pembayaran sukses. Pembayaran gagal tidak memotong Kredit. Bagian biaya tepat sekali kini **lulus live menurut laporan pengguna**, melengkapi bukti otomatis sebelumnya.
+- Catatan sebelumnya bahwa jumlah posting biaya live belum dikonfirmasi sudah terjawab oleh laporan ini. Nominal per posting tidak dirinci; agen tidak mengakses database atau menyalakan Compose. Bagian pembaruan status Pembayar otomatis tanpa reload belum dirinci dalam laporan dan tidak disimpulkan dari konfirmasi biaya ini.

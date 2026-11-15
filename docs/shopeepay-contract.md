@@ -28,8 +28,9 @@ bukan klaim pembayaran live. Lihat [implementasi dan panduan uji manual](shopeep
 melalui dua bank/e-wallet (nama tidak disebutkan), referensi provider cocok di
 portal, dana masuk, serta pengamatan waktu/finalitas dan deduplikasi yang sesuai.
 Laporan naratif dan batas buktinya dicatat di [hasil uji manual](shopeepay-testing.md#hasil-live-yang-dilaporkan-pengguna--2026-11-16).
-Ini tidak mengubah provenance capture tiket 02 atau mengklaim pengukuran latensi,
-keunikan global, dan pemeriksaan ledger Kredit live yang belum dilaporkan.
+Konfirmasi lanjutan pengguna menyebut dua pembayaran sukses, dua gagal, dan tepat
+dua potongan Kredit hanya untuk pembayaran sukses. Ini tidak mengubah provenance
+capture tiket 02 atau mengklaim pengukuran latensi maupun keunikan ID global.
 
 ## Verifikasi mandiri
 
