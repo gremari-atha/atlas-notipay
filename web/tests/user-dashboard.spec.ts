@@ -63,6 +63,12 @@ test("minimal user dashboard prioritizes five payments and centralizes Kredit hi
   await page.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
   await expect(page).toHaveURL(/\/kredit#riwayat$/)
   await expect(page.getByTestId("credit-history")).toContainText("+1.000 Kredit")
+  // The SSR ledger is visible before hydration restores the purchase intent.
+  // Audit the enabled button after its opacity transition, not a transient frame.
+  const purchase = page.getByRole("button", { name: "Buat pembelian Kredit", exact: true })
+  await expect(purchase).toBeEnabled()
+  await expect(purchase).toHaveCSS("opacity", "1")
+  await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])
   await page.goto("/dashboard")
   await page.route("**/api/v1/dashboard", route => route.fulfill({ status: 503, json: { error: { message: "Ringkasan sementara tidak tersedia." } } }))
