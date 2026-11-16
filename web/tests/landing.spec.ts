@@ -3,6 +3,20 @@ import { randomBytes } from "node:crypto"
 
 test.use({ trace: "off" })
 
+test("public policies describe implemented payment processing and external data recipients without production guarantees", async ({ page }) => {
+  await page.goto("/privasi")
+  const privacy = page.getByRole("main")
+  await expect(privacy).not.toContainText("Pemrosesan pembayaran belum tersedia")
+  await expect(privacy).toContainText("Worker mengakses ShopeePay")
+  await expect(privacy).toContainText("Tujuan webhook yang dikonfigurasi Pengguna menerima event status pembayaran")
+  await expect(privacy).toContainText("Log upaya webhook: 30 hari")
+  await page.goto("/syarat")
+  const terms = page.getByRole("main")
+  await expect(terms).not.toContainText("Demo fondasi belum membuka akun atau pembayaran")
+  await expect(terms).toContainText("Pengujian live terbatas")
+  await expect(terms).toContainText("Atlas tidak menjanjikan SLA")
+})
+
 test("landing account actions agree with the server session in SSR and after hydration", async ({ browser }) => {
   const origin = process.env.TEST_ORIGIN!
   for (const javaScriptEnabled of [false, true]) for (const signedIn of [false, true]) {

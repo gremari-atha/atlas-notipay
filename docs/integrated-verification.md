@@ -158,8 +158,85 @@ Namun verifikasi deployment/live menyeluruh **tidak boleh ditandai selesai**.
 
 ## Hasil eksekusi
 
-Hasil terukur, temuan, dan hasil suite dicatat sesudah eksekusi. Dokumen ini tidak
-menganggap keberadaan tes sebagai bukti tes sudah dijalankan atau lulus.
+### Kapasitas empat slot produksi — 2026-11-16
+
+[Laporan JSON lengkap, termasuk metrik dan request tiap koneksi](evidence/28/capacity.json).
+Pengukuran dilakukan tanpa full suite/build lain berjalan bersamaan. Lingkungan:
+Linux `7.2.15-200.fc44.x86_64`, 8 CPU logis, RAM host 16.665.862.144 byte, Go 1.26.5,
+Node 24.19.0, Docker 29.9.3; image PostgreSQL 18.6, Caddy 2.11.7, Node frontend
+24.19.0. Ini workstation bersama tanpa limit container/cgroup khusus, bukan mesin
+produksi terdedikasi atau eksperimen distribusi traffic/dataset historis besar.
+Profil dijalankan berurutan pada database disposable yang sama; riwayat profil
+sebelumnya tetap ada dan ukuran database bertambah. Tiap profil mempunyai akun,
+koneksi, Merchant, dan tepat 1.000 transaksi aktif tersendiri.
+
+| Koneksi / Merchant | Halaman per pencarian sehat | API req/s | API status p50 / p95 | Inbox p95 | Riwayat 100 item p95 | Interval provider sehat p50 / p95 | Settlement setelah release |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 / 2 | 35 | 10,43 | 3,96 / 7,38 ms | 17,85 ms | 58,72 ms | 11,00 / 11,00 dtk | 4,64 dtk |
+| 10 / 20 | 5 | 10,43 | 5,84 / 6,98 ms | 13,07 ms | 51,38 ms | 11,00 / 11,01 dtk | 12,32 dtk |
+| 100 / 200 | 2 | 10,43 | 5,93 / 7,65 ms | 11,94 ms | 49,67 ms | 43,99 / 44,00 dtk | 46,76 dtk |
+
+Setiap window API tepat **120 detik**: 1.200 request status pembayaran, 40 inbox,
+12 riwayat, tanpa error. Beban HTTP merepresentasikan 100 halaman pembayaran dan
+10 tab inbox; 900 transaksi per profil tetap tidak mempunyai browser. Semua
+halaman provider, termasuk terminal, dihitung: **420 / 640 / 644 request** dan
+**12 / 128 / 324 pencarian** pada window provider masing-masing; rate provider
+**3,19 / 4,79 / 4,81 req/dtk**. Window provider mencakup startup healthcheck, jadi
+bukan 120 detik API. Statistik per koneksi pada JSON adalah bukti utama sharing,
+bukan membagi hitungan total dengan jumlah transaksi.
+
+Pada profil 100 koneksi, fault yang disengaja menghasilkan: cursor macet 6 request
+dalam 3 pencarian, request lambat 3 pencarian yang berakhir timeout, kredensial
+ditolak 1 request tanpa spam percobaan ulang. HTTP mengamati status gangguan,
+penolakan pembuatan baru pada kredensial ditolak, dan pemulihan sesudah release/
+rotasi token. Transaksi tidak disukseskan dari halaman parsial.
+
+**Rekonsiliasi lulus pada ketiga profil:** masing-masing 1.000 success, 1.000
+identitas bukti unik dalam namespace koneksi, 1.000 fee satu Kredit, 1.001 posting
+termasuk bonus, saldo dan jumlah delta ledger 0, 2.000 event dengan ID unik dan
+versi pending/success 1/2. Semua detail mempertahankan nominal/deadline asli.
+Rekonsiliasi detail/event terpisah memerlukan 9,00 / 11,13 / 12,07 detik; waktu
+itu **tidak** dimasukkan ke latency settlement.
+
+| Profil koneksi | Max lag job jatuh tempo (steady) | Pool worker acquired tersampel / batas | DB koneksi maksimum tersampel | Ukuran DB akhir steady | Puncak memori API / worker / PostgreSQL |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1,58 dtk | 1 / 4 | 8 | 15.210.175 byte | 129,3 / 10,51 / 70,82 MiB |
+| 10 | 0,13 dtk | 0 / 4 | 8 | 24.622.783 byte | 132,0 / 10,39 / 82,48 MiB |
+| 100 | 33,73 dtk | 0 / 4 | 8 | 32.069.311 byte | 134,9 / 9,63 / 96,10 MiB |
+
+Puncak memori di atas memakai seluruh sampel steady+recovery, **bukan peak RSS
+kontinu**. Caddy maksimum 25,92 MiB, web 46,14 MiB. Sampel heap Go worker steady
+maksimum 3.305.376 byte; snapshot acquired 0 bukan bukti pool tidak pernah penuh.
+Counter kumulatif empty-acquire dan acquisition duration serta CPU tiap container
+ada di JSON. Pool API dibatasi 10; counter internal pool API tidak diinstrumentasi.
+Recovery profil 100 masih memperlihatkan lag job sampai 33,83 detik. Sampling
+sekitar 10 detik dapat melewatkan spike singkat dan statistik tidak membuktikan
+ketahanan berjam-jam, banyak Pengguna, atau seluruh 1.000 browser aktif.
+
+**Target cadence tidak tercapai pada profil 100 koneksi.** Saldo/event konsisten
+dan API responsif tidak menghapus interval sekitar 44 detik dibanding target 10.
+Profil sehat kecil sekitar 11 detik juga menunjukkan pembulatan tick penjadwal,
+bukan klaim tepat 10 detik. Hasil awal dua slot browser sekitar 68–69 detik tidak
+dipakai sebagai angka produksi; setelah konfigurasi disamakan ke empat slot,
+hasil utamanya tetap menunjukkan bottleneck. Ini bukan perbaikan produksi yang
+diam-diam mengubah konfigurasi untuk meluluskan tes.
+
+### Suite dan temuan lintas aplikasi
+
+- `make check`: lulus sebelum dan selama implementasi.
+- `TestIntegratedBatchGrantAndConcurrentSettlementReconcileAfterRestart` dengan
+  race detector: lulus (20,368 detik), contoh independen 1.000 + 200 − 750 − 750 =
+  **−300 Kredit**, empat posting, batch sekali dan dua pembayaran tetap success.
+- Fixture kapasitas Node: red saat executable belum ada, lalu green; pagination,
+  gating success, cursor macet, penolakan, pemulihan dan hitungan tiap koneksi.
+- Browser red terarah menemukan teks kebijakan yang masih menyatakan pembayaran
+  belum tersedia dan fixture Google yang mencari bonus di dashboard lama. Copy
+  kebijakan kini menjelaskan pemrosesan aktual dan penerima data provider/webhook,
+  tanpa menambah jaminan hukum/produksi. Tes Google membuka **Lihat riwayat Kredit**
+  sebelum memeriksa bonus, bukan menghapus assertion bonus atau menaruh ledger
+  panjang kembali di dashboard.
+- Full suite dan temuan kebijakan publik: menunggu eksekusi akhir; **belum
+  dinyatakan lulus** pada bagian ini.
 
 ### Interpretasi kapasitas dan eksperimen perbaikan
 
@@ -187,3 +264,19 @@ request-rate dan hasil saldo/event. Jangan hanya menaikkan konkurensi sampai
 provider terkontrol cepat tetapi mengabaikan kuota provider live. Targetnya
 mendekatkan koneksi sehat ke 10 detik tanpa error API atau selisih rekonsiliasi;
 tidak menetapkan SLA baru dari estimasi ini.
+
+### Review dua sumbu
+
+- **Standards:** review statis commit `ade64f4` dan perbaikan `d9cc8a0` tidak
+  menemukan pelanggaran standar atau smell konkret yang perlu ditindaklanjuti.
+- **Spec:** waktu settlement dipisahkan dari rekonsiliasi; timeout pengambilan
+  metrik/email dan batas pagination ditambahkan. Semua traversal HTTP sekarang
+  membatasi jumlah halaman, menolak siklus cursor, dan memakai deadline absolut
+  bersama untuk recovery. Konkurensi fixture kapasitas disamakan ke empat slot
+  produksi, tanpa mengubah default dua slot browser. Pemeriksaan ulang tidak
+  menyisakan cacat konkret pada perubahan tersebut.
+- Dugaan awal review tentang ekor sleep 30 detik ditarik kembali oleh reviewer:
+  loop lama sudah membatasi tick sebelum akhir window. Durasi window eksplisit,
+  drain terpisah dan jumlah request aktual tetap ditambahkan untuk kejelasan.
+- Kedua review dilakukan terpisah oleh sub-agent; hasil pengujian, perubahan
+  kebijakan publik dan laporan eksekusi final harus diperiksa lagi sesudahnya.

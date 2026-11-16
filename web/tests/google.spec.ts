@@ -40,6 +40,8 @@ test("Google identity receives one bonus, completes onboarding and returns to it
     await expect(page).toHaveURL(/\/dashboard$/)
     await expect(page.getByText("Google", { exact: true })).toBeVisible()
     await expect(page.getByText(email, { exact: true })).toBeVisible()
+    await page.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
+    await expect(page).toHaveURL(/\/kredit#riwayat$/)
     await expect(page.getByText("Bonus registrasi", { exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Keluar", exact: true }).click()
     await expect(page).toHaveURL(/\/masuk$/)
