@@ -289,6 +289,11 @@ Kontrak endpoint, error, dan field tersedia di [OpenAPI](docs/openapi.yaml). Tes
 
 ## Pengembangan dan pengujian
 
+Verifikasi lintas fitur, pemetaan US 1–132, batas bukti live, dan profil kapasitas
+1.000 transaksi tersedia di [laporan tiket 28](docs/integrated-verification.md).
+`make test-capacity` menjalankan tiga profil terisolasi (1/10/100 koneksi);
+ini opt-in dan tidak menghubungi Shopee/Google/Resend live.
+
 Prasyarat tambahan: Go, Node/npm, serta library OS yang dibutuhkan Chromium Playwright.
 
 ```sh

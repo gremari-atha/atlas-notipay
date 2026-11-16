@@ -11,11 +11,14 @@ import (
 	"atlas-notipay/internal/provider/synthetic"
 	"atlas-notipay/internal/webhook"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,6 +44,35 @@ func main() {
 		panic("fixture encryption configuration invalid")
 	}
 	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: 2})
+	// Test-only instrumentation. Production images never contain this binary.
+	if addr := os.Getenv("FIXTURE_METRICS_ADDR"); addr != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+			defer cancel()
+			if pool.Ping(ctx) != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+		})
+		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+			s := pool.Stat()
+			var memory runtime.MemStats
+			runtime.ReadMemStats(&memory)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"pool_acquired": s.AcquiredConns(), "pool_total": s.TotalConns(), "pool_max": s.MaxConns(),
+				"pool_empty_acquires": s.EmptyAcquireCount(), "pool_acquire_duration_ns": s.AcquireDuration().Nanoseconds(),
+				"heap_alloc_bytes": memory.HeapAlloc, "goroutines": runtime.NumGoroutine(),
+			})
+		})
+		server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				panic("fixture instrumentation unavailable")
+			}
+		}()
+		defer server.Close()
+	}
 	fmt.Println("ready")
 	retentionDone := make(chan struct{})
 	go func() { defer close(retentionDone); operations.NewRetentionWorker(pool, nil).Run(ctx) }()
