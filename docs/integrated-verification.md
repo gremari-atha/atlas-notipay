@@ -1,5 +1,12 @@
 # Verifikasi terpadu dan kapasitas — tiket 28
 
+**Hasil akhir otomatis: lulus** backend/race, browser initial 78 tes, sesudah
+restart 78 tes, dan outage 3 tes. Capture visual Admin opt-in tidak dijalankan
+(satu skip per tahap browser). **Bukan** verifikasi live/produksi menyeluruh:
+Resend inbox dan domain/TLS deployment masih blocker manusia. Rekonsiliasi 1.000
+pembayaran lulus pada 1/10/100 koneksi, tetapi cadence 100 koneksi sekitar
+**44 detik**, bukan target 10 detik.
+
 ## Ruang lingkup dan reproduksi
 
 Dependensi 01–27 dan revisi 29–32 sudah diimplementasikan sebelum verifikasi ini.
@@ -235,8 +242,45 @@ diam-diam mengubah konfigurasi untuk meluluskan tes.
   tanpa menambah jaminan hukum/produksi. Tes Google membuka **Lihat riwayat Kredit**
   sebelum memeriksa bonus, bukan menghapus assertion bonus atau menaruh ledger
   panjang kembali di dashboard.
-- Full suite dan temuan kebijakan publik: menunggu eksekusi akhir; **belum
-  dinyatakan lulus** pada bagian ini.
+- Browser terarah `landing.spec.ts google.spec.ts ui.spec.ts`: **20/20 lulus**,
+  tanpa skip, sesudah dua kegagalan red yang dijelaskan di atas. Mencakup SSR,
+  prefix/error API, aset/font same-origin, navigasi akun, Google fixture, tema,
+  keyboard, 360/768/1440 px serta Axe A/AA. Build produksi dan TypeScript di image
+  Compose lulus. Log lokal `/tmp/opencode/ticket-28-policies-green.log`.
+- Full command `make test GO_TEST_TIMEOUT=90m`: vet, TypeScript, fixture Node dan
+  **seluruh backend/race lulus**, paket integrasi 1.281,833 detik. Tahap browser
+  initial menghasilkan **76 lulus, 2 gagal, 1 skip** (capture visual Admin opt-in),
+  sehingga command keseluruhan **gagal**, belum mencapai restart/outage. Dua
+  kegagalan adalah locator error login yang menemukan dua alert dan
+  Axe kontras tombol Kredit. Log lokal `/tmp/opencode/ticket-28-full-suite.log`.
+- Pengulangan kedua skenario asli 3× menghasilkan 6/6 lulus: kegagalannya
+  timing-dependent, bukan repro deterministik setiap run. Form kini menunggu
+  respons POST terkait dan perubahan field email sebelum berpindah, lalu memeriksa
+  respons login 401 dan pesan yang tepat. Audit Kredit menunggu tombol pembelian
+  enabled, opacity 1, font serta animasi selesai. Semua assertion validasi dan
+  aturan Axe tetap dipertahankan; tidak ada perubahan warna, pengecualian WCAG,
+  atau perubahan backend untuk menutupi hasil. Setelah perbaikan, pengulangan
+  terarah 3× juga **6/6 lulus** (`ticket-28-regressions-green.log`).
+- Pengulangan penuh browser pada `2a7c86c`: **77 lulus, 1 gagal, 1 skip** pada
+  initial, sehingga restart/outage belum dijalankan. Dua perbaikan sebelumnya
+  lulus; kegagalan berikutnya berasal dari tes refresh sesi yang mengirim focus
+  saat tautan SSR sudah terlihat tetapi listener browser belum tentu terpasang.
+  Tes asli terarah 5× juga lulus, menegaskan sifat timing-dependent. Commit
+  `5097c05` membatasi probe focus sampai request HTTP pertama benar-benar terlihat,
+  mempertahankan assertion loading/error/invalid-payload/recovery, dan melepas
+  gate dalam `finally`. Pengulangan terarah sesudah perbaikan **5/5 lulus**.
+- **Verifikasi browser akhir lulus** pada `5097c05`:
+  `make test-browser` menghasilkan **78 lulus + 1 skip** sebelum restart,
+  **78 lulus + 1 skip** sesudah PostgreSQL/API/worker/web di-restart dan Caddy
+  dipulihkan, lalu **3/3 outage lulus** setelah database benar-benar dimatikan.
+  Kedua skip adalah capture visual Admin yang memang opt-in, bukan tes perilaku
+  fitur yang dinonaktifkan. Total 159 eksekusi tes lulus. Tarif/expiry yang diubah
+  sebelum restart tetap persisten; seluruh perjalanan email/Google fixture,
+  onboarding teks/gambar, pembayaran, Kredit, notifikasi dan operasi Admin diulang.
+  Log lokal `/tmp/opencode/ticket-28-browser-verified.log`.
+- Backend yang sudah lulus tidak diulang karena perbaikan terakhir hanya mengubah
+  sinkronisasi tes browser, bukan aplikasi Go. Tidak ada klaim satu command
+  gabungan tanpa kegagalan historis.
 
 ### Interpretasi kapasitas dan eksperimen perbaikan
 
@@ -278,5 +322,10 @@ tidak menetapkan SLA baru dari estimasi ini.
 - Dugaan awal review tentang ekor sleep 30 detik ditarik kembali oleh reviewer:
   loop lama sudah membatasi tick sebelum akhir window. Durasi window eksplisit,
   drain terpisah dan jumlah request aktual tetap ditambahkan untuk kejelasan.
-- Kedua review dilakukan terpisah oleh sub-agent; hasil pengujian, perubahan
-  kebijakan publik dan laporan eksekusi final harus diperiksa lagi sesudahnya.
+- Kedua review dilakukan terpisah oleh sub-agent. Review lanjutan commit
+  `4149c77` atas kebijakan publik dan bukti kapasitas menyisakan **0 Standards /
+  0 Spec findings**; tabel laporan cocok dengan JSON dan keterbatasan performa
+  serta live tetap eksplisit. Review perbaikan sinkronisasi `2a7c86c` dan
+  `5097c05` juga tidak menyisakan temuan pada kedua sumbu: assertion perilaku,
+  error, pemulihan dan Axe tetap ada. Hasil backend dan browser final dilaporkan
+  terpisah di atas tanpa menyembunyikan run yang gagal sebelumnya.
