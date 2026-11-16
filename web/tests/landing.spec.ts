@@ -45,12 +45,19 @@ test("session refresh distinguishes loading, outages and invalid responses from 
   const main = page.getByRole("main")
   await expect(main.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible()
   let release!: () => void
+  let refreshing = false
   const delayed = new Promise<void>(resolve => { release = resolve })
-  await page.route("**/api/v1/auth/me", async route => { await delayed; await route.fulfill({ status: 503, json: { error: { code: "database_unavailable" } } }) })
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
-  await expect(main.getByRole("status")).toHaveText("Memeriksa sesi…")
-  await expect(page.getByRole("link", { name: /^(Masuk|Daftar|Dashboard)$/ })).toHaveCount(0)
-  release()
+  await page.route("**/api/v1/auth/me", async route => { refreshing = true; await delayed; await route.fulfill({ status: 503, json: { error: { code: "database_unavailable" } } }) })
+  try {
+    // The Dashboard link already exists in SSR; it does not prove that the
+    // browser focus listener has mounted. Stop triggering once HTTP is observed.
+    await expect.poll(async () => {
+      if (!refreshing) await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+      return refreshing
+    }, { timeout: 5000, intervals: [50, 100, 250] }).toBe(true)
+    await expect(main.getByRole("status")).toHaveText("Memeriksa sesi…")
+    await expect(page.getByRole("link", { name: /^(Masuk|Daftar|Dashboard)$/ })).toHaveCount(0)
+  } finally { release() }
   await expect(main.getByText("Sesi belum dapat diperiksa.", { exact: true })).toBeVisible()
   await page.unroute("**/api/v1/auth/me")
   await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 200, json: { data: { id: "not-an-account" } } }))
