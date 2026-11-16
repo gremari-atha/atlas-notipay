@@ -14,6 +14,7 @@ import { createPayment, type Payment, type PaymentInput, type ProviderEvidence, 
 import { ProviderConnectionDetail } from "@/components/provider-connection"
 import { WebhookHistory } from "@/components/webhook-history"
 import { AuthError } from "@/lib/session"
+import { DetailSection } from "@/components/detail-section"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
 export const statusLabel = { pending: "Menunggu pembayaran", verifying: "Pengecekan tambahan", success: "Pembayaran berhasil", expired: "Tidak terkonfirmasi" }
@@ -62,10 +63,10 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
     }
   }
   return <Card>
-    <CardHeader><CardTitle>Payment link baru</CardTitle><CardDescription>Biaya diperiksa server dari Nominal pokok. Tidak ada hold atau pemotongan Kredit saat dibuat.</CardDescription></CardHeader>
+    <CardHeader><CardTitle>Payment link baru</CardTitle><CardDescription>Pilih Merchant dan nominal yang ingin diterima.</CardDescription></CardHeader>
     <CardContent><form onSubmit={submit} noValidate><FieldGroup>
       {error && <Alert variant="destructive"><AlertTitle>Pembayaran belum dibuat</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
-      {uncertain && <p role="status">Maksud pembayaran dipertahankan. Ulangi permintaan yang sama untuk memulihkan hasil tersimpan.</p>}
+      {uncertain && <p role="status">Hasil belum pasti. Coba lagi untuk membuka pembayaran yang sama; isian tidak diubah.</p>}
       <Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-merchant">Merchant</FieldLabel>
         <NativeSelect id="payment-merchant" name="merchant_code" value={merchant} onChange={e => setMerchant(e.target.value)} disabled={pending || uncertain}>
           <NativeSelectOption value="">Pilih Merchant</NativeSelectOption>
@@ -78,13 +79,13 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
         <FieldDescription id="payment-amount-help">Rupiah bulat. Total pembayaran termasuk Kode unik maksimal Rp10.000.000.</FieldDescription>
         {error?.fields.amount && <FieldError id="payment-amount-error">{error.fields.amount}</FieldError>}
       </Field>
-      <Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-description">Deskripsi publik</FieldLabel>
+      <DetailSection title="Tambah deskripsi" defaultOpen={!!description}><Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-description">Deskripsi publik</FieldLabel>
         <Textarea id="payment-description" name="description" value={description} onChange={e => setDescription(e.target.value)} maxLength={255} disabled={pending || uncertain} />
         <FieldDescription>Opsional; terlihat oleh siapa pun yang memiliki link. Jangan masukkan data rahasia.</FieldDescription>
-      </Field>
-      <p>Saldo saat dimuat: {dashboard.credits.balance.toLocaleString("id-ID")} Kredit. Server memeriksa tarif, saldo, dan kesiapan terbaru.</p>
+      </Field></DetailSection>
       <Button type="submit" disabled={pending || (!uncertain && (eligible.length === 0 || dashboard.user.payments_blocked))}>{pending ? "Memproses…" : "Buat payment link"}</Button>
-      {eligible.length === 0 && <p>Tidak ada Merchant siap membuat pembayaran. Perbaiki konfigurasi atau kredensial koneksi.</p>}
+      {eligible.length === 0 && <p>Tidak ada Merchant siap. <a className="underline" href="/merchant">Periksa Merchant</a> atau <a className="underline" href="/koneksi">perbaiki koneksi</a>.</p>}
+      {error?.code === "insufficient_credit" && <a className="underline" href="/kredit">Isi Kredit</a>}
       {dashboard.user.payments_blocked && <p>Pembuatan transaksi baru diblokir; hasil pembayaran yang sudah tersimpan tetap dapat dipulihkan.</p>}
     </FieldGroup></form></CardContent>
   </Card>
@@ -220,38 +221,45 @@ function FinalReturn({ url }: { url: string }) {
 }
 
 export function PaymentDetail({ initial }: { initial: Payment }) {
-  const { payment, error } = usePaymentStatus(initial, `/api/v1/dashboard/transactions/${encodeURIComponent(initial.id)}`)
+  const { payment, serverNow, error } = usePaymentStatus(initial, `/api/v1/dashboard/transactions/${encodeURIComponent(initial.id)}`)
   const [copied, setCopied] = useState("")
   async function copy(value: string, label: string) {
     try { await navigator.clipboard.writeText(value); setCopied(`${label} disalin.`) }
     catch { setCopied("Clipboard belum tersedia. Pilih dan salin teks dari kolom tersimpan.") }
   }
   return <Card>
-    <CardHeader><CardTitle>{payment.merchant_name}</CardTitle><CardDescription><span className="break-all">{payment.id}</span> · {statusLabel[payment.status]} · versi {payment.status_version}</CardDescription></CardHeader>
+    <CardHeader><CardDescription>{payment.kind === "credit_purchase" ? "Pembelian Kredit" : "Pembayaran pelanggan"}</CardDescription><CardTitle>{payment.merchant_name}</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2"><p role="status" className="font-medium">{statusLabel[payment.status]}</p><dl><dt className="text-sm text-muted-foreground">Total pembayaran</dt><dd className="text-3xl font-semibold tabular-nums">{rupiah(payment.total)}</dd></dl>{payment.kind === "credit_purchase" && <p>{payment.amount.toLocaleString("id-ID")} Kredit{payment.status === "success" ? " ditambahkan ke saldo." : " setelah pembayaran berhasil."}</p>}</div>
+      {payment.kind !== "credit_purchase" && payment.connection && (payment.connection.status === "credentials_rejected" || payment.connection.credential_incident) && <Alert><AlertTitle>Koneksi perlu diperbaiki</AlertTitle><AlertDescription><a className="underline" href={`/koneksi#connection-${payment.connection.id}`}>Perbarui token koneksi {payment.merchant_code}</a></AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+      <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Waktu dibuat</dt><dd>{new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div><div><dt className="text-muted-foreground">Batas pembayaran</dt><dd>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div></dl>
+      <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><div className="flex flex-wrap gap-3"><Button onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button><a href={payment.payment_url} className={buttonVariants({ variant: "outline" })}>Buka halaman Pembayar</a></div></Field>
+      {(payment.status === "expired" || payment.status === "success" || serverNow >= Date.parse(payment.expires_at)) && <p className="text-sm text-muted-foreground">Link tetap tersedia untuk melihat hasil. Jangan gunakan QRIS historis untuk meminta pembayaran baru.</p>}
+      {payment.credit_adjustment && <Alert data-testid="purchase-resolution"><AlertTitle>Diselesaikan melalui Penyesuaian Kredit</AlertTitle><AlertDescription>Pembelian asal tetap expired. Posting terpisah menambahkan {payment.credit_adjustment.delta.toLocaleString("id-ID")} Kredit, tanpa Kode unik. ID penyesuaian: <span className="break-all">{payment.credit_adjustment.id}</span>. <a className="underline" href="/kredit#riwayat">Lihat riwayat Kredit</a></AlertDescription></Alert>}
+      {payment.kind === "credit_purchase" && payment.status !== "success" && <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Atlas via WhatsApp</a>}
+      <Separator />
+      <DetailSection title="Rincian pembayaran">
       <PaymentAmounts payment={payment} />
       <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div><dt className="text-sm text-muted-foreground">Merchant historis</dt><dd className="break-all">{payment.merchant_name} ({payment.merchant_code}) · {payment.whatsapp}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Hasil pembuatan</dt><dd>Mode: {payment.mode}</dd></div>
         <div><dt className="text-sm text-muted-foreground">Referensi tersimpan</dt><dd className="break-all">Reference ID: {payment.reference_id || "Tidak diisi"}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Waktu dibuat</dt><dd>{new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div>
       </dl>
+      {payment.description && <p className="whitespace-pre-wrap break-words">{payment.description}</p>}
       {payment.kind === "credit_purchase" ? <p>Biaya layanan Atlas: 0 Kredit. Pembelian menambah {payment.amount.toLocaleString("id-ID")} Kredit setelah sukses; Kode unik tidak dikreditkan.</p> : <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>}
-      <p>Tenggat pembayaran: {new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
       <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+      </DetailSection>
+      <DetailSection title="Teknis dan integrasi">
+      <p className="break-all">ID transaksi: {payment.id} · versi {payment.status_version}</p>
+      <p>Mode: {payment.mode}</p>
+      {payment.callback_url && <p className="break-all">Callback: {payment.callback_url}</p>}
+      {payment.metadata && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(payment.metadata, null, 2)}</pre>}
       {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
-      {payment.credit_adjustment && <Alert data-testid="purchase-resolution"><AlertTitle>Diselesaikan melalui Penyesuaian Kredit</AlertTitle><AlertDescription>Pembelian asal tetap expired. Posting terpisah menambahkan {payment.credit_adjustment.delta.toLocaleString("id-ID")} Kredit, tanpa Kode unik. ID penyesuaian: <span className="break-all">{payment.credit_adjustment.id}</span>. <a className="underline" href="/dashboard#kredit">Lihat riwayat Kredit</a></AlertDescription></Alert>}
-      {payment.kind === "credit_purchase" && payment.status !== "success" && <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Atlas via WhatsApp</a>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
       {payment.kind !== "credit_purchase" && <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />}
-      {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-      <FieldGroup>
-        <p>Status saat ini: {statusLabel[payment.status]}. Salinan memakai hasil asli, tidak membuat transaksi atau Kode unik baru dan tidak memperpanjang tenggat. Jangan mengajak pembayaran setelah tenggat atau hasil final.</p>
-        <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><Button variant="outline" onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button></Field>
-        <Field><FieldLabel htmlFor="saved-qris">Payload QRIS tersimpan</FieldLabel><Textarea id="saved-qris" value={payment.qris_payload} readOnly /><Button variant="outline" onClick={() => void copy(payment.qris_payload, "Payload")}>Salin payload QRIS</Button><FieldDescription>Payload historis tidak dapat dicabut. Jangan tampilkan untuk mengajak pembayaran setelah tenggat.</FieldDescription></Field>
-      </FieldGroup>
+      <Field><FieldLabel htmlFor="saved-qris">Payload QRIS tersimpan</FieldLabel><Textarea id="saved-qris" value={payment.qris_payload} readOnly /><Button variant="outline" onClick={() => void copy(payment.qris_payload, "Payload")}>Salin payload QRIS</Button><FieldDescription>Payload historis tidak dapat dicabut. Jangan tampilkan untuk mengajak pembayaran setelah tenggat.</FieldDescription></Field>
+      </DetailSection>
       {copied && <p role="status">{copied}</p>}
-      <a href={payment.payment_url} className="underline">Buka halaman Pembayar</a>
     </CardContent>
   </Card>
 }

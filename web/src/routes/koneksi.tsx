@@ -15,7 +15,6 @@ export const Route = createFileRoute("/koneksi")({
 function ConnectionPage() {
   return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
     <h1 className="section-heading">Koneksi provider</h1>
-    <p>Merchant dengan akun provider yang sama berbagi koneksi dan pekerjaan polling. Tanpa transaksi aktif tidak ada pengecekan provider. Membuka halaman ini tidak menguji akses.</p>
     <ConnectionManagement initialConnections={Route.useLoaderData().connections} />
   </main>
 }

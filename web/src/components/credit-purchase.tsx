@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { createPurchase, type PurchasePage } from "@/lib/credit-purchase"
 import { AuthError } from "@/lib/session"
 import { rupiah, statusLabel } from "@/components/payment"
+import { DetailSection } from "@/components/detail-section"
 
 const draftKey = "atlas-credit-purchase-intent"
 
@@ -51,16 +52,16 @@ export function CreditPurchases({ owner, initial }: { owner: string; initial: Pu
     }
   }
   return <>
-    <Card>
-      <CardHeader><CardTitle>Beli Kredit</CardTitle><CardDescription>Pembelian melalui QRIS Merchant Atlas. Saldo kosong/negatif dan blokir pembayaran biasa tidak menghalangi pembelian; akses akun harus tetap aktif.</CardDescription></CardHeader>
+    <Card id="isi">
+      <CardHeader><CardTitle>Beli Kredit</CardTitle><CardDescription>Bayar melalui QRIS Merchant Atlas.</CardDescription></CardHeader>
       <CardContent><form onSubmit={submit} noValidate><FieldGroup>
-        {!initial.available && <Alert><AlertTitle>Pembelian Kredit belum tersedia</AlertTitle><AlertDescription>Merchant Atlas belum siap. Tidak ada pengalihan pembayaran ke Merchant Pengguna. Hubungi Atlas atau coba lagi nanti.</AlertDescription></Alert>}
+        {!initial.available && <Alert><AlertTitle>Pembelian Kredit belum tersedia</AlertTitle><AlertDescription><p>Hubungi Atlas atau coba lagi nanti.</p><Button type="button" variant="outline" onClick={() => window.location.reload()}>Muat ulang pembelian</Button></AlertDescription></Alert>}
         {error && <Alert variant="destructive"><AlertTitle>Pembelian belum dipastikan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
-        {uncertain && <p role="status">Maksud pembelian dipertahankan. Ulangi dengan nominal dan key yang sama untuk memulihkan hasil tersimpan.</p>}
+        {uncertain && <p role="status">Hasil belum pasti. Coba lagi untuk membuka pembelian yang sama; nominal tidak diubah.</p>}
         <Field data-disabled={pending || uncertain} data-invalid={!!error?.fields.amount}>
           <FieldLabel htmlFor="purchase-amount">Nominal pokok (Rp)</FieldLabel>
           <Input id="purchase-amount" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} disabled={pending || uncertain} aria-invalid={!!error?.fields.amount} aria-describedby="purchase-amount-help" />
-          <FieldDescription id="purchase-amount-help">Rp10.000–Rp5.000.000 inklusif, kelipatan Rp1.000. Kredit sebesar pokok saja; Kode unik tidak dikreditkan. Tanpa biaya Atlas.</FieldDescription>
+          <FieldDescription id="purchase-amount-help">Rp10.000–Rp5.000.000, kelipatan Rp1.000. Kredit sesuai nominal pokok; total bayar ditambah Kode unik. Tanpa biaya Atlas.</FieldDescription>
           {error?.fields.amount && <FieldError>{error.fields.amount}</FieldError>}
         </Field>
         <Button type="submit" disabled={!restored || pending || (!initial.available && !uncertain)}>{pending ? "Memproses…" : "Buat pembelian Kredit"}</Button>
@@ -80,7 +81,7 @@ function PurchaseHistory({ initial }: { initial: PurchasePage }) {
     {history.items.length === 0 ? <p>Belum ada pembelian Kredit.</p> : <ul data-testid="purchase-history" className="flex flex-col gap-3">
       {history.items.map(payment => <li key={payment.id}><Card>
         <CardHeader><CardTitle>{payment.amount.toLocaleString("id-ID")} Kredit</CardTitle><CardDescription>{statusLabel[payment.status]} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
-        <CardContent className="flex flex-col gap-3"><p>Total pembayaran: {rupiah(payment.total)}</p>{payment.credit_adjustment && <p>Diselesaikan melalui Penyesuaian Kredit</p>}<a href={`/transaksi/${payment.id}`} className="underline">Detail pembelian <span className="break-all">{payment.id}</span></a></CardContent>
+        <CardContent className="flex flex-col gap-3"><p>Total pembayaran: {rupiah(payment.total)}</p>{payment.credit_adjustment && <p>Diselesaikan melalui Penyesuaian Kredit</p>}<a href={`/transaksi/${payment.id}?returnTo=${encodeURIComponent("/kredit")}`} aria-label={`Detail pembelian ${payment.id}`} className="underline">Lihat pembelian</a></CardContent>
       </Card></li>)}
     </ul>}
     {error && <Alert variant="destructive"><AlertTitle>Riwayat belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
@@ -94,6 +95,6 @@ function PurchaseHistory({ initial }: { initial: PurchasePage }) {
       } catch { setError("Riwayat belum dapat dimuat. Coba lagi; hasil terakhir dipertahankan.") }
       finally { setPending(false) }
     }}>{pending ? "Memuat…" : "Muat pembelian berikutnya"}</Button>}
-    <p>Kredit tidak dapat ditransfer, dicairkan, atau direfund. Jika sudah membayar setelah kedaluwarsa, hubungi Atlas untuk pemeriksaan; riwayat pembayaran tetap final.</p>
+    <DetailSection title="Bantuan pembelian Kredit"><p>Jika sudah membayar tetapi pembelian tidak terkonfirmasi, simpan bukti dan hubungi Atlas sebelum membayar ulang. Koreksi dicatat sebagai Penyesuaian Kredit terpisah.</p></DetailSection>
   </section>
 }

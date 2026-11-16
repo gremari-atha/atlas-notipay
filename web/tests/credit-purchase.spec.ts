@@ -63,6 +63,7 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     await expect(user).toHaveURL(/\/transaksi\/[A-Z2-7]+$/)
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
+    await user.getByRole("button", { name: "Rincian pembayaran", exact: true }).click()
     await expect(user.getByText("Biaya layanan Atlas: 0 Kredit.", { exact: false })).toBeVisible()
     const url = await user.getByLabel("Payment link tersimpan").inputValue()
     const id = user.url().split("/").pop()!
@@ -100,6 +101,7 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     await expect(user.getByRole("img", { name: "QRIS pembayaran" })).toHaveCount(0)
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("51.000 Kredit")
+    await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history").getByText("Pembelian Kredit", { exact: true })).toHaveCount(1)
     await user.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Kredit", exact: true }).click()
     await expect(user.getByTestId("purchase-history").getByText("Pembayaran berhasil", { exact: false })).toBeVisible()

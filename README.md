@@ -38,6 +38,11 @@ autentikasi/onboarding, Pengguna, Admin, dan checkout terpisah. CTA landing meng
 sesi server serta langkah verifikasi/penyiapan; sidebar Pengguna/Admin tetap hadir
 di halaman turunan dengan panel navigasi mobile dan lokasi logout konsisten.
 
+[Dashboard Pengguna](docs/user-dashboard.md) memprioritaskan saldo Kredit,
+pembuatan pembayaran, dan lima transaksi terbaru. Riwayat Kredit terpusat di
+`/kredit`; filter transaksi tetap terbawa saat kembali dari detail. Catatan
+implementasi, cakupan uji terpilih, serta bukti sebelum/sesudah ada di dokumen itu.
+
 Set `APP_ORIGIN` persis sesuai origin browser, termasuk skema dan port (`http://localhost:8080` pada demo). Pada produksi gunakan `https://domain-anda`: cookie otomatis `Secure`. Cookie selalu host-only, `HttpOnly`, `Path=/`, `SameSite=Lax`, maksimal 7 hari tanpa sliding expiry. Semua POST akun memerlukan header `Origin` yang cocok; header proxy/Host tidak menentukan origin tepercaya.
 
 Isi `RESEND_API_KEY` dan `RESEND_FROM` dengan pengirim/domain yang sudah diverifikasi di Resend. API memiliki akses keluar untuk HTTPS Resend; database tetap di network internal. `RESEND_API_URL` biasanya kosong, memakai `https://api.resend.com/emails`; override hanya untuk transport yang dikendalikan operator/harness. Jangan menyalin fixture key ke deployment.

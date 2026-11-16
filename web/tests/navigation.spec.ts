@@ -61,6 +61,9 @@ test("a protected Pengguna page stops showing data after a failed session check 
   await userSession(page)
   await page.goto("/merchant")
   await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toBeVisible()
+  // A rendered SSR heading alone does not mean visibility/focus listeners have
+  // hydrated. The live bell confirms the client session lifecycle is running.
+  await expect(page.getByRole("link", { name: /Notifikasi: \d+ belum dibaca/ })).toBeVisible()
   await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 503, json: { error: { code: "database_unavailable" } } }))
   await page.evaluate(() => window.dispatchEvent(new Event("focus")))
   await expect(page.getByRole("heading", { name: "Akses akun belum tersedia", exact: true })).toBeVisible()
@@ -176,6 +179,7 @@ test("mobile menus manage focus and close on navigation in marketing, Pengguna a
       await expect(menu.getByRole("link", { name: target, exact: true })).toHaveAttribute("aria-current", "page")
       await expect(menu.getByRole("button", { name: role === "admin" ? "Keluar Admin" : "Keluar", exact: true })).toBeVisible()
       await page.keyboard.press("Escape")
+      await expect(trigger).toBeFocused()
       const theme = page.getByRole("button", { name: "Tema gelap", exact: true })
       await theme.focus()
       // A later, non-menu navigation must not reuse the menu's focus request.

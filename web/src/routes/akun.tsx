@@ -2,6 +2,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { AccountUnavailable, LogoutButton } from "@/components/account"
 import { RequestPasswordReset } from "@/components/password-recovery"
 import { readSession } from "@/lib/session"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 export const Route = createFileRoute("/akun")({
   beforeLoad: async () => {
@@ -17,17 +18,13 @@ export const Route = createFileRoute("/akun")({
 
 function AccountPage() {
   const { user } = Route.useRouteContext()
-  return <main id="main" className="page-section flex max-w-3xl flex-col items-start gap-6">
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
     <p className="eyebrow">IDENTITAS AKUN</p><h1 className="section-heading">Akun Anda</h1>
-    <dl className="flex max-w-full flex-col gap-4">
+    <Card><CardHeader><CardTitle>Identitas akun</CardTitle></CardHeader><CardContent><dl className="flex max-w-full flex-col gap-4">
       <div><dt className="text-sm text-muted-foreground">Email</dt><dd className="break-all">{user.email}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Metode login</dt><dd>{user.login_method === "password" ? "Email dan password" : "Google"}</dd></div>
-    </dl>
-    {user.login_method === "password" ? <>
-      <h2 className="font-heading text-xl font-semibold">Pengelolaan password</h2>
-      <p>Untuk mengganti password, kirim tautan sekali pakai ke email akun Anda. Tautan berlaku 1 jam. Reset berhasil mengeluarkan seluruh sesi lama, termasuk browser ini.</p>
-      <RequestPasswordReset email={user.email} />
-    </> : <p>Akun ini masuk melalui Google. Kelola keamanan akun melalui Google; Atlas tidak menambahkan password ke akun ini.</p>}
+    </dl></CardContent></Card>
+    {user.login_method === "password" ? <Card><CardHeader><CardTitle><h2>Pengelolaan password</h2></CardTitle><CardDescription>Tautan reset berlaku 1 jam. Reset berhasil mengeluarkan seluruh sesi lama, termasuk browser ini.</CardDescription></CardHeader><CardContent><RequestPasswordReset email={user.email} /></CardContent></Card> : <Card><CardHeader><CardTitle>Keamanan Google</CardTitle></CardHeader><CardContent><p>Kelola keamanan akun melalui Google. Akun ini tidak memakai password Atlas.</p></CardContent></Card>}
     <Link to={user.next_path} className="underline">Kembali ke aktivitas akun</Link>
     {!user.onboarding_complete && <LogoutButton />}
   </main>

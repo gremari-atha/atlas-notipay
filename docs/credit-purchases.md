@@ -63,8 +63,9 @@ tidak menggandakan efek. Pembelian expired tetap final; [Penyesuaian kredit
 tertaut](credit-adjustments.md) mencatat pemeriksaan Admin dan posting terpisah,
 bukan paksa sukses.
 
-Halaman `/kredit` menampilkan form serta riwayat pembelian. Detail transaksi,
-ledger dashboard, dan inbox menunjukkan hasil tersimpan. Halaman QRIS publik
+Halaman `/kredit` menampilkan saldo, form, riwayat pembelian, serta ledger seluruh
+jenis Kredit. Referensi penyesuaian dan pembelian asal dapat dibuka per posting.
+Detail transaksi dan inbox menunjukkan hasil tersimpan. Halaman QRIS publik
 memakai kontak bantuan Atlas serta polling status lokal 10 detik, menyembunyikan
 QRIS saat expiry, dan membedakan pengecekan tambahan dari hasil final.
 

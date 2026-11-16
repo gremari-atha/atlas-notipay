@@ -11,7 +11,7 @@
 - Dashboard Pengguna: sidebar Aktivitas (Ringkasan, Transaksi, Merchant, Kredit),
   Integrasi (Koneksi provider, API key, Webhook), dan Akun (Notifikasi, Akun).
   Identitas/metode login dan logout selalu di lokasi yang sama.
-  Aksi Buat pembayaran berada di halaman Transaksi, menuju URL lama
+  Aksi Buat pembayaran berada di Ringkasan dan Transaksi, menuju URL lama
   `/transaksi/baru`.
 - Dashboard Admin: shell terpisah untuk Platform, Kredit, dan Pengaturan.
   Pemeriksaan sesi Admin/otorisasi tiap route tetap memakai backend yang sama;
@@ -24,7 +24,9 @@ Sheet Base UI yang sama pada marketing/Pengguna/Admin: Escape/tombol tutup
 mengembalikan fokus ke pemicu; memilih halaman menutup panel dan memindahkan
 fokus ke judul tujuan. Menu aktif mengikuti path, termasuk detail transaksi;
 filter pencarian tidak menghilangkan penanda aktif. Breadcrumb disediakan shell.
-URL lama, query filter, dan anchor `/dashboard#merchant`/`#kredit` dipertahankan.
+URL lama dan query filter dipertahankan. Mulai tiket 31, anchor lama
+`/dashboard#merchant` dan `#kredit` mengarah ke pusat Merchant dan Kredit;
+ledger tidak lagi disalin di Ringkasan.
 
 ## Sesi bukan flag browser
 

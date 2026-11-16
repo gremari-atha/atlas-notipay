@@ -24,7 +24,7 @@ test("inbox and bell share read state, repair links, real recovery and visible-t
   await page.goto("/dashboard")
   const bell = page.getByRole("link", { name: "Notifikasi: 1 belum dibaca", exact: true })
   await expect(bell).toBeVisible()
-  await expect(page.getByText("Insiden kredensial masih terbuka", { exact: true })).toBeVisible()
+  await expect(page.getByRole("alert").filter({ hasText: "Koneksi perlu perhatian" })).toBeVisible()
   const initial = countReads
   await page.clock.runFor(29000)
   expect(countReads).toBe(initial)
@@ -47,6 +47,7 @@ test("inbox and bell share read state, repair links, real recovery and visible-t
   await expect(page).toHaveURL(new RegExp(`/koneksi#connection-${connection}$`))
   await expect(page.getByText("Insiden kredensial masih terbuka", { exact: true })).toBeVisible()
   await failure(200)
+  await page.getByRole("button", { name: "Ganti token inbox", exact: true }).click()
   await page.getByLabel("Token ShopeePay baru", { exact: true }).fill("recovered-fixture-token")
   await page.getByLabel("Konfirmasi akun provider", { exact: true }).fill("AKUN SAMA")
   await page.getByRole("button", { name: "Perbarui token", exact: true }).click()

@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { notificationRequest, type NotificationPage } from "@/lib/notification"
 import { isUserPath } from "@/lib/navigation"
@@ -104,7 +104,7 @@ export function NotificationInbox() {
     {page && <>
       <p>{page.unread_count} belum dibaca · waktu WIB</p>
       {page.pruned_count > 0 && <Alert><AlertTitle>Retensi inbox</AlertTitle><AlertDescription><p>{page.pruned_count} notifikasi telah dibersihkan setelah retensi 90 hari.</p><p>Riwayat pembayaran dan Kredit tetap tersedia; jumlah belum dibaca hanya menghitung pesan yang masih tersimpan.</p></AlertDescription></Alert>}
-      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{unread ? "Tidak ada notifikasi belum dibaca" : page.pruned_count > 0 ? "Tidak ada notifikasi tersimpan" : "Belum ada notifikasi"}</EmptyTitle><EmptyDescription>Pesan operasional akan muncul di sini. Sukses pembayaran pelanggan tidak membuat pesan individual.</EmptyDescription></EmptyHeader></Empty> : <ul aria-label="Daftar notifikasi" className="flex min-w-0 flex-col gap-4" aria-busy={loading || pending}>
+      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{unread ? "Tidak ada notifikasi belum dibaca" : page.pruned_count > 0 ? "Tidak ada notifikasi tersimpan" : "Belum ada notifikasi"}</EmptyTitle><EmptyDescription>Informasi layanan dan pesan Atlas akan muncul di sini.</EmptyDescription></EmptyHeader><EmptyContent>{unread ? <Button variant="outline" onClick={() => filter(["all"])}>Lihat semua notifikasi</Button> : <Link to="/dashboard" className="underline">Kembali ke ringkasan</Link>}</EmptyContent></Empty> : <ul aria-label="Daftar notifikasi" className="flex min-w-0 flex-col gap-4" aria-busy={loading || pending}>
         {page.items.map(item => <li key={item.id}><Card>
           <CardHeader><CardTitle><h2 className="break-words">{item.title}</h2></CardTitle><CardDescription>{kindLabel[item.kind] ?? "Notifikasi pengguna"} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></CardDescription></CardHeader>
           <CardContent className="flex flex-col gap-3">

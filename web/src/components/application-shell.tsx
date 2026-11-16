@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { adminNavigation, userNavigation, isAdminPath, isUserPath, isMarketingPath } from "@/lib/navigation"
+import { paymentReturnTo } from "@/lib/payment-search"
 
 export function Brand() {
   return <Link to="/" aria-label="Atlas Notipay — beranda" className="flex items-center gap-3 font-heading font-semibold"><img src="/logo.svg" alt="" className="size-9" width="36" height="36" />Atlas Notipay</Link>
@@ -100,11 +101,12 @@ function WorkspaceShell({ children, admin = false }: { children: ReactNode; admi
 
 function WorkspaceBreadcrumb({ admin }: { admin: boolean }) {
   const pathname = useLocation({ select: location => location.pathname })
+  const returnTo = useLocation({ select: location => paymentReturnTo(location.search.returnTo) })
   const home = admin ? "/admin" : "/dashboard"
   if (pathname === home) return null
   const label = (admin ? adminNavigation : userNavigation).flatMap(group => group.items).find(([href]) => href === pathname)?.[1]
   const transactionDetail = pathname.startsWith(admin ? "/admin/transaksi/" : "/transaksi/")
-  return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to={home} />}>{admin ? "Dashboard Admin" : "Dashboard"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />{transactionDetail && <><BreadcrumbItem><BreadcrumbLink render={<Link to={admin ? "/admin/transaksi" : "/transaksi"} />}>Transaksi</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}<BreadcrumbItem><BreadcrumbPage>{transactionDetail ? pathname === "/transaksi/baru" ? "Buat pembayaran" : "Detail pembayaran" : label ?? "Halaman"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
+  return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to={home} />}>{admin ? "Dashboard Admin" : "Dashboard"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />{transactionDetail && (admin || returnTo !== "/dashboard") && <><BreadcrumbItem><BreadcrumbLink render={admin ? <Link to="/admin/transaksi" /> : <a href={returnTo} />}>{!admin && returnTo.startsWith("/kredit") ? "Kredit" : "Transaksi"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}<BreadcrumbItem><BreadcrumbPage>{transactionDetail ? pathname === "/transaksi/baru" ? "Buat pembayaran" : "Detail pembayaran" : label ?? "Halaman"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
 }
 
 function MarketingNavigation() { return <nav aria-label="Navigasi utama" className="flex flex-col gap-3 text-sm lg:flex-row lg:items-center"><a href="/#cara-kerja" className="app-nav-link">Cara kerja</a><a href="/#kredit" className="app-nav-link">Tarif & Kredit</a><AccountCTA /></nav> }

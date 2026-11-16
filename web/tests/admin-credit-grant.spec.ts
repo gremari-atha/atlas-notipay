@@ -39,6 +39,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await expect(page.getByTestId("grant-result")).toContainText("1.300 Kredit")
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("1.300 Kredit")
+    await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history").getByText("Pemberian Admin", { exact: true })).toHaveCount(1)
     await user.goto(`${origin}/notifikasi`)
     await expect(user.getByText("Belum ada notifikasi", { exact: false })).toBeVisible()
@@ -73,6 +74,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await expect(page.getByTestId("grant-id")).toHaveText(resultID)
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("1.500 Kredit")
+    await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history").getByText("Pemberian Admin", { exact: true })).toHaveCount(2)
     expect(await user.content()).not.toContain("Alasan privat kedua")
     await user.goto(`${origin}/notifikasi`)
@@ -98,6 +100,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await expect(page.getByTestId("grant-result")).toContainText("9.007.199.254.742.491 Kredit")
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("9.007.199.254.742.491 Kredit")
+    await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history")).toContainText("Saldo sesudah: 9.007.199.254.742.491")
   } finally { await userContext.close() }
 })

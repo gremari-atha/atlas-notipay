@@ -38,8 +38,9 @@ Tautan dashboard membuka `/transaksi?kind=payment&status=active` atau
 `/transaksi?kind=payment&status=success`. `active` adalah filter gabungan, bukan
 status baru. Filter jenis/status terlihat di formulir dan badge; reset membuka
 semua jenis/status. Waktu di riwayat tetap WIB dengan batas waktu yang sudah ada.
-Masalah koneksi menuju `/koneksi`; kartu Merchant juga menyediakan tautan ke
-Merchant/koneksi spesifik. Kredit menuju `/kredit` dan `/dashboard#kredit`.
+Masalah koneksi menuju `/koneksi`. Mulai tiket 31, konfigurasi Merchant berada
+di `/merchant`, Kredit dan ledger berada di `/kredit#riwayat`; tautan lama
+`/dashboard#kredit` tetap diarahkan ke pusat Kredit.
 
 ## Query dan tampilan
 

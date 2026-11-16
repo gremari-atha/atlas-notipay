@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Link } from "@tanstack/react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -11,6 +12,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { AuthError } from "@/lib/session"
 import { merchantFormBody, merchantRequest, type Merchant, type ProviderConnection } from "@/lib/merchant"
 import { connectionStatus, ProviderConnectionDetail } from "@/components/provider-connection"
+import { DetailSection } from "@/components/detail-section"
 
 const unexpected = (error: unknown) => error instanceof AuthError ? error : new AuthError("unexpected_error", "Penyimpanan belum dipastikan. Muat ulang untuk memeriksa hasil sebelum mencoba lagi.")
 
@@ -20,45 +22,59 @@ export function MerchantManagement({ initialMerchants, connections }: { initialM
   const [archiving, setArchiving] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<AuthError | null>(null)
+  const returnFocus = useRef<HTMLButtonElement | null>(null)
+  const [message, setMessage] = useState("")
+  useEffect(() => {
+    if (editing) document.querySelector<HTMLElement>("#merchant-form-heading")?.focus()
+    else returnFocus.current?.focus()
+  }, [editing])
   async function archive(id: string) {
     setPending(true); setError(null)
     try {
       const saved = await merchantRequest<Merchant>(`/api/v1/dashboard/merchants/${id}/archive`, "POST", "{}")
-      setMerchants(items => items.map(item => item.id === saved.id ? saved : item)); setArchiving(null)
+      setMerchants(items => items.map(item => item.id === saved.id ? saved : item)); setArchiving(null); setMessage("Merchant diarsipkan. Riwayat tetap tersedia.")
     } catch (error) { setError(unexpected(error)) } finally { setPending(false) }
   }
   return <>
+    {message && <p role="status">{message}</p>}
     {error && <Alert variant="destructive"><AlertTitle>Arsip belum dipastikan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
     {editing ? <MerchantForm merchant={editing === "new" ? undefined : editing} connections={connections} onCancel={() => setEditing(null)} onSaved={saved => {
       setMerchants(items => items.some(item => item.id === saved.id) ? items.map(item => item.id === saved.id ? saved : item) : [...items, saved])
       // Reload on creation so the new connection is also available for reuse.
       if (editing === "new") window.location.assign("/merchant")
-      else setEditing(null)
-    }} /> : <Button className="self-start" onClick={() => setEditing("new")}>Tambah Merchant</Button>}
+      else { setEditing(null); setMessage("Perubahan Merchant tersimpan.") }
+    }} /> : <Button className="self-start" onClick={event => { returnFocus.current = event.currentTarget; setMessage(""); setEditing("new") }}>Tambah Merchant</Button>}
     {merchants.map(merchant => <Card key={merchant.id} id={`merchant-${merchant.id}`}>
-      <CardHeader><CardTitle><h2>{merchant.name}</h2></CardTitle><CardDescription className="break-all">{merchant.code}</CardDescription></CardHeader>
+      <CardHeader><CardTitle><h2 className="break-words">{merchant.name}</h2></CardTitle><CardDescription className="break-all">{merchant.code}</CardDescription></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap gap-2"><Badge variant="secondary">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : "Kredensial ditolak"}</Badge><Badge variant="outline">{connectionStatus[merchant.connection.status]}</Badge></div>
-        <p className="break-all">Koneksi: {merchant.connection.id}</p>
-        <p className="break-words">Filter outlet: {merchant.outlet_filter || "Semua outlet"}</p>
-        <p className="break-words">Rentang Kode unik: {merchant.unique_code_min}–{merchant.unique_code_max}</p>
-        <p className="break-all">WhatsApp: {merchant.whatsapp}</p>
-        <WebhookSecret merchant={merchant} />
-        {merchant.has_active_payments && <p>Transaksi aktif sedang diproses. QRIS, koneksi, dan filter outlet dikunci; nama dan WhatsApp baru hanya berlaku untuk pembayaran berikutnya.</p>}
+        {(merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="underline">Perbaiki koneksi {merchant.code}</Link>}
+        <DetailSection title={`Webhook ${merchant.code}`}>
+          <p className="break-all">URL webhook: {merchant.webhook_url || "Belum diisi"}</p>
+          <p className="text-sm text-muted-foreground">Ubah Merchant untuk mengganti URL webhook.</p>
+          <WebhookSecret merchant={merchant} />
+        </DetailSection>
+        <DetailSection title={`Rincian Merchant ${merchant.code}`}>
+          <p className="break-words">Filter outlet: {merchant.outlet_filter || "Semua outlet"}</p>
+          <dl><dt className="text-sm text-muted-foreground">Rentang Kode unik</dt><dd className="break-words">{BigInt(merchant.unique_code_min).toLocaleString("id-ID")}–{BigInt(merchant.unique_code_max).toLocaleString("id-ID")} (inklusif)</dd></dl>
+          <p className="break-all">WhatsApp: {merchant.whatsapp}</p>
+          <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="underline">Kelola koneksi provider</Link>
+          {merchant.has_active_payments && <p>QRIS, koneksi, dan filter outlet dikunci selama ada transaksi aktif.</p>}
+          <p className="text-sm text-muted-foreground">Kesiapan konfigurasi bukan verifikasi kepemilikan QRIS.</p>
+          {!merchant.archived && <AlertDialog open={archiving === merchant.id} onOpenChange={open => { if (!pending) { setError(null); setArchiving(open ? merchant.id : null) } }}>
+            <AlertDialogTrigger render={<Button variant="outline" className="self-start" disabled={pending || editing !== null} aria-label={`Arsipkan ${merchant.code}`} />}>Arsipkan Merchant</AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader><AlertDialogTitle>Arsipkan Merchant {merchant.code}?</AlertDialogTitle><AlertDialogDescription>Hentikan pembayaran baru. Transaksi aktif dan riwayat tetap dipertahankan; kode Merchant tidak didaur ulang.</AlertDialogDescription></AlertDialogHeader>
+              {error && <Alert variant="destructive"><AlertTitle>Arsip belum dipastikan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
+              <AlertDialogFooter><AlertDialogCancel disabled={pending}>Batal</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={pending} onClick={() => archive(merchant.id)}>Ya, arsipkan</AlertDialogAction></AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>}
+        </DetailSection>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-3">
-        <Button variant="outline" disabled={pending || editing !== null} onClick={() => { setError(null); setEditing(merchant) }} aria-label={`Ubah ${merchant.code}`}>Ubah</Button>
-        {!merchant.archived && <AlertDialog open={archiving === merchant.id} onOpenChange={open => { if (!pending) { setError(null); setArchiving(open ? merchant.id : null) } }}>
-          <AlertDialogTrigger render={<Button variant="outline" disabled={pending || editing !== null} aria-label={`Arsipkan ${merchant.code}`} />}>Arsipkan</AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader><AlertDialogTitle>Arsipkan Merchant {merchant.code}?</AlertDialogTitle><AlertDialogDescription>Hentikan pembayaran baru. Transaksi aktif dan riwayat tetap dipertahankan; kode Merchant tidak didaur ulang.</AlertDialogDescription></AlertDialogHeader>
-            {error && <Alert variant="destructive"><AlertTitle>Arsip belum dipastikan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
-            <AlertDialogFooter><AlertDialogCancel disabled={pending}>Batal</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={pending} onClick={() => archive(merchant.id)}>Ya, arsipkan</AlertDialogAction></AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>}
+        <Button variant="outline" disabled={pending || editing !== null} onClick={event => { returnFocus.current = event.currentTarget; setMessage(""); setError(null); setEditing(merchant) }} aria-label={`Ubah ${merchant.code}`}>Ubah</Button>
       </CardFooter>
     </Card>)}
-    <p>Kesiapan konfigurasi bukan verifikasi kepemilikan QRIS. Saldo, blokir akun, dan kelayakan pembayaran diperiksa kembali oleh server saat membuat pembayaran.</p>
   </>
 }
 
@@ -76,10 +92,10 @@ function WebhookSecret({ merchant }: { merchant: Merchant }) {
     finally { setPending(false) }
   }
   return <FieldGroup>
-    <p>Secret baru hanya ditampilkan sekali. Rotasi mengganti secret untuk upaya berikutnya, termasuk retry aktif; request yang sudah dikirim dapat memakai secret lama. Simpan di server integrasi, bukan browser.</p>
+    <p className="text-sm text-muted-foreground">Secret hanya ditampilkan sekali. Rotasi berlaku untuk upaya berikutnya, termasuk retry; request yang sudah dikirim dapat memakai secret lama.</p>
     {error && <Alert variant="destructive"><AlertTitle>Secret belum tersedia</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
     <Button variant="outline" className="self-start" disabled={pending} onClick={() => void rotate()} aria-label={`Buat / rotasi secret webhook ${merchant.code}`}>{pending ? "Membuat secret…" : "Buat / rotasi secret webhook"}</Button>
-    {secret && <Field><FieldLabel htmlFor={`webhook-secret-${merchant.id}`}>Secret webhook baru {merchant.code}</FieldLabel><Input id={`webhook-secret-${merchant.id}`} value={secret} readOnly autoComplete="off" /><FieldDescription>Salin sekarang ke secret manager Anda. Tidak disimpan di browser storage, URL, atau loader SSR.</FieldDescription><Button variant="outline" className="self-start" onClick={() => setSecret("")}>Tutup secret</Button></Field>}
+    {secret && <Field><FieldLabel htmlFor={`webhook-secret-${merchant.id}`}>Secret webhook baru {merchant.code}</FieldLabel><Input id={`webhook-secret-${merchant.id}`} value={secret} readOnly autoComplete="off" /><FieldDescription>Simpan sekarang di secret manager server Anda.</FieldDescription><Button variant="outline" className="self-start" onClick={() => setSecret("")}>Tutup secret</Button></Field>}
   </FieldGroup>
 }
 
@@ -111,7 +127,7 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
     { name: "webhook_url", label: "URL webhook (opsional)", value: merchant?.webhook_url ?? "", type: "url", max: 2048 },
   ]
   return <Card>
-    <CardHeader><CardTitle>{merchant ? "Ubah Merchant" : "Merchant baru"}</CardTitle><CardDescription>Kode tetap dan tidak didaur ulang. Gunakan ulang koneksi untuk akun provider yang sama. Akun berbeda memerlukan koneksi baru.</CardDescription></CardHeader>
+    <CardHeader><CardTitle><h2 id="merchant-form-heading" tabIndex={-1}>{merchant ? "Ubah Merchant" : "Merchant baru"}</h2></CardTitle><CardDescription>Gunakan koneksi yang sama untuk satu akun provider.</CardDescription></CardHeader>
     <CardContent><form id="merchant-form" onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
       {error && <Alert variant="destructive"><AlertTitle>Merchant belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
       {fields.map(field => {
@@ -129,7 +145,7 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
         <FieldLabel htmlFor="merchant-connection">Koneksi provider</FieldLabel>
         <NativeSelect id="merchant-connection" name="connection_id" value={connection} onChange={event => setConnection(event.target.value)} disabled={pending || locked} aria-invalid={!!error?.fields.connection_id} className="max-w-full">
           {!merchant && <NativeSelectOption value="">Buat koneksi baru</NativeSelectOption>}
-          {connections.map(item => <NativeSelectOption key={item.id} value={item.id}>{item.id} · {(item.merchant_codes ?? []).join(", ")} · {connectionStatus[item.status]}</NativeSelectOption>)}
+          {connections.map((item, index) => <NativeSelectOption key={item.id} value={item.id}>ShopeePay · {item.merchant_codes?.join(", ") || `Koneksi ${index + 1}`} · {connectionStatus[item.status]}</NativeSelectOption>)}
         </NativeSelect>
         {error?.fields.connection_id && <FieldError>{error.fields.connection_id}</FieldError>}
       </Field>
@@ -138,7 +154,7 @@ function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?:
         <FieldDescription>Disimpan terenkripsi, tidak diuji saat menyimpan, dan tidak dibaca ulang.</FieldDescription>
         {error?.fields.provider_token && <FieldError>{error.fields.provider_token}</FieldError>}
       </Field>}
-      {locked && <p>QRIS, koneksi, dan filter outlet tidak dapat diganti selama ada transaksi aktif. Backend memeriksa kembali penguncian ini.</p>}
+      {locked && <p>QRIS, koneksi, dan filter outlet tidak dapat diganti selama ada transaksi aktif.</p>}
     </FieldGroup></form></CardContent>
     <CardFooter className="flex flex-wrap gap-3">
       <Button type="submit" form="merchant-form" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : merchant ? "Simpan perubahan" : "Simpan Merchant"}</Button>
@@ -166,11 +182,12 @@ function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
   }
   const prefix = `connection-${connection.id}`
   return <Card id={prefix}>
-    <CardHeader><CardTitle><h2 className="break-all">{connection.id}</h2></CardTitle><CardDescription>ShopeePay · token {connection.token}</CardDescription></CardHeader>
+    <CardHeader><CardTitle><h2 className="break-words">ShopeePay · {connection.merchant_codes?.join(", ") || "Belum digunakan"}</h2></CardTitle><CardDescription>Token {connection.token}</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-4">
       <p>Dipakai oleh Merchant (termasuk arsip): <span className="break-words">{connection.merchant_codes?.join(", ") || "Belum digunakan"}</span></p>
       <ProviderConnectionDetail connection={connection} />
-      {saved && <p role="status">Token tersimpan; belum membuktikan pemulihan koneksi. Akses nyata berikutnya menentukan kondisi pulih, hanya saat ada transaksi aktif.</p>}
+      {saved && <p role="status">Token tersimpan; belum membuktikan pemulihan koneksi. Pantau hasil pengecekan transaksi aktif.</p>}
+      <DetailSection title={`Ganti token ${connection.merchant_codes?.join(", ") || "ShopeePay"}`}>
       <form id={`${prefix}-form`} onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
         {error && <Alert variant="destructive"><AlertTitle>Token belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
         <Field data-invalid={!!error?.fields.provider_token} data-disabled={pending}>
@@ -181,11 +198,12 @@ function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
         <Field data-invalid={!!error?.fields.same_account_confirmed} data-disabled={pending}>
           <FieldLabel htmlFor={`${prefix}-confirm`}>Konfirmasi akun provider</FieldLabel>
           <Input id={`${prefix}-confirm`} name="same_account_confirmed" required disabled={pending} aria-describedby={`${prefix}-help`} aria-invalid={!!error?.fields.same_account_confirmed} />
-          <FieldDescription id={`${prefix}-help`}>Ketik AKUN SAMA untuk menyatakan token berasal dari akun provider yang sama. Identitas akun tidak diverifikasi oleh Atlas. Token akun berbeda bukan rotasi yang sah: buat koneksi baru, bukan mengganti akun di sini.</FieldDescription>
+          <FieldDescription id={`${prefix}-help`}>Ketik AKUN SAMA. Token harus dari akun provider yang sama; identitas akun tidak diverifikasi Atlas. Untuk akun berbeda, buat koneksi baru.</FieldDescription>
           {error?.fields.same_account_confirmed && <FieldError>{error.fields.same_account_confirmed}</FieldError>}
         </Field>
       </FieldGroup></form>
+      <Button className="self-start" type="submit" form={`${prefix}-form`} disabled={pending}>{pending ? "Menyimpan…" : "Perbarui token"}</Button>
+      </DetailSection>
     </CardContent>
-    <CardFooter><Button type="submit" form={`${prefix}-form`} disabled={pending}>{pending ? "Menyimpan…" : "Perbarui token"}</Button></CardFooter>
   </Card>
 }

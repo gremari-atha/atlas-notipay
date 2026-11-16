@@ -17,6 +17,7 @@ test("retained inbox links explain pruned webhook logs to users and Admin", asyn
   await expect(results).toContainText("1 log upaya telah dibersihkan setelah retensi 30 hari.")
   await expect(results.getByText("Belum ada request terkirim.", { exact: true })).toHaveCount(0)
   await page.getByRole("link", { name: /^Buka transaksi / }).click()
+  await page.getByRole("button", { name: "Teknis dan integrasi", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Riwayat webhook", exact: true })).toBeVisible()
   await expect(page.getByText("1 log upaya telah dibersihkan setelah retensi 30 hari.", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Kirim ulang event versi 1", exact: true })).toBeEnabled()

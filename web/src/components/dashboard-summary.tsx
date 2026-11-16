@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { DetailSection } from "@/components/detail-section"
 import type { DashboardSummary as Summary } from "@/lib/merchant"
 
 const number = (value: string | number) => BigInt(value).toLocaleString("id-ID")
@@ -9,36 +10,23 @@ const number = (value: string | number) => BigInt(value).toLocaleString("id-ID")
 export function DashboardSummary({ summary }: { summary: Summary }) {
   return <section aria-labelledby="summary-heading" className="flex min-w-0 flex-col gap-4">
     <h2 id="summary-heading" className="font-heading text-xl font-semibold">Ringkasan seluruh waktu</h2>
-    <p className="text-sm text-muted-foreground">Pembayaran pelanggan dari semua Merchant, termasuk yang diarsipkan. Pembelian Kredit tidak dihitung sebagai penerimaan pembayaran pelanggan. Angka dibaca dari catatan Atlas, tanpa menghubungi provider.</p>
-    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-      <Card>
-        <CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan terkini, bukan dana yang dapat dicairkan.</CardDescription></CardHeader>
-        <CardContent><strong data-testid="credit-balance" className="break-words">{number(summary.balance_exact)} Kredit</strong></CardContent>
-        <CardFooter className="flex flex-wrap gap-4"><Link to="/kredit" className="underline">Beli Kredit</Link><Link to="/dashboard" hash="kredit" className="underline">Lihat riwayat Kredit</Link></CardFooter>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Transaksi aktif</CardTitle><CardDescription>Menunggu pembayaran (pending) dan penyelesaian pengecekan (verifying).</CardDescription></CardHeader>
-        <CardContent><strong data-testid="summary-active">{number(summary.active_count)}</strong></CardContent>
-        <CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "active" }} className="underline">Lihat transaksi aktif</Link></CardFooter>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Transaksi sukses</CardTitle><CardDescription>Pembayaran pelanggan yang sudah terkonfirmasi.</CardDescription></CardHeader>
-        <CardContent><strong data-testid="summary-success">{number(summary.success_count)}</strong></CardContent>
-        <CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className="underline">Lihat transaksi sukses</Link></CardFooter>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Nominal pokok berhasil</CardTitle><CardDescription>Tidak termasuk Kode unik; bukan saldo Kredit.</CardDescription></CardHeader>
-        <CardContent className="flex flex-col gap-3"><strong data-testid="summary-success-amount" className="break-words">Rp{number(summary.success_amount_exact)}</strong><p className="break-words">Total pembayaran berhasil termasuk Kode unik: Rp{number(summary.success_total_exact)}.</p></CardContent>
-        <CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className="underline">Telusuri Nominal pokok berhasil</Link></CardFooter>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Masalah koneksi</CardTitle><CardDescription>Koneksi bersama dihitung sekali, termasuk milik Merchant arsip. Gangguan sementara, kredensial ditolak, atau insiden belum pulih.</CardDescription></CardHeader>
-        <CardContent className="flex flex-col gap-3"><strong data-testid="summary-problems">{number(summary.problem_connection_count)}</strong><p>{summary.problem_connection_count ? "Periksa kondisi koneksi dan waktu pengecekan terakhir." : "Tidak ada masalah koneksi tercatat. Koneksi belum diuji bukan bukti akses provider berhasil."}</p></CardContent>
-        <CardFooter><Link to="/koneksi" className="underline">Periksa masalah koneksi</Link></CardFooter>
-      </Card>
+    <Card>
+      <CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan Atlas</CardDescription></CardHeader>
+      <CardContent><strong data-testid="credit-balance" className="break-words text-3xl tabular-nums">{number(summary.balance_exact)} Kredit</strong></CardContent>
+      <CardFooter className="flex flex-wrap gap-3"><Link to="/kredit" className={buttonVariants()}>Beli Kredit</Link><Link to="/kredit" hash="riwayat" className={buttonVariants({ variant: "ghost" })}>Lihat riwayat Kredit</Link></CardFooter>
+    </Card>
+    <div className="grid min-w-0 gap-4 sm:grid-cols-3">
+      <Card><CardHeader><CardTitle>Transaksi aktif</CardTitle></CardHeader><CardContent><strong className="text-2xl tabular-nums" data-testid="summary-active">{number(summary.active_count)}</strong></CardContent><CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "active" }} className="underline">Lihat transaksi aktif</Link></CardFooter></Card>
+      <Card><CardHeader><CardTitle>Transaksi sukses</CardTitle></CardHeader><CardContent><strong className="text-2xl tabular-nums" data-testid="summary-success">{number(summary.success_count)}</strong></CardContent><CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className="underline">Lihat transaksi sukses</Link></CardFooter></Card>
+      <Card><CardHeader><CardTitle>Nominal pokok berhasil</CardTitle></CardHeader><CardContent><strong className="break-words text-2xl tabular-nums" data-testid="summary-success-amount">Rp{number(summary.success_amount_exact)}</strong></CardContent><CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className="underline">Telusuri Nominal pokok berhasil</Link></CardFooter></Card>
     </div>
-    {BigInt(summary.balance_exact) <= 0n && <Alert><AlertTitle>Kredit perlu diisi</AlertTitle><AlertDescription>Pembayaran baru membutuhkan Kredit yang cukup untuk biaya layanan yang dihitung. Saldo nol tetap dapat digunakan bila biaya layanan nol. Saldo negatif perlu diisi; penyelesaian transaksi aktif dan akses riwayat tetap tersedia.</AlertDescription></Alert>}
-    {summary.active_merchant_count === 0 && <Empty><EmptyHeader><EmptyTitle>Tidak ada Merchant aktif</EmptyTitle><EmptyDescription>Transaksi aktif tetap diselesaikan. Pembayaran historis dan Kredit tetap tersedia.</EmptyDescription></EmptyHeader><EmptyContent><Link to="/merchant" className="underline">Tambah atau periksa Merchant</Link></EmptyContent></Empty>}
-    {summary.payment_count === 0 && <Empty><EmptyHeader><EmptyTitle>Belum ada pembayaran pelanggan</EmptyTitle><EmptyDescription>Angka pembayaran akan bertambah dari aktivitas nyata. Bonus atau pembelian Kredit tidak menjadi transaksi pelanggan.</EmptyDescription></EmptyHeader><EmptyContent><Link to="/transaksi/baru" className="underline">Buat pembayaran pelanggan</Link></EmptyContent></Empty>}
+    <DetailSection title="Tentang angka ringkasan">
+      <p className="text-sm text-muted-foreground">Pembayaran pelanggan dari semua Merchant, termasuk arsip. Pembelian Kredit tidak dihitung. Transaksi aktif mencakup menunggu pembayaran dan pengecekan tambahan. Nominal pokok tidak termasuk Kode unik.</p>
+      <p className="text-sm text-muted-foreground">Total pembayaran berhasil termasuk Kode unik: Rp{number(summary.success_total_exact)}.</p>
+      <p className="text-sm text-muted-foreground">Kredit bukan dana yang dapat dicairkan. Koneksi bersama dihitung sekali; belum diuji bukan bukti akses berhasil.</p>
+    </DetailSection>
+    {BigInt(summary.balance_exact) <= 0n && <Alert><AlertTitle>Kredit perlu diisi</AlertTitle><AlertDescription><p>{BigInt(summary.balance_exact) < 0n ? "Isi Kredit sebelum membuat pembayaran baru. Transaksi aktif dan riwayat tetap tersedia." : "Isi Kredit untuk biaya layanan. Saldo nol masih bisa dipakai jika biaya layanan nol."}</p><Link to="/kredit" className="underline">Isi Kredit sekarang</Link></AlertDescription></Alert>}
+    {summary.problem_connection_count > 0 && <Alert><AlertTitle>Koneksi perlu perhatian</AlertTitle><AlertDescription><p><span data-testid="summary-problems">{number(summary.problem_connection_count)}</span> koneksi mengalami gangguan atau insiden kredensial belum pulih.</p><Link to="/koneksi" className="underline">Periksa masalah koneksi</Link></AlertDescription></Alert>}
+    {summary.active_merchant_count === 0 && <Alert><AlertTitle>Tidak ada Merchant aktif</AlertTitle><AlertDescription><Link to="/merchant" className="underline">Tambah atau periksa Merchant</Link></AlertDescription></Alert>}
   </section>
 }
