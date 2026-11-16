@@ -28,6 +28,8 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
   await page.getByRole("button", { name: "Simpan Merchant Atlas", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("Merchant Atlas tersimpan")
   await page.reload()
+  await expect(page.getByLabel("Token ShopeePay", { exact: true })).not.toBeVisible()
+  await page.getByRole("button", { name: "Koneksi provider Merchant Atlas", exact: true }).click()
   await expect(page.getByLabel("Token ShopeePay", { exact: true })).toHaveValue("")
   expect(await page.content()).not.toContain("synthetic-platform-token")
   const atlas = (await (await page.request.get("/api/v1/admin/atlas-merchant")).json()).data

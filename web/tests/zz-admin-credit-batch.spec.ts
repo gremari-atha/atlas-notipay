@@ -24,6 +24,8 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await page.context().addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: origin, httpOnly: true, sameSite: "Lax" }])
     await page.goto("/admin")
     await page.getByRole("link", { name: "Pemberian Kredit massal", exact: true }).click()
+    await expect(page.getByText("Belum ada batch", { exact: true })).not.toBeVisible()
+    await page.getByRole("button", { name: "Riwayat batch tersimpan", exact: true }).click()
     if (process.env.TEST_STAGE === "initial") await expect(page.getByText("Belum ada batch", { exact: true })).toBeVisible()
     for (const email of emails) {
       await page.getByLabel("Cari Pengguna", { exact: true }).fill(email)
@@ -33,6 +35,8 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await expect(page.getByTestId("batch-selected")).toContainText("2 penerima")
     await page.getByLabel("Jumlah Kredit", { exact: true }).fill("200")
     await page.getByLabel("Alasan internal", { exact: true }).fill("Alasan batch privat")
+    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).not.toBeVisible()
+    await page.getByRole("button", { name: "Pesan untuk penerima (opsional)", exact: true }).click()
     await page.getByLabel("Judul pesan (opsional)", { exact: true }).fill("Bonus <img src=x>")
     await page.getByRole("button", { name: "Mulai batch", exact: true }).click()
     await expect(page.getByRole("alert").filter({ hasText: "Tindakan belum dipastikan" })).toContainText("judul dan isi")
@@ -54,6 +58,8 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
     const id = await page.getByTestId("batch-id").innerText()
+    await expect(page.getByTestId("batch-results")).not.toBeVisible()
+    await page.getByRole("button", { name: "Hasil per penerima", exact: true }).click()
     await expect(page.getByTestId("batch-results")).toContainText(emails[0])
     await expect(page.getByTestId("batch-results")).toContainText("1.200 Kredit")
     await page.reload()
@@ -75,6 +81,7 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await page.getByLabel("Jumlah Kredit", { exact: true }).fill("1")
     await page.getByLabel("Alasan internal", { exact: true }).fill("Seluruh snapshot awal")
     await page.getByRole("button", { name: "Mulai batch", exact: true }).click()
+    await page.getByRole("button", { name: "Hasil per penerima", exact: true }).click()
     // A database-boundary fixture pauses a later snapshot chunk. User ID order
     // differs from verification sequence, so cursors must not be retained yet.
     await expect(page.getByRole("button", { name: "Penerima berikutnya", exact: true })).toBeDisabled()
@@ -85,6 +92,7 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await expect.poll(() => page.getByTestId("batch-results").locator("li").count()).toBeGreaterThan(50)
     const allID = await page.getByTestId("batch-id").innerText()
     await page.getByRole("button", { name: "Batch baru", exact: true }).click()
+    await page.getByRole("button", { name: "Riwayat batch tersimpan", exact: true }).click()
     await page.getByRole("button", { name: `Buka batch ${allID}`, exact: true }).click()
     await expect(page.getByTestId("batch-id")).toHaveText(allID)
 

@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright"
 // Enrollment material and login credentials must not enter retained traces.
 test.use({ trace: "off" })
 
-test("Admin requires both factors, sees protected authentication/audit state, and logs out", async ({ page, browser }) => {
+test("Admin requires both factors, can inspect audit separately, and logs out", async ({ page, browser }) => {
   test.skip(!process.env.TEST_ADMIN_SECRET, "Requires CLI enrollment in the disposable test stack")
   const origin = process.env.TEST_ORIGIN!
   await page.goto("/admin")
@@ -20,11 +20,16 @@ test("Admin requires both factors, sees protected authentication/audit state, an
   await page.getByRole("button", { name: "Masuk Admin", exact: true }).click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole("heading", { name: "Dashboard Admin", exact: true })).toBeVisible()
-  await expect(page.getByText("Token environment + TOTP", { exact: true })).toBeVisible()
-  // Bulk recipient audits can legitimately push initialization beyond the
-  // dashboard's documented 100-event window before the restarted-stage run.
-  if (process.env.TEST_STAGE !== "restarted") await expect(page.getByText("Inisialisasi TOTP", { exact: true })).toBeVisible()
-  await expect(page.getByText("Pemulihan TOTP", { exact: true }).first()).toBeVisible()
+  const authenticated = (await (await page.request.get("/api/v1/admin/dashboard")).json()).data
+  expect(authenticated.authenticated).toBe(true)
+  expect(authenticated.totp_initialized).toBe(true)
+  expect(authenticated.generation).toBeGreaterThan(0)
+  await expect(page.getByText("Generasi autentikasi", { exact: true })).toHaveCount(0)
+  await page.getByRole("link", { name: "Lihat semua audit", exact: true }).click()
+  await page.getByLabel("Tindakan (kode tepat)", { exact: true }).fill("admin_totp_reset")
+  await page.getByRole("button", { name: "Terapkan filter daftar audit", exact: true }).click()
+  await expect(page.getByRole("region", { name: "Daftar audit", exact: true })).toContainText("admin_totp_reset")
+  await page.goto("/admin")
   const markup = await page.content()
   expect(markup.includes(process.env.ADMIN_TOKEN!)).toBe(false)
   expect(markup.includes(process.env.TEST_ADMIN_SECRET!)).toBe(false)

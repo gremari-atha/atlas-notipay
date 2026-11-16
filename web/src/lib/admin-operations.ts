@@ -23,6 +23,21 @@ export type Job = { id: string; kind: string; status: string; due_at: string; at
 export type RunInspection = WebhookRun & { event_id: string; payment_id: string; merchant_id: string; user_id: string }
 export const operationTime = (value: string | null) => value ? `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB` : "Belum tersedia"
 export const exactNumber = (value: string) => BigInt(value).toLocaleString("id-ID")
-export const transactionLink = (id: string) => `/admin/transaksi/${encodeURIComponent(id)}`
-export const userLink = (id: string) => `/admin/pengguna?user_id=${encodeURIComponent(id)}`
-export const queryStrings = (search: Record<string, unknown>, names: string[]) => Object.fromEntries(names.flatMap(name => typeof search[name] === "string" && search[name].length <= 512 ? [[name, search[name]]] : [])) as Record<string, string>
+export const transactionLink = (id: string, returnTo?: string) => `/admin/transaksi/${encodeURIComponent(id)}${returnTo ? `?${new URLSearchParams({ returnTo: adminReturnTo(returnTo) })}` : ""}`
+export function userLink(id: string, context: { returnTo?: string; q?: string } = {}) {
+  const params = new URLSearchParams({ user_id: id })
+  if (context.q) params.set("q", context.q)
+  if (context.returnTo) params.set("returnTo", adminReturnTo(context.returnTo))
+  return `/admin/pengguna?${params}`
+}
+export const queryStrings = (search: Record<string, unknown>, names: string[]) => Object.fromEntries(names.flatMap(name => typeof search[name] === "string" && search[name].length <= (name === "returnTo" ? 4096 : name === "cursor" ? 2048 : 512) ? [[name, search[name]]] : [])) as Record<string, string>
+
+// Only known Admin object/list destinations may become return links.
+export function adminReturnTo(value: unknown) {
+  if (typeof value !== "string" || value.length > 4096) return "/admin/transaksi"
+  try {
+    const url = new URL(value, "https://atlas.invalid")
+    if (url.origin === "https://atlas.invalid" && (/^\/admin\/transaksi(?:\/[^/]+)?$/.test(url.pathname) || url.pathname === "/admin/pengguna")) return url.pathname + url.search
+  } catch { /* Invalid context falls back to the transaction list. */ }
+  return "/admin/transaksi"
+}

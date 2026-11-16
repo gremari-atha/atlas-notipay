@@ -30,6 +30,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await page.getByRole("button", { name: "Cari", exact: true }).click()
     await page.getByRole("button", { name: `Pilih ${email}`, exact: true }).click()
     await expect(page.getByTestId("recipient-balance")).toHaveText("1.000 Kredit")
+    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).not.toBeVisible()
     await page.getByText("Riwayat Kredit (hingga 100 terbaru)", { exact: true }).click()
     await expect(page.getByTestId("recipient-history")).toContainText("registration_bonus")
     await page.getByLabel("Jumlah Kredit", { exact: true }).fill("300")
@@ -48,6 +49,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await page.getByLabel("Alasan internal", { exact: true }).fill("Alasan privat kedua")
     const title = "Bonus <img src=x onerror=alert(1)>"
     const body = "Terima kasih <script>alert(1)</script>\nBaris kedua."
+    await page.getByRole("button", { name: "Pesan untuk penerima (opsional)", exact: true }).click()
     await page.getByLabel("Judul pesan (opsional)", { exact: true }).fill(title)
     await page.getByRole("button", { name: "Berikan Kredit", exact: true }).click()
     await expect(page.getByRole("alert").filter({ hasText: "Tindakan belum dipastikan" })).toContainText("judul dan isi")

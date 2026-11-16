@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { QRISInput } from "@/components/qris-input"
 import { merchantFormBody, merchantRequest, type Merchant } from "@/lib/merchant"
 import { AuthError } from "@/lib/session"
+import { DetailSection } from "@/components/detail-section"
+import { connectionStatus } from "@/components/provider-connection"
 
 export function AtlasMerchantForm({ initial }: { initial: Merchant | null }) {
   const [merchant, setMerchant] = useState(initial)
@@ -14,6 +16,7 @@ export function AtlasMerchantForm({ initial }: { initial: Merchant | null }) {
   const [pending, setPending] = useState(false)
   const [saved, setSaved] = useState(false)
   const [qrisBlocked, setQRISBlocked] = useState(false)
+  const [connectionOpen, setConnectionOpen] = useState(!initial)
   const locked = !!merchant?.has_active_payments
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -44,17 +47,19 @@ export function AtlasMerchantForm({ initial }: { initial: Merchant | null }) {
     { name: "reason", label: "Alasan perubahan", value: "", max: 1000 },
   ]
   return <Card>
-    <CardHeader><CardTitle>Merchant Atlas</CardTitle><CardDescription>Satu Merchant dengan koneksi milik platform, bukan milik Pengguna. Token disimpan terenkripsi dan tidak diuji saat menyimpan. Setiap perubahan diaudit.</CardDescription></CardHeader>
+    <CardHeader><CardTitle>Merchant Atlas</CardTitle><CardDescription>Penerimaan pembayaran pembelian Kredit. Perubahan nama, kontak, dan Kode unik berlaku untuk transaksi baru.</CardDescription></CardHeader>
     <CardContent><form id="atlas-merchant-form" onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
       {saved && <p role="status">Merchant Atlas tersimpan. Kredensial belum diuji; kesiapan bukan verifikasi kepemilikan QRIS.</p>}
       {error && <Alert variant="destructive"><AlertTitle>Konfigurasi belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
-      {merchant && <p>Koneksi platform: <span className="break-all">{merchant.connection.id}</span> · {merchant.connection.status} · token ********</p>}
+      {merchant && <p>Kondisi koneksi: {connectionStatus[merchant.connection.status]}</p>}
       {fields.map(field => <Field key={field.name} data-disabled={pending || field.locked} data-invalid={!!error?.fields[field.name]}>
         <FieldLabel htmlFor={`atlas-${field.name}`}>{field.label}</FieldLabel>
         <Input id={`atlas-${field.name}`} name={field.name} defaultValue={field.value} readOnly={field.readOnly} disabled={pending || field.locked} type={field.type ?? "text"} inputMode={field.numeric ? "numeric" : undefined} maxLength={field.max} aria-invalid={!!error?.fields[field.name]} />
         {error?.fields[field.name] && <FieldError>{error.fields[field.name]}</FieldError>}
       </Field>)}
       <QRISInput initialValue={merchant?.qris_payload} disabled={pending || locked} fieldError={error?.fields.qris_payload} onBlockedChange={setQRISBlocked} />
+      <DetailSection title="Koneksi provider Merchant Atlas" open={connectionOpen || !!(error?.fields.provider_token || error?.fields.same_account_confirmed || error?.fields.connection_id)} onOpenChange={setConnectionOpen}>
+      {merchant && <p className="break-all">Koneksi platform: {merchant.connection.id} · token ********</p>}
       <Field data-disabled={pending} data-invalid={!!error?.fields.provider_token}>
         <FieldLabel htmlFor="atlas-token">Token ShopeePay</FieldLabel>
         <Input id="atlas-token" name="provider_token" type="password" autoComplete="new-password" maxLength={8192} disabled={pending} aria-invalid={!!error?.fields.provider_token} />
@@ -72,8 +77,9 @@ export function AtlasMerchantForm({ initial }: { initial: Merchant | null }) {
           <FieldDescription>Untuk akun provider berbeda, ketik KONEKSI BARU dan isi token baru. Hanya setelah seluruh transaksi aktif selesai; riwayat mempertahankan sumber lama.</FieldDescription>
         </Field>
       </>}
+      </DetailSection>
       {locked && <p>QRIS, filter outlet, dan koneksi dikunci selama ada transaksi aktif. Nama serta kontak baru hanya berlaku pada transaksi berikutnya.</p>}
     </FieldGroup></form></CardContent>
-    <CardFooter><Button form="atlas-merchant-form" type="submit" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : "Simpan Merchant Atlas"}</Button></CardFooter>
+    <CardFooter className="flex flex-wrap gap-3"><Button form="atlas-merchant-form" type="submit" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : "Simpan Merchant Atlas"}</Button><Button variant="outline" render={<a href="/admin/merchant-atlas" />} disabled={pending}>Batalkan perubahan</Button></CardFooter>
   </Card>
 }

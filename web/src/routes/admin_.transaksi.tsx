@@ -5,7 +5,7 @@ import { readAdmin } from "@/lib/admin"
 import { queryStrings } from "@/lib/admin-operations"
 
 export const Route = createFileRoute("/admin_/transaksi")({
-  validateSearch: search => queryStrings(search, ["q", "kind", "status", "user_id", "connection_id"]),
+  validateSearch: search => queryStrings(search, ["q", "kind", "status", "user_id", "connection_id", "cursor"]),
   loader: async () => { if (!await readAdmin()) throw redirect({ to: "/admin/masuk" }) },
   headers: () => ({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
   head: () => ({ meta: [{ title: "Penyelidikan transaksi — Admin" }, { name: "robots", content: "noindex, nofollow" }] }),

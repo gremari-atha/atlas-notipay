@@ -56,15 +56,29 @@ test("Admin recovers one restriction after a lost response and reload without du
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
     await expect(page.getByTestId("restriction-state")).toContainText("Transaksi diblokir")
+    await page.getByRole("button", { name: "Riwayat pembatasan", exact: true }).click()
     await expect(page.getByTestId("restriction-history").locator("li")).toHaveCount(1)
   } finally { await context.close() }
 })
 
 test("Account restriction controls are accessible and fit a mobile viewport", async ({ page, request, browser }, info) => {
-  const { origin, context, email } = await restrictionUser(browser, request)
+  const { origin, context, user, email } = await restrictionUser(browser, request)
   try {
     await inspectUser(page, origin, email)
+    const id = (await (await user.request.get(`${origin}/api/v1/auth/me`)).json()).data.id
+    await expect(page.getByText(`ID: ${id}`, { exact: false })).not.toBeVisible()
+    await page.getByRole("button", { name: "Identitas Pengguna", exact: true }).click()
+    await expect(page.getByText(`ID: ${id}`, { exact: false })).toBeVisible()
+    await expect(page.getByText("Belum ada tindakan pembatasan", { exact: true })).not.toBeVisible()
+    await page.getByRole("button", { name: "Riwayat pembatasan", exact: true }).click()
     await expect(page.getByText("Belum ada tindakan pembatasan", { exact: true })).toBeVisible()
+    await page.getByRole("link", { name: "Berikan Kredit kepada Pengguna", exact: true }).click()
+    await expect(page.getByTestId("recipient-balance")).toHaveText("1.000 Kredit")
+    await expect(page.getByText(`Penerima: ${email}`, { exact: true })).toBeVisible()
+    await page.getByRole("link", { name: "Kembali ke Pengguna", exact: true }).click()
+    await expect(page.getByTestId("restriction-state")).toContainText("Transaksi tidak diblokir")
+    await expect(page.getByLabel("Cari Pengguna", { exact: true })).toHaveValue(email)
+    await expect(page.getByRole("region", { name: "Hasil pencarian", exact: true })).toContainText(email)
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])
     await page.setViewportSize({ width: 390, height: 844 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -118,6 +132,7 @@ test("Independent Admin restrictions reject user access until new login, preserv
     await user.getByLabel("Nominal pokok (Rp)", { exact: true }).fill("10000")
     await user.getByRole("button", { name: "Buat payment link", exact: true }).click()
     await expect(user).toHaveURL(/\/transaksi\//)
+    await page.getByRole("button", { name: "Riwayat pembatasan", exact: true }).click()
     await expect(page.getByTestId("restriction-history").locator("li")).toHaveCount(4)
   } finally { await context.close() }
 })

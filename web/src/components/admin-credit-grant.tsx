@@ -3,11 +3,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
+import { CreditGrantFields } from "@/components/credit-grant-fields"
 import { grantRequest, type Grant, type GrantInput, type UserDetail, type UserPage } from "@/lib/admin-credit-grant"
 import { AuthError } from "@/lib/session"
+import { adminReturnTo } from "@/lib/admin-operations"
 
 const storageKey = "atlas-admin-credit-grant-intent"
 type Draft = { key: string; input: GrantInput; email: string; resultID?: string }
@@ -18,7 +19,7 @@ function remember(draft: Draft | null) {
   catch { /* Keep the same in-memory intent if browser storage is unavailable. */ }
 }
 
-export function AdminCreditGrants() {
+export function AdminCreditGrants({ initialUserID = "", returnTo = "" }: { initialUserID?: string; returnTo?: string }) {
   const [query, setQuery] = useState("")
   const [searched, setSearched] = useState("")
   const [page, setPage] = useState<UserPage | null>(null)
@@ -49,12 +50,15 @@ export function AdminCreditGrants() {
           const selected = await grantRequest<UserDetail>(`users/${encodeURIComponent(saved.input.user_id)}`)
           if (active) setDetail(selected)
         } catch (caught) { if (active) setError(caught as AuthError) }
+      } else if (initialUserID) {
+        try { const selected = await grantRequest<UserDetail>(`users/${encodeURIComponent(initialUserID)}`); if (active) setDetail(selected) }
+        catch (caught) { if (active) setError(caught as AuthError) }
       }
       if (active) { setPending(false); setRestored(true) }
     }
     void restore()
     return () => { active = false }
-  }, [])
+  }, [initialUserID])
 
   async function search(cursor = "") {
     if (locked || submitting.current) return
@@ -113,8 +117,9 @@ export function AdminCreditGrants() {
   }
 
   return <>
-    <Card>
-      <CardHeader><CardTitle>Pilih satu Pengguna</CardTitle><CardDescription>Cari email (termasuk sebagian) atau ID tepat. Periksa identitas, saldo, dan riwayat sebelum memberi Kredit.</CardDescription></CardHeader>
+    {returnTo && <a href={adminReturnTo(returnTo)} className="underline">Kembali ke Pengguna</a>}
+    {!detail && !draft && <Card>
+      <CardHeader><CardTitle>Pilih satu Pengguna</CardTitle><CardDescription>Cari email atau ID Pengguna, lalu periksa penerimanya.</CardDescription></CardHeader>
       <CardContent><form onSubmit={event => { event.preventDefault(); void search() }}><FieldGroup>
         <Field data-disabled={locked} data-invalid={!!error?.fields.q}>
           <FieldLabel htmlFor="grant-search">Cari Pengguna</FieldLabel>
@@ -123,43 +128,30 @@ export function AdminCreditGrants() {
         </Field>
         <Button type="submit" disabled={locked || !query.trim()}>Cari</Button>
       </FieldGroup></form></CardContent>
-      <CardFooter><p>Hingga 50 hasil per halaman. Tidak menampilkan password, token, atau secret.</p></CardFooter>
-    </Card>
+    </Card>}
     {pending && <p role="status">Memuat atau memproses tindakan…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Tindakan belum dipastikan</AlertTitle><AlertDescription>{error.message}{error.code === "admin_unauthorized" && <a href="/admin/masuk" className="underline">Masuk Admin kembali, lalu buka Pemberian Kredit untuk memulihkan.</a>}</AlertDescription></Alert>}
-    {page && <section aria-label="Hasil pencarian" className="flex flex-col gap-4">
+    {page && !detail && !draft && <section aria-label="Hasil pencarian" className="flex flex-col gap-4">
       {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Pengguna tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau gunakan ID Pengguna yang tepat.</EmptyDescription></EmptyHeader></Empty> : <ul className="flex flex-col gap-3">{page.items.map(user => <li key={user.id}><Card>
-        <CardHeader><CardTitle><span className="break-all">{user.email}</span></CardTitle><CardDescription><span className="break-all">{user.id}</span></CardDescription></CardHeader>
+        <CardHeader><CardTitle><span className="break-all">{user.email}</span></CardTitle></CardHeader>
         <CardContent><p>{number(user.balance_exact)} Kredit · {user.email_verified ? "Terverifikasi" : "Belum verifikasi"}</p></CardContent>
         <CardFooter><Button variant="outline" aria-label={`Pilih ${user.email}`} disabled={locked} onClick={() => void select(user.id)}>Pilih Pengguna</Button></CardFooter>
       </Card></li>)}</ul>}
       {page.next_cursor && <Button variant="outline" disabled={locked} onClick={() => void search(page.next_cursor)}>Muat Pengguna berikutnya</Button>}
     </section>}
     {(detail || draft) && <Card>
-      <CardHeader><CardTitle>Penerima: <span className="break-all">{draft?.email ?? detail!.user.email}</span></CardTitle><CardDescription>Kredit layanan, bukan pembelian, penyesuaian, transfer, atau dana yang dapat ditarik.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Penerima: <span className="break-all">{draft?.email ?? detail!.user.email}</span></CardTitle><CardDescription>Pemberian Admin menambah Kredit layanan penerima.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-5">
         {detail && <>
-          <p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p>
+          <details><summary className="cursor-pointer underline">Identitas penerima</summary><p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p></details>
           <p>Saldo saat diperiksa: <strong data-testid="recipient-balance">{number(detail.credits.balance_exact)} Kredit</strong></p>
           <p>{detail.user.email_verified ? "Email terverifikasi" : "Email belum terverifikasi"} · {detail.user.onboarding_complete ? "Onboarding selesai" : "Onboarding belum selesai"} · {detail.user.payments_blocked ? "Transaksi diblokir" : "Transaksi tidak diblokir"} · {detail.user.access_frozen ? "Akses dibekukan" : "Akses aktif"}</p>
           <details><summary>Riwayat Kredit (hingga 100 terbaru)</summary><ul data-testid="recipient-history" className="flex flex-col gap-2">{detail.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {number(entry.delta)} Kredit · saldo sesudah {number(entry.balance_after_exact)} · {new Date(entry.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</li>)}</ul></details>
         </>}
         {draft && !result && <p role="status">Intent dipertahankan. Ulangi dengan input dan key yang sama; jangan membuat operasi baru sebelum hasil dipastikan.</p>}
-        <form id="credit-grant-form" onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
-          {([
-            { name: "amount", label: "Jumlah Kredit", max: 16, help: "Integer positif tanpa pemisah; menambah saldo bertanda yang sudah ada, termasuk saldo negatif." },
-            { name: "reason", label: "Alasan internal", max: 1000, help: "Wajib, maksimal 1.000 byte. Disimpan untuk audit, tidak dikirim kepada penerima. Jangan masukkan kredensial atau rahasia." },
-            { name: "title", label: "Judul pesan (opsional)", max: 200, help: "Maksimal 200 byte teks biasa. Wajib bersama isi bila mengirim pesan." },
-            { name: "body", label: "Isi pesan (opsional)", max: 4000, help: "Maksimal 4.000 byte teks biasa. Tanpa judul/isi tidak ada notifikasi pemberian." },
-          ] as const).map(field => <Field key={field.name} data-disabled={locked} data-invalid={!!error?.fields[field.name]}>
-            <FieldLabel htmlFor={`grant-${field.name}`}>{field.label}</FieldLabel>
-            {field.name === "body" ? <Textarea id={`grant-${field.name}`} value={values[field.name]} onChange={event => setValues(current => ({ ...current, [field.name]: event.target.value }))} disabled={locked} maxLength={field.max} aria-invalid={!!error?.fields[field.name]} aria-describedby={`grant-${field.name}-help`} /> : <Input id={`grant-${field.name}`} value={values[field.name]} onChange={event => setValues(current => ({ ...current, [field.name]: event.target.value }))} disabled={locked} maxLength={field.max} inputMode={field.name === "amount" ? "numeric" : undefined} aria-invalid={!!error?.fields[field.name]} aria-describedby={`grant-${field.name}-help`} />}
-            <FieldDescription id={`grant-${field.name}-help`}>{field.help}</FieldDescription>
-            {error?.fields[field.name] && <FieldError>{error.fields[field.name]}</FieldError>}
-          </Field>)}
-        </FieldGroup></form>
+        <form id="credit-grant-form" onSubmit={submit} noValidate autoComplete="off"><CreditGrantFields prefix="grant" values={values} onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))} locked={locked} error={error} /></form>
       </CardContent>
-      <CardFooter><Button type="submit" form="credit-grant-form" disabled={!restored || pending || !!result}>Berikan Kredit</Button></CardFooter>
+      <CardFooter className="flex flex-wrap gap-3"><Button type="submit" form="credit-grant-form" disabled={!restored || pending || !!result}>Berikan Kredit</Button><Button variant="outline" disabled={locked} onClick={() => { setDetail(null); setValues(emptyValues) }}>Ganti penerima</Button></CardFooter>
     </Card>}
     {result && <Card data-testid="grant-result" role="status">
       <CardHeader><CardTitle>Pemberian berhasil</CardTitle><CardDescription>Hasil tersimpan, termasuk setelah retry. Saldo ini adalah saldo sesudah posting, bukan janji saldo terkini.</CardDescription></CardHeader>

@@ -11,17 +11,17 @@ type Page<T> = { items: T[]; next_cursor: string }
 
 // Reads are cancelable and hide stale results on errors. Lists stay bounded even
 // after paging; no ever-growing client-side copy of the platform's history.
-export function OperationalList<T>({ endpoint, initial = "", label, fields = [], children }: {
-  endpoint: string; initial?: string; label: string; fields?: Filter[]; children: (item: T, index: number) => ReactNode
+export function OperationalList<T>({ endpoint, initial = "", label, fields = [], emptyTitle = "Tidak ada data sesuai filter", children }: {
+  endpoint: string; initial?: string; label: string; fields?: Filter[]; emptyTitle?: string; children: (item: T, index: number, query: string) => ReactNode
 }) {
   const [query, setQuery] = useState(initial)
-  const [cursors, setCursors] = useState([""])
+  const [cursors, setCursors] = useState([new URLSearchParams(initial).get("cursor") ?? ""])
   const [reload, setReload] = useState(0)
   const [page, setPage] = useState<Page<T> | null>(null)
   const [pending, setPending] = useState(true)
   const [error, setError] = useState("")
   const form = useRef<HTMLFormElement>(null)
-  useEffect(() => { setQuery(initial); setCursors([""]) }, [initial])
+  useEffect(() => { setQuery(initial); setCursors([new URLSearchParams(initial).get("cursor") ?? ""]) }, [initial])
   useEffect(() => {
     const controller = new AbortController()
     setPending(true); setError(""); setPage(null)
@@ -56,7 +56,7 @@ export function OperationalList<T>({ endpoint, initial = "", label, fields = [],
     {pending && <p role="status">Memuat {label.toLowerCase()}…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Data belum dapat dimuat</AlertTitle><AlertDescription>{error} Ini bukan hasil kosong.</AlertDescription></Alert>}
     {page && <>
-      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Tidak ada data sesuai filter</EmptyTitle><EmptyDescription>Ubah filter atau muat ulang. Riwayat yang melewati retensi mungkin tidak tersedia.</EmptyDescription></EmptyHeader></Empty> : page.items.map(children)}
+      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle><EmptyDescription>Ubah filter atau muat ulang untuk memeriksa data terbaru.</EmptyDescription></EmptyHeader></Empty> : page.items.map((item, index) => { const params = new URLSearchParams(query); if (cursors.at(-1)) params.set("cursor", cursors.at(-1)!); else params.delete("cursor"); return children(item, index, params.toString()) })}
       <nav aria-label={`Halaman ${label.toLowerCase()}`} className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={cursors.length === 1 || pending} onClick={() => setCursors(stack => stack.slice(0, -1))}>Sebelumnya</Button><p>Halaman {cursors.length}</p><Button variant="outline" disabled={!page.next_cursor || pending} onClick={() => setCursors(stack => [...stack, page.next_cursor])}>Berikutnya</Button></nav>
     </>}
   </section>

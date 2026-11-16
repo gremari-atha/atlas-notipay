@@ -5,6 +5,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input"
 import { saveGlobalSettings, type GlobalSettings } from "@/lib/global-settings"
 import { AuthError } from "@/lib/session"
+import { AdminDisclosure } from "@/components/admin-disclosure"
 
 export function GlobalSettingsForm({ initial }: { initial: GlobalSettings }) {
   const [current, setCurrent] = useState(initial)
@@ -27,13 +28,12 @@ export function GlobalSettingsForm({ initial }: { initial: GlobalSettings }) {
     } finally { setPending(false) }
   }
   const fields = [
-    { name: "rate_percent", label: "Tarif biaya layanan (%)", value: rate, change: setRate, max: 128, help: "String decimal 0–999.999999 dengan titik, maksimal 6 angka pecahan. Tarif nol diperbolehkan; tanpa biaya minimum tersembunyi." },
-    { name: "payment_expiry_seconds", label: "Batas pembayaran (detik)", value: expiry, change: setExpiry, max: 20, help: "Durasi bulat 1–2147483647 detik. Nilai awal 900 detik = 15 menit. Jendela penyelesaian pengecekan tetap 2 menit, bukan tambahan waktu membayar." },
-    { name: "reason", label: "Alasan perubahan", value: reason, change: setReason, max: 500, help: "Alasan internal wajib, dicatat bersama versi, waktu, dan actor pada audit Admin." },
+    { name: "rate_percent", label: "Tarif biaya layanan (%)", value: rate, change: setRate, max: 128, help: "Gunakan titik, maksimal 6 angka desimal. Tarif 0 diperbolehkan." },
+    { name: "payment_expiry_seconds", label: "Batas pembayaran (detik)", value: expiry, change: setExpiry, max: 20, help: "Detik bulat positif; 900 detik = 15 menit. Jendela pengecekan tetap 2 menit, bukan tambahan waktu membayar." },
+    { name: "reason", label: "Alasan perubahan", value: reason, change: setReason, max: 500, help: "Wajib untuk audit, hanya untuk Admin." },
   ]
   return <form onSubmit={submit} noValidate autoComplete="off" className="flex flex-col gap-6">
-    <p>Hanya berlaku untuk transaksi berikutnya. Tarif, biaya, QRIS, dan deadline pembayaran yang sudah dibuat tidak berubah, termasuk saat retry. Tidak ada override per Pengguna atau Merchant.</p>
-    <p data-testid="settings-version" className="text-sm text-muted-foreground">Versi {current.version} · {new Date(current.updated_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB · actor {current.updated_by}</p>
+    <p>Tarif dan batas pembayaran hanya berlaku untuk transaksi baru. Transaksi yang sudah dibuat tetap menggunakan pengaturan saat dibuat.</p>
     <FieldGroup>
       {saved && <p role="status">Pengaturan tersimpan. Versi {current.version} berlaku untuk transaksi baru dan tarif publik.</p>}
       {error && <Alert variant="destructive"><AlertTitle>Pengaturan belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
@@ -43,8 +43,9 @@ export function GlobalSettingsForm({ initial }: { initial: GlobalSettings }) {
         <FieldDescription id={`settings-${field.name}-help`}>{field.help}</FieldDescription>
         {error?.fields[field.name] && <FieldError id={`settings-${field.name}-error`}>{error.fields[field.name]}</FieldError>}
       </Field>)}
-      <Button type="submit" disabled={pending || reloadRequired}>{pending ? "Menyimpan…" : "Simpan pengaturan"}</Button>
+      <div className="flex flex-wrap gap-3"><Button type="submit" disabled={pending || reloadRequired}>{pending ? "Menyimpan…" : "Simpan pengaturan"}</Button><Button type="button" variant="outline" disabled={pending || reloadRequired} onClick={() => { setRate(current.rate_percent); setExpiry(String(current.payment_expiry_seconds)); setReason(""); setError(null); setSaved(false) }}>Batalkan perubahan</Button></div>
       <a href="/admin/pengaturan" className="underline">Muat ulang pengaturan</a>
     </FieldGroup>
+    <AdminDisclosure title="Riwayat pengaturan"><p data-testid="settings-version" className="text-sm text-muted-foreground">Versi {current.version} · {new Date(current.updated_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB · actor {current.updated_by}</p><a href="/admin/audit" className="underline">Periksa audit perubahan</a></AdminDisclosure>
   </form>
 }

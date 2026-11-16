@@ -70,7 +70,8 @@ Actor, tindakan, sasaran, waktu, alasan internal dan hasil berasal dari operasi
 yang sudah menerbitkannya (TOTP CLI, Merchant Atlas, pengaturan, pembatasan akun,
 pemberian individual/batch dan penyesuaian). Detail before/after mentah tidak
 ditambahkan. Jangan memasukkan kredensial ke alasan internal atau teks bebas.
-Dashboard mempertahankan preview 100 audit untuk kompatibilitas.
+Dashboard menampilkan tiga aktivitas terbaru dan tautan ke Audit lengkap.
+DTO dashboard tetap kompatibel, tetapi daftar panjang tidak ditampilkan pada halaman awal.
 
 ## Ringkasan webhook di inbox
 
