@@ -58,6 +58,9 @@ Tidak menggunakan token provider atau QRIS yang dapat dibayar.
   aktivitas/wait database, ukuran database, serta lag due job disampel setiap
   sekitar 10 detik. Pool API maksimum 10; aktivitas database adalah observasi
   server, bukan pembacaan langsung counter acquire pool API.
+- Konkurensi provider/webhook **4**, sama dengan `cmd/notipay` produksi. Default
+  historis worker fixture browser adalah 2; kapasitas menimpanya secara eksplisit
+  melalui konfigurasi image khusus tes, bukan mengubah proses produksi.
 - Sesudah release, baca seluruh halaman hasil/ledger dan detail/event setiap
   pembayaran melalui HTTP: 1.000 success, 1.000 identitas bukti unik dalam namespace
   koneksi, 2.000 event pending/success berversi monoton, snapshot/deadline tetap.
@@ -157,3 +160,30 @@ Namun verifikasi deployment/live menyeluruh **tidak boleh ditandai selesai**.
 
 Hasil terukur, temuan, dan hasil suite dicatat sesudah eksekusi. Dokumen ini tidak
 menganggap keberadaan tes sebagai bukti tes sudah dijalankan atau lulus.
+
+### Interpretasi kapasitas dan eksperimen perbaikan
+
+Lulus assertion rekonsiliasi berarti hasil bisnis konsisten pada profil itu,
+**bukan** target interval 10 detik tercapai atau rate limit Shopee nyata aman.
+Latensi diukur end-to-end HTTP lewat Caddy, dengan offset klien tersebar; setup,
+drain klien, rekonsiliasi dan settlement dicatat terpisah. Provider memakai window
+observasi sendiri dari configure sampai snapshot statistik, termasuk healthcheck
+startup; request-rate provider tidak dibagi dengan window API yang berbeda.
+
+`Worker.Run` saat ini menunggu satu `Poll` (maksimal empat klaim) selesai, lalu
+menunggu tick satu detik berikutnya. Jadi ketika seluruh koneksi sehat dan cepat,
+batas penjadwalan kasarnya sekitar empat koneksi/detik: 100 koneksi membutuhkan
+setidaknya sekitar 25 detik per putaran, sebelum HTTP/pagination/settlement. Satu
+request lambat dapat menahan barrier satu batch sampai budget 20 detik meskipun
+tiga slot lain sudah selesai. Menambah jumlah pembayaran pada koneksi yang sama
+tidak menambah klaim, tetapi memperbesar halaman dan kerja pencocokan/commit.
+
+Perbaikan berikut **belum diimplementasikan/diklaim terbukti**: pertahankan empat
+slot jaringan independen yang dapat mengambil klaim jatuh tempo berikutnya tanpa
+barrier seluruh batch/tick. Tetap batasi pool empat, budget/lease/fence dan backoff;
+tidak menambah broker. Eksperimen harus mengulang tiga profil yang sama, lalu
+membandingkan distribusi interval per koneksi sehat, lag due job, API p95,
+request-rate dan hasil saldo/event. Jangan hanya menaikkan konkurensi sampai
+provider terkontrol cepat tetapi mengabaikan kuota provider live. Targetnya
+mendekatkan koneksi sehat ke 10 detik tanpa error API atau selisih rekonsiliasi;
+tidak menetapkan SLA baru dari estimasi ini.

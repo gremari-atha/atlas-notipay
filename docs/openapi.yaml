@@ -12,8 +12,10 @@ info:
     to 16 KiB (160 KiB for bulk grant submission) and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
     The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
-    A controlled live payment of Atlas-converted QRIS is still required before general collection;
-    HTTP fixtures are not live verification. Named API keys authenticate integration
+    The owner reported limited live Atlas-converted QRIS payments and matching on 2026-11-16;
+    see docs/shopeepay-testing.md for scope and limitations. HTTP fixtures and capacity
+    profiles are not live provider verification or general production certification.
+    Named API keys authenticate integration
     payment creation/detail and Merchant/Kredit reads; no Origin is required for Bearer
     operations. Dashboard Merchant management uses /dashboard/merchants.
     QRIS image decoding is local to the browser. Immutable signed webhook events

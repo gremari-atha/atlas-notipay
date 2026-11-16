@@ -12,6 +12,9 @@ services:
     environment:
       SYNTHETIC_PROVIDER_URL: ${SYNTHETIC_PROVIDER_URL:?Controlled provider required}
       FIXTURE_METRICS_ADDR: :8080
+      # Match cmd/notipay production payment/webhook concurrency, not the
+      # two-slot historical browser harness default.
+      FIXTURE_CONCURRENCY: "4"
     ports:
       - "127.0.0.1::8080"
     extra_hosts:

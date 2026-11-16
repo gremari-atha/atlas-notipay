@@ -34,7 +34,7 @@ const env = {
 const report = {
   kind: "controlled-normalized-provider-not-live", started_at: new Date().toISOString(),
   environment: { platform: platform(), release: release(), logical_cpus: availableParallelism(), host_memory_bytes: totalmem(), node: process.version },
-  configuration: { active_payments: 1000, connections: profiles, steady_seconds: duration, payment_poll_seconds: 10, notification_poll_seconds: 30, payment_clients: 100, notification_clients: 10, provider_page_size: 30, worker_concurrency: 2, api_pool_max: 10, worker_pool_max: 4 },
+  configuration: { active_payments: 1000, connections: profiles, steady_seconds: duration, payment_poll_seconds: 10, notification_poll_seconds: 30, payment_clients: 100, notification_clients: 10, provider_page_size: 30, worker_concurrency: 4, api_pool_max: 10, worker_pool_max: 4 },
   profiles: [], passed: false,
 }
 const exec = promisify(execFile)
@@ -48,7 +48,7 @@ function composeAsync(...args) {
   return runAsync("docker", ["compose", "--env-file", "/dev/null", "-p", project, "-f", "compose.yaml", "-f", "tests/capacity/compose.yaml", ...args])
 }
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", stdio: "pipe", ...options })
+  const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", stdio: "pipe", timeout: 600000, ...options })
   if (result.error || result.status !== 0) throw new Error(`${command} ${args[0]} failed (${result.status})`)
   return result.stdout.trim()
 }
@@ -58,7 +58,7 @@ function compose(...args) {
 async function fixture(relative) {
   const child = fork(new URL(relative, import.meta.url), { env: { PATH: env.PATH, FIXTURE_KEY: key }, stdio: ["ignore", "inherit", "inherit", "ipc"] })
   children.push(child)
-  const [{ port }] = await Promise.race([once(child, "message"), once(child, "exit").then(() => { throw new Error("controlled fixture failed to start") })])
+  const [{ port }] = await Promise.race([once(child, "message", { signal: AbortSignal.timeout(10000) }), once(child, "exit").then(() => { throw new Error("controlled fixture failed to start") })])
   return port
 }
 function summary(values) {
@@ -73,21 +73,35 @@ async function control(path, body = {}) {
   assert.equal(response.status, 200, `provider control ${path}`)
   return response.json()
 }
-async function api(path, { method = "GET", body, cookie = "", idempotency, status = 200 } = {}) {
+async function api(path, { method = "GET", body, cookie = "", idempotency, status = 200, timeout = 15000 } = {}) {
   const start = performance.now()
   const response = await fetch(origin + "/api/v1/" + path, {
     method, headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json", ...(idempotency ? { "Idempotency-Key": idempotency } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
   })
   const result = await response.json()
   assert.equal(response.status, status, `${method} ${path.split("?")[0]}: ${result.error?.code ?? "unexpected status"}`)
   return { data: result.data, cookie: response.headers.get("set-cookie")?.split(";")[0], ms: performance.now() - start }
 }
+async function collect(path, cookie, deadline = performance.now() + 30000) {
+  const items = [], cursors = new Set([""])
+  let cursor = ""
+  for (let page = 0; page < 100; page++) {
+    assert.ok(performance.now() < deadline, "HTTP pagination exceeded its overall deadline")
+    const result = (await api(`${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`, { cookie, timeout: Math.max(1, Math.ceil(Math.min(15000, deadline - performance.now()))) })).data
+    items.push(...result.items)
+    cursor = result.next_cursor
+    if (!cursor) return items
+    assert.ok(!cursors.has(cursor), "HTTP pagination repeated a cursor")
+    cursors.add(cursor)
+  }
+  throw new Error("HTTP pagination exceeded 100 pages")
+}
 const qris = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
 async function owner(profile) {
   const email = `capacity-${profile}@example.test`
   const registered = await api("auth/register", { method: "POST", body: { email, password: "disposable capacity password" }, status: 201 })
-  const messages = await fetch(`${mailOrigin}/messages?to=${email}`, { headers: { Authorization: `Bearer ${key}` } }).then(r => r.json())
+  const messages = await fetch(`${mailOrigin}/messages?to=${email}`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000) }).then(r => r.json())
   const token = new URL(messages[0].text.split("\n").find(line => line.startsWith(origin))).searchParams.get("token")
   await api("auth/verify", { method: "POST", cookie: registered.cookie, body: { token } })
   return registered.cookie
@@ -103,7 +117,10 @@ async function resources() {
   })
   return {
     containers,
-    worker: await fetch(workerOrigin + "/metrics").then(r => r.json()),
+    worker: await fetch(workerOrigin + "/metrics", { signal: AbortSignal.timeout(5000) }).then(r => {
+      assert.equal(r.status, 200, "worker instrumentation unavailable")
+      return r.json()
+    }),
     database: await sql(`SELECT json_build_object('bytes',pg_database_size(current_database()),'connections',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()),'active',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active'),'waiting',(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'),'backends',(SELECT json_agg(json_build_object('state',state,'wait_type',wait_event_type,'count',n)) FROM (SELECT state,wait_event_type,count(*) n FROM pg_stat_activity WHERE datname=current_database() GROUP BY state,wait_event_type) s),'provider_due_lag_seconds',(SELECT COALESCE(max(extract(epoch FROM now()-due_at)),0) FROM connection_jobs j JOIN provider_connections c ON c.id=j.connection_id WHERE c.status<>'credentials_rejected' AND j.due_at<now() AND EXISTS(SELECT 1 FROM payments p WHERE p.connection_id=j.connection_id AND p.status IN ('pending','verifying'))))`),
   }
 }
@@ -136,15 +153,18 @@ async function profile(count, adminCookie) {
   compose("up", "-d", "--wait", "worker")
   workerOrigin = `http://${compose("port", "worker", "8080")}`
   const began = performance.now()
+  const windowEnd = began + duration * 1000
   const latencies = { payment: [], notification: [], history: [] }, errors = [], samples = []
+  let apiAttempts = 0
   const measured = { connections: count, merchants: merchants.length, active_payments: 1000, browserless_payments: 900, samples, errors, passed: false }
   report.profiles.push(measured)
   let active = true
   async function polling(kind, interval, path, offset = 0) {
     let tick = began + offset
-    while (active && tick < began + duration * 1000) {
-      await delay(Math.max(0, tick - performance.now()))
-      if (!active || performance.now() >= began + duration * 1000) break
+    while (active && tick < windowEnd) {
+      await delay(Math.max(0, Math.min(tick, windowEnd) - performance.now()))
+      if (!active || performance.now() >= windowEnd) break
+      apiAttempts++
       try { latencies[kind].push((await api(path, { cookie })).ms) } catch (error) { errors.push({ kind, error: error.message }) }
       tick += interval
     }
@@ -153,22 +173,21 @@ async function profile(count, adminCookie) {
   const load = payments.slice(0, 100).map((p, i) => polling("payment", 10000, "public/payments/" + new URL(p.payment_url).pathname.split("/").at(-1), i * 100))
   for (let i = 0; i < 10; i++) load.push(polling("notification", 30000, "dashboard/notifications?limit=20", i * 3000))
   load.push(polling("history", 10000, "dashboard/transactions?limit=100"))
-  while (performance.now() - began < duration * 1000) {
-    samples.push({ elapsed_ms: performance.now() - began, ...await resources() })
-    await delay(Math.max(0, Math.min(began + duration * 1000, began + samples.length * 10000) - performance.now()))
+  while (performance.now() < windowEnd) {
+    const elapsed = performance.now() - began
+    try { samples.push({ elapsed_ms: elapsed, ...await resources() }) }
+    catch (error) { samples.push({ elapsed_ms: elapsed, error: error.message }); errors.push({ kind: "metrics", error: error.message }) }
+    await delay(Math.max(0, Math.min(windowEnd, began + samples.length * 10000) - performance.now()))
   }
   active = false
   await Promise.all(load)
-  const steadySeconds = (performance.now() - began) / 1000
-  Object.assign(measured, { steady_seconds: steadySeconds, creation_latency_ms: summary(creation), api_latency_ms: Object.fromEntries(Object.entries(latencies).map(([k, v]) => [k, summary(v)])), api_requests_per_second: Object.values(latencies).reduce((n, v) => n + v.length, 0) / steadySeconds })
+  const drainedSeconds = (performance.now() - began) / 1000
+  Object.assign(measured, { steady_seconds: duration, client_drain_seconds: drainedSeconds - duration, api_requests: apiAttempts, creation_latency_ms: summary(creation), api_latency_ms: Object.fromEntries(Object.entries(latencies).map(([k, v]) => [k, summary(v)])), api_requests_per_second: apiAttempts / duration })
   // Paginate through all 1000 observed payments; do not infer setup success.
   const seen = new Set()
-  let cursor = ""
-  do {
-    const page = (await api(`dashboard/transactions?limit=100&cursor=${encodeURIComponent(cursor)}`, { cookie })).data
-    for (const p of page.items) { assert.equal(p.status, "pending"); assert.ok(!seen.has(p.id)); seen.add(p.id) }
-    cursor = page.next_cursor
-  } while (cursor)
+  for (const p of await collect("dashboard/transactions?limit=100", cookie)) {
+    assert.equal(p.status, "pending"); assert.ok(!seen.has(p.id)); seen.add(p.id)
+  }
   assert.equal(seen.size, 1000)
   const steadyProvider = await control("/stats")
   measured.steady_provider = steadyProvider
@@ -181,6 +200,10 @@ async function profile(count, adminCookie) {
     for (const c of connections.filter(c => c.behavior !== "healthy")) {
       const state = (await api(`provider-connections/${c.id}`, { cookie })).data
       assert.equal(state.status, c.behavior === "rejected" ? "credentials_rejected" : "temporary_failure", `fault ${c.behavior} must be visible`)
+      if (c.behavior === "rejected") {
+        const i = connections.indexOf(c)
+        await api("dashboard/transactions", { method: "POST", cookie, idempotency: "rejected-new-payment", status: 409, body: { merchant_code: merchants[i].code, amount: 100 } })
+      }
     }
   }
   const recoveryStart = performance.now()
@@ -190,32 +213,29 @@ async function profile(count, adminCookie) {
   }
   let successes = 0
   const settlement = []
+  const recoverySamples = []
+  let nextRecoverySample = recoveryStart
   while (performance.now() - recoveryStart < 180000) {
-    const page = (await api("dashboard/transactions?limit=100&status=success", { cookie })).data
-    let cursor = page.next_cursor
-    successes = page.items.length
-    while (cursor) {
-      const next = (await api(`dashboard/transactions?limit=100&status=success&cursor=${encodeURIComponent(cursor)}`, { cookie })).data
-      successes += next.items.length
-      cursor = next.next_cursor
-    }
+    const results = await collect("dashboard/transactions?limit=100&status=success", cookie, recoveryStart + 180000)
+    successes = new Set(results.map(p => p.id)).size
+    assert.equal(successes, results.length, "success pagination duplicated payments")
     settlement.push({ elapsed_ms: performance.now() - recoveryStart, successes })
     if (successes === 1000) break
+    if (performance.now() >= nextRecoverySample) {
+      try { recoverySamples.push({ elapsed_ms: performance.now() - recoveryStart, ...await resources() }) }
+      catch (error) { recoverySamples.push({ error: error.message }); errors.push({ kind: "recovery_metrics", error: error.message }) }
+      nextRecoverySample = performance.now() + 10000
+    }
     await delay(2000)
   }
+  const settlementMs = performance.now() - recoveryStart
+  const reconcileBegan = performance.now()
+  Object.assign(measured, { settlement, recovery_samples: recoverySamples, settlement_ms: settlementMs, settlement_complete: successes === 1000 })
   const credits = (await api("credits", { cookie })).data
   const user = (await api("auth/me", { cookie })).data
-  const history = (await api(`admin/users/${user.id}/credits`, { cookie: adminCookie })).data
   // Admin history has stable pagination; reconcile all fees, not the 100-row user preview.
-  const ledger = [...history.items]
-  cursor = history.next_cursor
-  while (cursor) {
-    const page = (await api(`admin/users/${user.id}/credits?cursor=${encodeURIComponent(cursor)}`, { cookie: adminCookie })).data
-    ledger.push(...page.items)
-    cursor = page.next_cursor
-  }
+  const ledger = await collect(`admin/users/${user.id}/credits`, adminCookie)
   const provider = await control("/stats")
-  const settlementMs = performance.now() - recoveryStart
   const eventIDs = new Set(), evidenceIDs = new Set()
   let eventCount = 0
   for (const p of payments) {
@@ -238,7 +258,7 @@ async function profile(count, adminCookie) {
       eventCount++
     }
   }
-  const result = Object.assign(measured, { provider, settlement, settlement_ms: settlementMs, reconciliation: { successes, balance: credits.balance_exact, ledger_entries: ledger.length, fees: ledger.filter(e => e.kind === "service_fee").length, ledger_sum: ledger.reduce((sum, e) => sum + BigInt(e.delta_exact ?? e.delta), 0n).toString(), events: eventCount, unique_provider_consumptions: evidenceIDs.size } })
+  const result = Object.assign(measured, { provider, reconciliation_ms: performance.now() - reconcileBegan, reconciliation: { successes, balance: credits.balance_exact, ledger_entries: ledger.length, fees: ledger.filter(e => e.kind === "service_fee").length, ledger_sum: ledger.reduce((sum, e) => sum + BigInt(e.delta_exact ?? e.delta), 0n).toString(), events: eventCount, unique_provider_consumptions: evidenceIDs.size } })
   assert.equal(errors.length, 0, "API load errors")
   assert.equal(successes, 1000, "all accepted payments must settle, including browserless and recovered connections")
   assert.equal(credits.balance_exact, "0", "1000 one-Credit fees against 1000 bonus")

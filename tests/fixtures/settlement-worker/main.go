@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -43,7 +44,15 @@ func main() {
 	if err != nil {
 		panic("fixture encryption configuration invalid")
 	}
-	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: 2})
+	concurrency := 2 // Preserve existing browser-harness timing by default.
+	if value := os.Getenv("FIXTURE_CONCURRENCY"); value != "" {
+		var err error
+		concurrency, err = strconv.Atoi(value)
+		if err != nil || concurrency < 1 || concurrency > 16 {
+			panic("invalid fixture concurrency")
+		}
+	}
+	worker := payment.NewWorker(payment.New(pool, "", nil), credentials, synthetic.HTTP{Endpoint: os.Getenv("SYNTHETIC_PROVIDER_URL")}, payment.WorkerConfig{Concurrency: concurrency})
 	// Test-only instrumentation. Production images never contain this binary.
 	if addr := os.Getenv("FIXTURE_METRICS_ADDR"); addr != "" {
 		mux := http.NewServeMux()
@@ -81,7 +90,7 @@ func main() {
 	deliveryDone := make(chan struct{})
 	go func() {
 		defer close(deliveryDone)
-		webhook.NewWorker(pool, credentials, nil, webhook.Config{Concurrency: 2, Transport: http.DefaultTransport}).Run(ctx)
+		webhook.NewWorker(pool, credentials, nil, webhook.Config{Concurrency: concurrency, Transport: http.DefaultTransport}).Run(ctx)
 	}()
 	worker.Run(ctx)
 	<-deliveryDone
