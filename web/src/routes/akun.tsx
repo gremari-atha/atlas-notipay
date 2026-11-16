@@ -29,6 +29,6 @@ function AccountPage() {
       <RequestPasswordReset email={user.email} />
     </> : <p>Akun ini masuk melalui Google. Kelola keamanan akun melalui Google; Atlas tidak menambahkan password ke akun ini.</p>}
     <Link to={user.next_path} className="underline">Kembali ke aktivitas akun</Link>
-    <LogoutButton />
+    {!user.onboarding_complete && <LogoutButton />}
   </main>
 }

@@ -185,6 +185,7 @@ test("dashboard retries a lost payment response with one intent and shares a pub
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
   expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Pembayar", code: "payment", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "fixture-payment-secret", whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })).status()).toBe(201)
   await page.goto("/dashboard")
+  await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Transaksi", exact: true }).click()
   await page.getByRole("link", { name: "Buat pembayaran", exact: true }).click()
   await page.getByLabel("Nominal pokok (Rp)").fill("25100")
   await page.getByLabel("Deskripsi publik").fill("Pesanan pembayar")

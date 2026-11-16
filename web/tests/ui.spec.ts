@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`primary action keeps WCAG AA contrast while hovered in ${scheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto("/masuk")
+    const action = page.getByRole("button", { name: "Masuk", exact: true })
+    await action.hover()
+    await page.evaluate(async () => { await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+    const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()
+    expect(result.violations).toEqual([])
+  })
+}
+
 test("saved theme is never replaced by the opposite system theme during hydration", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" })
   await page.addInitScript(() => {

@@ -58,6 +58,6 @@ export function AdminUnavailable() {
   return <main id="main" className="page-section flex max-w-3xl flex-col items-start gap-6">
     <h1 className="section-heading">Akses Admin belum tersedia</h1>
     <p>Layanan sedang terganggu. Dashboard tidak dibuka tanpa pemeriksaan sesi oleh backend.</p>
-    <a href="" className="underline">Coba muat ulang</a><AdminLogout />
+    <a href="" className="underline">Coba muat ulang</a>
   </main>
 }

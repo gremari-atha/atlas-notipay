@@ -35,7 +35,7 @@ test("Admin edits precise global settings and the public tariff refreshes withou
     await expect(page.getByLabel("Tarif biaya layanan (%)", { exact: true })).toHaveValue("0.875001")
     await visitor.getByRole("button", { name: "Perbarui tarif", exact: true }).click()
     await expect(visitor.getByTestId("current-tariff")).toHaveText("0,875001%")
-    await expect(visitor.getByText("Transaksi menyimpan tarif dan batas waktu ketika dibuat.", { exact: false })).toBeVisible()
+    await expect(visitor.getByText("Transaksi memakai tarif saat dibuat.", { exact: true })).toBeVisible()
     // A separate no-JS request proves SSR reads the very same persistent source.
     const ssr = await browser.newContext({ javaScriptEnabled: false })
     try {

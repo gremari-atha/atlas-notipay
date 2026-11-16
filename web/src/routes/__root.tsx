@@ -1,13 +1,18 @@
 import { createRootRoute, HeadContent, Link, Outlet, Scripts, useLocation } from "@tanstack/react-router"
 import type { ReactNode } from "react"
-import { ThemePicker, themeScript } from "@/components/theme-picker"
+import { themeScript } from "@/components/theme-picker"
 import { readPublicSettings } from "@/lib/public-settings"
 import stylesheet from "@/styles.css?url"
-import { NotificationBell, NotificationProvider } from "@/components/notification"
 import { isPaymentPath, PaymentShell, PublicCheckoutFailure } from "@/components/payment-shell"
+import { SessionNavigation } from "@/components/session-navigation"
+import { readNavigationSession } from "@/lib/navigation-session"
+import { ApplicationShell } from "@/components/application-shell"
+import { isAdminPath } from "@/lib/navigation"
 
 export const Route = createRootRoute({
-  loader: async ({ location }) => ({ settings: isPaymentPath(location.pathname) ? null : await readPublicSettings().catch(() => null) }),
+  beforeLoad: async ({ location }) => ({ navigationSession: isPaymentPath(location.pathname) || isAdminPath(location.pathname) ? null : await readNavigationSession() }),
+  headers: () => ({ "Cache-Control": "private, no-store" }),
+  loader: async ({ location }) => ({ settings: ["/", "/mulai"].includes(location.pathname) ? await readPublicSettings().catch(() => null) : null }),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -37,29 +42,10 @@ function RootError() {
 
 function Layout() {
   const pathname = useLocation({ select: location => location.pathname })
+  const { navigationSession } = Route.useRouteContext()
   if (isPaymentPath(pathname)) return <PaymentShell><Outlet /></PaymentShell>
-  return <NotificationProvider>
-    <a href="#main" className="skip-link">Lewati ke konten</a>
-    <header className="border-b bg-background">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
-        <Link to="/" aria-label="Atlas Notipay — beranda" className="flex items-center gap-3 font-heading font-semibold">
-          <img src="/logo.svg" alt="" className="size-9" width="36" height="36" />Atlas Notipay
-        </Link>
-        <ThemePicker />
-        <NotificationBell />
-        <nav aria-label="Navigasi utama" className="flex w-full flex-wrap gap-5 text-sm sm:w-auto">
-          <a href="/#cara-kerja">Cara kerja</a><a href="/#kredit">Tarif & Kredit</a><a href="/#batasan">Batasan</a><Link to="/akun">Akun</Link><Link to="/masuk">Masuk</Link><Link to="/mulai">Mulai</Link>
-        </nav>
-      </div>
-    </header>
-    <Outlet />
-    <footer className="border-t bg-muted/40">
-      <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-8 text-sm sm:px-8 md:flex-row md:justify-between">
-        <p className="text-muted-foreground">Atlas Notipay · QRIS milik Anda, bukan penampungan dana.</p>
-        <nav aria-label="Informasi layanan" className="flex flex-wrap gap-5"><Link to="/syarat">Syarat & ketentuan</Link><Link to="/privasi">Privasi</Link><Link to="/mulai">Kontak & mulai</Link></nav>
-      </div>
-    </footer>
-  </NotificationProvider>
+  if (isAdminPath(pathname)) return <ApplicationShell><Outlet /></ApplicationShell>
+  return <SessionNavigation initial={navigationSession ?? { status: "loading" }}><ApplicationShell><Outlet /></ApplicationShell></SessionNavigation>
 }
 
 function Document({ children }: { children: ReactNode }) {

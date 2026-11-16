@@ -1,4 +1,99 @@
 import { expect, test } from "@playwright/test"
+import { randomBytes } from "node:crypto"
+
+test.use({ trace: "off" })
+
+test("landing account actions agree with the server session in SSR and after hydration", async ({ browser }) => {
+  const origin = process.env.TEST_ORIGIN!
+  for (const javaScriptEnabled of [false, true]) for (const signedIn of [false, true]) {
+    const context = await browser.newContext({ javaScriptEnabled })
+    if (signedIn) await context.addCookies([{ name: "atlas_session", value: process.env.TEST_CHECKOUT_SESSION!, url: origin }])
+    const page = await context.newPage()
+    const response = await page.goto(origin)
+    expect(response?.headers()["cache-control"]).toContain("no-store")
+    const header = page.getByRole("banner")
+    const main = page.getByRole("main")
+    if (signedIn) {
+      await expect(header.getByRole("link", { name: "Dashboard", exact: true })).toHaveAttribute("href", "/dashboard")
+      await expect(main.getByRole("link", { name: "Dashboard", exact: true })).toHaveAttribute("href", "/dashboard")
+      await expect(page.getByRole("link", { name: /^(Masuk|Daftar)$/ })).toHaveCount(0)
+    } else {
+      await expect(header.getByRole("link", { name: "Masuk", exact: true })).toBeVisible()
+      await expect(main.getByRole("link", { name: "Daftar", exact: true })).toHaveAttribute("href", "/mulai")
+    }
+    await context.close()
+  }
+})
+
+test("session refresh distinguishes loading, outages and invalid responses from guests, then recovers", async ({ page }) => {
+  await page.context().addCookies([{ name: "atlas_session", value: process.env.TEST_CHECKOUT_SESSION!, url: process.env.TEST_ORIGIN! }])
+  await page.goto("/")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible()
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  await page.route("**/api/v1/auth/me", async route => { await delayed; await route.fulfill({ status: 503, json: { error: { code: "database_unavailable" } } }) })
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await expect(main.getByRole("status")).toHaveText("Memeriksa sesi…")
+  await expect(page.getByRole("link", { name: /^(Masuk|Daftar|Dashboard)$/ })).toHaveCount(0)
+  release()
+  await expect(main.getByText("Sesi belum dapat diperiksa.", { exact: true })).toBeVisible()
+  await page.unroute("**/api/v1/auth/me")
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ status: 200, json: { data: { id: "not-an-account" } } }))
+  await main.getByRole("button", { name: "Coba periksa sesi", exact: true }).click()
+  await expect(main.getByText("Sesi belum dapat diperiksa.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: /^(Masuk|Daftar|Dashboard)$/ })).toHaveCount(0)
+  await page.unroute("**/api/v1/auth/me")
+  await main.getByRole("button", { name: "Coba periksa sesi", exact: true }).click()
+  await expect(main.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible()
+})
+
+test("landing follows verification and setup, login redirects, cross-tab logout and expired sessions", async ({ page, request }) => {
+  const origin = process.env.TEST_ORIGIN!
+  const email = `navigation.${randomBytes(8).toString("hex")}@example.test`
+  const headers = { Origin: origin }
+  await page.goto("/")
+  expect((await page.request.post("/api/v1/auth/register", { headers, data: { email, password: "correct horse battery staple" } })).status()).toBe(201)
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await expect(page.getByRole("main").getByRole("link", { name: "Lanjutkan verifikasi", exact: true })).toHaveAttribute("href", "/verifikasi-email")
+  await page.reload()
+  await expect(page.getByRole("banner").getByRole("link", { name: "Lanjutkan verifikasi", exact: true })).toBeVisible()
+  for (const path of ["/masuk", "/mulai", "/masuk?google_error=google_cancelled"]) {
+    await page.goto(path)
+    await expect(page).toHaveURL(/\/verifikasi-email$/)
+  }
+  const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
+  const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(origin))).searchParams.get("token")
+  expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
+  await page.getByRole("link", { name: "Atlas Notipay — beranda", exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.getByRole("main").getByRole("link", { name: "Lanjutkan penyiapan", exact: true })).toHaveAttribute("href", "/onboarding")
+  for (const path of ["/masuk", "/mulai"]) {
+    await page.goto(path)
+    await expect(page).toHaveURL(/\/onboarding$/)
+  }
+  await page.getByLabel("Nama Merchant", { exact: true }).fill("Draf tetap di halaman")
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  await expect(page.getByLabel("Nama Merchant", { exact: true })).toHaveValue("Draf tetap di halaman")
+  await page.getByRole("button", { name: "Keluar", exact: true }).click()
+  await expect(page).toHaveURL(/\/masuk$/)
+  await page.getByLabel("Email", { exact: true }).fill(email)
+  await page.getByLabel("Password", { exact: true }).fill("correct horse battery staple")
+  await page.getByRole("button", { name: "Masuk", exact: true }).click()
+  await expect(page).toHaveURL(/\/onboarding$/)
+  await page.goto("/")
+  const otherTab = await page.context().newPage()
+  expect((await otherTab.request.post(`${origin}/api/v1/auth/logout`, { headers, data: {} })).ok()).toBe(true)
+  await otherTab.close()
+  await page.bringToFront()
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(page.getByRole("main").getByRole("link", { name: "Daftar", exact: true })).toBeVisible()
+  await page.context().addCookies([{ name: "atlas_session", value: "expired-session", url: origin }])
+  await page.reload()
+  await expect(page.getByRole("banner").getByRole("link", { name: "Masuk", exact: true })).toBeVisible()
+  await page.goto("/dashboard")
+  await expect(page).toHaveURL(/\/masuk$/)
+})
 
 test("Caddy serves the persisted tariff in SSR and routes API errors without HTML fallback", async ({ browser, request }) => {
   const settings = await request.get("/api/v1/public/settings")

@@ -4,7 +4,7 @@ import { readSession } from "@/lib/session"
 
 export const Route = createFileRoute("/masuk")({
   validateSearch: (search: Record<string, unknown>): { google_error?: string } => ({ google_error: typeof search.google_error === "string" && search.google_error.length <= 64 ? search.google_error : undefined }),
-  beforeLoad: async ({ search }) => { if (search.google_error) return; const user = await readSession(); if (user) throw redirect({ href: user.next_path }) },
+  beforeLoad: async () => { const user = await readSession(); if (user) throw redirect({ href: user.next_path }) },
   headers: () => ({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
   head: () => ({ meta: [{ title: "Masuk — Atlas Notipay" }] }),
   errorComponent: AccountUnavailable,

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
-import { AccountUnavailable, LogoutButton } from "@/components/account"
+import { AccountUnavailable } from "@/components/account"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -51,18 +51,8 @@ function Dashboard() {
 }
 
 function DashboardContent({ data, onRefresh }: { data: DashboardData; onRefresh: () => void }) {
-  const { user, merchants, credits, payments, summary } = data
-  return <main id="main" className="page-section grid gap-8 lg:grid-cols-5">
-    <aside className="flex min-w-0 flex-col items-start gap-5">
-      <p className="eyebrow">RUANG PENGGUNA</p>
-      <nav aria-label="Dashboard" className="flex flex-wrap gap-4 lg:flex-col">
-        <a href="#ringkasan">Ringkasan</a><Link to="/transaksi/baru">Buat pembayaran</Link><Link to="/transaksi">Riwayat transaksi</Link><a href="#merchant">Merchant</a><Link to="/merchant">Kelola Merchant</Link><Link to="/koneksi">Kelola koneksi</Link><Link to="/api-key">API key</Link><Link to="/notifikasi">Inbox notifikasi</Link><Link to="/kredit">Beli Kredit</Link><a href="#kredit">Riwayat Kredit</a><Link to="/akun">Akun</Link>
-      </nav>
-      <p className="max-w-full break-all text-sm text-muted-foreground">{user.email}</p>
-      <p className="text-sm">Metode login: <span>{user.login_method === "google" ? "Google" : "Email dan password"}</span></p>
-      <LogoutButton />
-    </aside>
-    <div className="flex min-w-0 flex-col gap-6 lg:col-span-4">
+  const { merchants, credits, payments, summary } = data
+  return <main id="main" className="page-section flex min-w-0 flex-col gap-6">
       <section id="ringkasan" className="flex flex-col gap-3">
         <p className="eyebrow">AKTIVITAS ANDA</p><h1 className="section-heading">Dashboard</h1>
         <p>Merchant pertama Anda sudah tersimpan. Akses dashboard tetap tersedia jika koneksi bermasalah atau Merchant diarsipkan.</p>
@@ -107,6 +97,5 @@ function DashboardContent({ data, onRefresh }: { data: DashboardData; onRefresh:
         <p className="text-sm text-muted-foreground">Menampilkan hingga 100 catatan terbaru dari API. Kredit tidak dapat ditransfer, dicairkan, atau direfund.</p>
       </section>
       <Alert><AlertTitle>Batas konfirmasi pembayaran</AlertTitle><AlertDescription>Adapter ShopeePay memakai HTTP langsung berdasarkan kontrak terbatas, bukan API resmi. Uji pembayaran QRIS Atlas pada aplikasi Pembayar Anda secara terkontrol sebelum pemakaian umum. Fixture tidak membuktikan dukungan semua aplikasi. Pengiriman webhook tetap tahap berikutnya.</AlertDescription></Alert>
-    </div>
   </main>
 }

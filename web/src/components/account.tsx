@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react"
-import { Link } from "@tanstack/react-router"
+import { Link, useLocation } from "@tanstack/react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { accountAction, AuthError } from "@/lib/session"
+import { isUserPath } from "@/lib/navigation"
+import { useNavigationSession } from "@/components/session-navigation"
 
 const googleErrors = new Map([
   ["google_unconfigured", "Login Google belum dikonfigurasi. Gunakan metode akun Anda atau hubungi Atlas."],
@@ -47,7 +49,7 @@ export function AuthForm({ registering = false, googleError }: { registering?: b
           setPending(false)
         }
       }}>Lanjutkan dengan Google</Button>
-      <p className="text-sm text-muted-foreground">Atau gunakan email dan password. Satu email hanya memakai satu metode login; akun tidak digabung otomatis.</p>
+      <p className="text-sm text-muted-foreground">Atau gunakan email dan password. Gunakan metode yang sama seperti saat mendaftar.</p>
       <Field data-invalid={!!error?.fields.email}>
         <FieldLabel htmlFor="email">Email</FieldLabel>
         <Input id="email" name="email" type="email" autoComplete="email" required maxLength={254} aria-invalid={!!error?.fields.email} aria-describedby={error?.fields.email ? "email-error" : undefined} />
@@ -81,10 +83,12 @@ export function LogoutButton() {
   </div>
 }
 
-export function AccountUnavailable() {
+export function AccountUnavailable({ showLogout = true }: { showLogout?: boolean }) {
+  const pathname = useLocation({ select: location => location.pathname })
+  const { setupAccount } = useNavigationSession()
   return <main id="main" className="page-section flex max-w-3xl flex-col items-start gap-6">
     <h1 className="section-heading">Akses akun belum tersedia</h1>
     <p>Layanan sedang terganggu atau akses akun dibatasi. Coba lagi atau hubungi Atlas. Dashboard tidak dibuka tanpa pemeriksaan server.</p>
-    <a href="" className="underline">Coba muat ulang</a><LogoutButton />
+    <a href="" className="underline">Coba muat ulang</a>{showLogout && (!isUserPath(pathname) || setupAccount) && <LogoutButton />}
   </main>
 }

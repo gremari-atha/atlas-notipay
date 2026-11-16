@@ -1,10 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
-import { AdminLogout, AdminUnavailable } from "@/components/admin"
+import { AdminUnavailable } from "@/components/admin"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { readAdmin } from "@/lib/admin"
 import { restrictionLabels } from "@/lib/account-restriction"
-import { AdminNavigation, PlatformOverview } from "@/components/admin-operations"
+import { PlatformOverview } from "@/components/admin-operations"
 
 export const Route = createFileRoute("/admin")({
   loader: async () => {
@@ -26,9 +26,7 @@ function Dashboard() {
   return <main id="main" className="page-section flex flex-col gap-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Satu Admin penuh.</p></div>
-      <AdminLogout />
     </div>
-    <AdminNavigation />
     <PlatformOverview summary={dashboard.summary} />
     <Card>
       <CardHeader><CardTitle>Keadaan autentikasi</CardTitle><CardDescription>Token tidak dikirim ulang pada operasi dashboard. Sesi tidak diperpanjang oleh aktivitas.</CardDescription></CardHeader>

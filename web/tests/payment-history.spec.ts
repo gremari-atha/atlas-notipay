@@ -12,7 +12,7 @@ test("history searches duplicate references, pages without creating payments, an
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
   expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Historis", code: "history", provider: "shopeepay", provider_token: "private-history-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
   await page.goto("/dashboard")
-  await page.getByRole("link", { name: "Riwayat transaksi", exact: true }).click()
+  await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Transaksi", exact: true }).click()
   await expect(page.getByText("Belum ada transaksi", { exact: true })).toBeVisible()
   const originals = []
   for (let i = 0; i < 12; i++) {

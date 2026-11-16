@@ -5,7 +5,8 @@
 Halaman `/pay/*` menggunakan shell pembayaran mandiri, termasuk ketika pembuka
 memiliki sesi Pengguna/Admin. Identitas Atlas tidak menjadi tautan; shell tidak
 memasang provider notifikasi dashboard atau meminta tarif marketing. Halaman lain
-tetap menggunakan shell lama (perubahan navigasi/dashboard ada pada tiket 30–32).
+memakai [shell sesuai konteks](navigation.md) sejak tiket 30; penyederhanaan isi
+dashboard dilanjutkan pada tiket 31/32.
 
 Total pembayaran, Merchant, QRIS, satu status, dan sisa waktu menjadi informasi
 primer. Detail pembayaran dan Butuh bantuan menggunakan disclosure Base UI yang

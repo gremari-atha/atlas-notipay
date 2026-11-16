@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { AccountUnavailable } from "@/components/account"
 import { CreditPurchases } from "@/components/credit-purchase"
 import { readPurchases } from "@/lib/credit-purchase"
@@ -15,5 +15,5 @@ export const Route = createFileRoute("/kredit")({
 
 function Page() {
   const { user } = Route.useRouteContext()
-  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><Link to="/dashboard" className="underline">Dashboard</Link><h1 className="section-heading">Pembelian Kredit</h1><CreditPurchases owner={user.id} initial={Route.useLoaderData()} /></main>
+  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6"><h1 className="section-heading">Pembelian Kredit</h1><CreditPurchases owner={user.id} initial={Route.useLoaderData()} /></main>
 }

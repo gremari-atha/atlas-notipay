@@ -33,6 +33,11 @@ Buka **http://localhost:8080**. Hanya Caddy yang mempublikasikan port. Lima serv
 
 ## Akun email dan pengiriman verifikasi
 
+Navigasi memakai [shell sesuai konteks halaman](docs/navigation.md): marketing,
+autentikasi/onboarding, Pengguna, Admin, dan checkout terpisah. CTA landing mengikuti
+sesi server serta langkah verifikasi/penyiapan; sidebar Pengguna/Admin tetap hadir
+di halaman turunan dengan panel navigasi mobile dan lokasi logout konsisten.
+
 Set `APP_ORIGIN` persis sesuai origin browser, termasuk skema dan port (`http://localhost:8080` pada demo). Pada produksi gunakan `https://domain-anda`: cookie otomatis `Secure`. Cookie selalu host-only, `HttpOnly`, `Path=/`, `SameSite=Lax`, maksimal 7 hari tanpa sliding expiry. Semua POST akun memerlukan header `Origin` yang cocok; header proxy/Host tidak menentukan origin tepercaya.
 
 Isi `RESEND_API_KEY` dan `RESEND_FROM` dengan pengirim/domain yang sudah diverifikasi di Resend. API memiliki akses keluar untuk HTTPS Resend; database tetap di network internal. `RESEND_API_URL` biasanya kosong, memakai `https://api.resend.com/emails`; override hanya untuk transport yang dikendalikan operator/harness. Jangan menyalin fixture key ke deployment.

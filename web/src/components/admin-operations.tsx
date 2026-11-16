@@ -11,12 +11,6 @@ import type { AdminDashboard } from "@/lib/admin"
 import type { Batch } from "@/lib/admin-credit-batch"
 import { PrunedWebhookNotice } from "@/components/webhook-history"
 
-export function AdminNavigation() {
-  return <nav aria-label="Fitur Admin" className="flex flex-wrap gap-4">
-    {[["/admin", "Ringkasan"], ["/admin/transaksi", "Transaksi"], ["/admin/operasional", "Operasional"], ["/admin/audit", "Audit terpadu"], ["/admin/pengguna", "Pengguna dan pembatasan akun"], ["/admin/merchant-atlas", "Konfigurasi Merchant Atlas"], ["/admin/kredit", "Pemberian Kredit"], ["/admin/kredit-massal", "Pemberian Kredit massal"], ["/admin/penyesuaian-kredit", "Penyesuaian Kredit"], ["/admin/pengaturan", "Pengaturan global"]].map(([href, text]) => <a key={href} href={href} className="underline">{text}</a>)}
-  </nav>
-}
-
 export function PlatformOverview({ summary: s }: { summary: PlatformSummary }) {
   return <section aria-labelledby="platform-summary" className="flex flex-col gap-4">
     <h2 id="platform-summary" className="font-heading text-xl font-semibold">Ringkasan platform</h2>

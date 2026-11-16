@@ -22,6 +22,9 @@ test("Google identity receives one bonus, completes onboarding and returns to it
   test.skip(!process.env.TEST_GOOGLE_URL, "Requires controlled, signed Google fixture; not a live test")
   const email = `google.${randomBytes(8).toString("hex")}+shop@example.test`
   await googleLogin(page, email)
+  await page.goto("/")
+  await expect(page.getByRole("main").getByRole("link", { name: "Lanjutkan penyiapan", exact: true })).toHaveAttribute("href", "/onboarding")
+  await page.getByRole("main").getByRole("link", { name: "Lanjutkan penyiapan", exact: true }).click()
   await expect(page.getByTestId("credit-balance")).toHaveText("1.000 Kredit")
   const second = await browser.newContext()
   const otherPage = await second.newPage()
@@ -45,6 +48,8 @@ test("Google identity receives one bonus, completes onboarding and returns to it
     await otherPage.reload()
     await expect(otherPage).toHaveURL(/\/dashboard$/)
     await googleLogin(page, email, "/dashboard")
+    await page.goto("/")
+    await expect(page.getByRole("main").getByRole("link", { name: "Dashboard", exact: true })).toHaveAttribute("href", "/dashboard")
     const credits = (await (await page.request.get("/api/v1/credits")).json()).data
     expect(credits.balance).toBe(1000)
     expect(credits.entries).toHaveLength(1)

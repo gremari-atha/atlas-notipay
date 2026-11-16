@@ -14,6 +14,7 @@
   --popover: var(--card);
   --popover-foreground: var(--foreground);
   --primary: light-dark(oklch(0.49 0.11 215), oklch(0.81 0.14 215));
+  --primary-hover: light-dark(oklch(0.44 0.10 215), oklch(0.75 0.13 215));
   --primary-foreground: light-dark(oklch(1 0 0), oklch(0.148 0.004 228.8));
   --secondary: light-dark(oklch(0.96 0.015 210), oklch(0.274 0.015 215));
   --secondary-foreground: var(--foreground);
@@ -26,11 +27,15 @@
   --input: var(--border);
   --ring: var(--primary);
   --radius: 0.75rem;
+  --workspace-columns: 15rem minmax(0, 1fr);
 }
 .light { color-scheme: light; }
 .dark { color-scheme: dark; }
 
 @theme inline {
+  --container-workspace: 100rem;
+  --spacing-app-header: 4.5rem;
+  --spacing-workspace-height: calc(100dvh - var(--spacing-app-header));
   --font-sans: "Inter Variable", sans-serif;
   --font-heading: "Montserrat Variable", sans-serif;
   --color-background: var(--background);
@@ -40,6 +45,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -71,6 +77,15 @@
 }
 
 @layer components {
+  .app-header { @apply flex flex-wrap items-center justify-between gap-4 border-b bg-background px-5 py-4 sm:px-8 lg:h-app-header; }
+  .app-workspace { @apply mx-auto grid max-w-workspace; @variant lg { grid-template-columns: var(--workspace-columns); } }
+  .app-sidebar { @apply sticky top-0 h-workspace-height gap-6 p-5; }
+  .app-content { @apply min-w-0; }
+  .app-content > .page-section { @apply mx-0 w-full py-8; }
+  .app-nav-link { @apply flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium; }
+  .auth-shell { @apply min-h-dvh bg-muted/30; }
+  .auth-shell > .page-section { @apply w-full max-w-lg py-8; }
+  .auth-setup > .page-section { @apply max-w-2xl; }
   .page-section { @apply mx-auto max-w-6xl px-5 py-14 sm:px-8; }
   .section-heading { @apply mt-3 text-3xl leading-tight font-bold tracking-tight; }
   .eyebrow { @apply text-xs font-semibold tracking-widest text-primary; }

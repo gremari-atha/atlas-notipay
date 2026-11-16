@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { AccountUnavailable } from "@/components/account"
 import { APIKeyManagement } from "@/components/api-key"
 import { readAPIKeys } from "@/lib/api-key"
@@ -15,7 +15,6 @@ export const Route = createFileRoute("/api-key")({
 function APIKeyPage() {
   const keys = Route.useLoaderData()
   return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
-    <nav aria-label="Pengelolaan"><Link to="/dashboard">Dashboard</Link></nav>
     <h1 className="section-heading">API key</h1>
     <APIKeyManagement initialKeys={keys} />
   </main>

@@ -50,15 +50,15 @@ function Onboarding() {
     { name: "unique_code_min", label: "Minimum Kode unik", help: "Batas inklusif, bilangan bulat paling kecil 0.", value: "0", numeric: true, required: true },
     { name: "unique_code_max", label: "Maksimum Kode unik", help: "Batas inklusif, setidaknya sebesar minimum; boleh sama.", value: "999", numeric: true, required: true },
     { name: "whatsapp", label: "WhatsApp", help: "Kontak usaha untuk Pembayar. Gunakan +628… atau nomor lokal 08….", type: "tel", required: true },
-    { name: "webhook_url", label: "URL webhook (opsional)", help: "URL HTTP/HTTPS tanpa kredensial atau fragmen. Boleh kosong; pengiriman webhook belum tersedia.", type: "url", max: 2048 },
+    { name: "webhook_url", label: "URL webhook (opsional)", help: "Alamat HTTP/HTTPS penerima pembaruan pembayaran. Dapat diatur nanti.", type: "url", max: 2048 },
   ]
   return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
     <div className="flex flex-col gap-3">
-      <p className="eyebrow">EMAIL TERVERIFIKASI · MERCHANT PERTAMA</p><h1 className="section-heading">Siapkan Merchant pertama</h1>
+      <p className="eyebrow">PENYIAPAN AKUN</p><h1 className="section-heading">Siapkan Merchant pertama</h1>
       <p className="break-all">{user.email}</p>
       <p>Saldo layanan Anda: <strong data-testid="credit-balance">{user.credit_balance.toLocaleString("id-ID")} Kredit</strong>.</p>
     </div>
-    <Alert><AlertTitle>Cukup simpan konfigurasi yang valid</AlertTitle><AlertDescription>Tidak ada panggilan Shopee atau pembayaran percobaan. Gunakan QRIS khusus Atlas: integrasi provider tidak resmi dan pencocokan bukan bukti resmi keterkaitan invoice. Draf hanya ada di halaman ini, tidak disinkronkan ke browser lain.</AlertDescription></Alert>
+    <Alert><AlertTitle>Gunakan QRIS khusus Atlas</AlertTitle><AlertDescription>Simpan konfigurasi terlebih dahulu, lalu uji pembayaran secara terkontrol. Penyimpanan belum menguji Koneksi provider atau kepemilikan QRIS.</AlertDescription></Alert>
     <Card>
       <CardHeader><CardTitle>Konfigurasi penerimaan</CardTitle><CardDescription>Provider awal: ShopeePay. Kolom opsional ditandai; kolom lain wajib diisi.</CardDescription></CardHeader>
       <CardContent>

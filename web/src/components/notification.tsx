@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { notificationRequest, type NotificationPage } from "@/lib/notification"
+import { isUserPath } from "@/lib/navigation"
 
 const NotificationContext = createContext<{ active: boolean; count: number | null; setCount: (count: number | null) => void }>({ active: false, count: null, setCount: () => {} })
 
@@ -30,9 +31,9 @@ function useVisibleRefresh(refresh: (signal: AbortSignal) => Promise<void>, enab
   }, [refresh, enabled])
 }
 
-export function NotificationProvider({ children }: { children: ReactNode }) {
+export function NotificationProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
   const pathname = useLocation({ select: location => location.pathname })
-  const active = /^\/(dashboard|merchant|koneksi|kredit|api-key|akun|transaksi|notifikasi)(\/|$)/.test(pathname)
+  const active = enabled && isUserPath(pathname)
   const [count, setCount] = useState<number | null>(null)
   useEffect(() => { if (!active) setCount(null) }, [active])
   const refresh = useCallback(async (signal: AbortSignal) => {

@@ -1,6 +1,34 @@
 import { expect, test } from "@playwright/test"
 test.use({ trace: "off" })
 
+test("session outage stays unknown in SSR and does not redirect login or expose private pages", async ({ browser }) => {
+  test.setTimeout(90000)
+  for (const javaScriptEnabled of [false, true]) {
+    const context = await browser.newContext({ javaScriptEnabled })
+    await context.addCookies([{ name: "atlas_session", value: process.env.TEST_CHECKOUT_SESSION!, url: process.env.TEST_ORIGIN! }])
+    const page = await context.newPage()
+    await page.goto(process.env.TEST_ORIGIN!)
+    await expect(page.getByRole("main").getByText("Sesi belum dapat diperiksa.", { exact: true })).toBeVisible()
+    await expect(page.getByRole("link", { name: /^(Masuk|Daftar|Dashboard)$/ })).toHaveCount(0)
+    if (javaScriptEnabled) {
+      await page.getByRole("main").getByRole("button", { name: "Coba periksa sesi", exact: true }).click()
+      await expect(page.getByRole("main").getByText("Sesi belum dapat diperiksa.", { exact: true })).toBeVisible()
+    }
+    await page.goto(`${process.env.TEST_ORIGIN}/masuk`)
+    await expect(page).toHaveURL(/\/masuk$/)
+    await expect(page.getByRole("heading", { name: "Akses akun belum tersedia", exact: true })).toBeVisible()
+    await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0)
+    await page.goto(`${process.env.TEST_ORIGIN}/dashboard`)
+    await expect(page.getByRole("heading", { name: "Akses akun belum tersedia", exact: true })).toBeVisible()
+    await expect(page.getByTestId("summary-active")).toHaveCount(0)
+    await context.addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: process.env.TEST_ORIGIN! }])
+    await page.goto(`${process.env.TEST_ORIGIN}/admin/transaksi`)
+    await expect(page.getByRole("heading", { name: "Akses Admin belum tersedia", exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Keluar Admin", exact: true })).toHaveCount(1)
+    await context.close()
+  }
+})
+
 test("checkout service errors keep payment-only actions for guests and signed-in accounts", async ({ page, context }, info) => {
   test.skip(!process.env.TEST_PAYMENT_URL || !process.env.TEST_GRANT_ADMIN_SESSION, "Requires checkout fixtures")
   for (const role of ["guest", "user", "admin"]) {
