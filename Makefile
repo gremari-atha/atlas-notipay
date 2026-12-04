@@ -1,4 +1,4 @@
-.PHONY: check test test-http test-provider test-browser test-capacity-fixture test-capacity up down
+.PHONY: check test test-deployment test-http test-provider test-browser test-capacity-fixture test-capacity up down
 
 # HTTP tests provision isolated PostgreSQL containers and race-enabled binaries.
 # Go's ten-minute package default can terminate this growing integration suite.
@@ -14,6 +14,9 @@ test-http:
 test-provider:
 	go test -race ./internal/shopeepaycontract ./internal/provider/shopeepay -count=1
 
+test-deployment:
+	node --test tests/deployment.test.mjs
+
 test-browser:
 	node web/scripts/test-stack.mjs
 
@@ -24,7 +27,7 @@ test-capacity-fixture:
 test-capacity: test-capacity-fixture
 	node tests/capacity/run.mjs
 
-test: check test-capacity-fixture test-http test-browser
+test: check test-deployment test-capacity-fixture test-http test-browser
 
 up:
 	docker compose up --build --detach --wait
