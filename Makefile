@@ -1,4 +1,4 @@
-.PHONY: check test test-deployment test-http test-provider test-browser test-capacity-fixture test-capacity up down
+.PHONY: check test test-deployment test-deployment-smoke test-http test-provider test-browser test-capacity-fixture test-capacity up down
 
 # HTTP tests provision isolated PostgreSQL containers and race-enabled binaries.
 # Go's ten-minute package default can terminate this growing integration suite.
@@ -16,6 +16,10 @@ test-provider:
 
 test-deployment:
 	node --test tests/deployment.test.mjs
+
+# Opt-in: disposable real Traefik and external-DB simulation, never live servers.
+test-deployment-smoke:
+	node tests/deployment-smoke.mjs
 
 test-browser:
 	node web/scripts/test-stack.mjs

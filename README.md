@@ -4,6 +4,10 @@ Panduan: [jalankan lokal](docs/menjalankan-lokal.md) ·
 [deploy server melalui GHCR](docs/deploy-ghcr.md) ·
 [integrasi aplikasi](docs/integrasi-aplikasi.md).
 
+Produksi memakai Traefik yang sudah ada di runner dan PostgreSQL pada server
+database melalui IP private (`compose.production.yaml`). Compose lokal di bawah
+tetap mandiri dengan Caddy dan PostgreSQL lokal; jangan menggabungkan kedua file.
+
 Fondasi tiket [01](.scratch/atlas-notipay/issues/01-landing-dan-deployment.md), identitas email tiket [03](.scratch/atlas-notipay/issues/03-identitas-email-dan-bonus.md), onboarding Merchant tiket [04](.scratch/atlas-notipay/issues/04-onboarding-merchant-pertama.md), login Google tiket [05](.scratch/atlas-notipay/issues/05-login-google.md), pemulihan password tiket [06](.scratch/atlas-notipay/issues/06-pemulihan-password-dan-akun.md), autentikasi Admin tiket [07](.scratch/atlas-notipay/issues/07-autentikasi-admin-dan-totp.md), dan payment link/expiry tiket [08](.scratch/atlas-notipay/issues/08-payment-link-dan-expiry.md).
 
 Landing, akun, onboarding, dashboard, serta payment link berjalan dengan TanStack Start SSR dan HTTP Go. Tarif, Merchant, saldo, dan riwayat **bukan konstanta frontend**: PostgreSQL 18 → HTTP Go → SSR/browser. Bonus verifikasi 1.000 Kredit diposting tepat sekali. Tiket [09](.scratch/atlas-notipay/issues/09-pencocokan-dan-biaya-tepat-sekali.md) menambahkan settlement/biaya atomik; tiket [10](.scratch/atlas-notipay/issues/10-pembayaran-shopeepay-nyata.md) memasang adapter HTTP ShopeePay berdasarkan kontrak terbatas. **Pengguna melaporkan uji pembayaran/pencocokan live terbatas lulus pada 2026-11-16**, termasuk dua bank/e-wallet; [catatan hasil dan panduan](docs/shopeepay-testing.md) menjelaskan cakupan serta hal yang belum dilaporkan. Ini bukan sertifikasi seluruh aplikasi atau kesiapan produksi menyeluruh. Tidak ada bypass onboarding atau endpoint paksa sukses.

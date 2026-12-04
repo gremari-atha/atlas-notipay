@@ -1,220 +1,252 @@
-# Deploy server menggunakan image GHCR
+# Deploy GHCR: runner Traefik dan PostgreSQL di server terpisah
 
-Alurnya mengikuti pola `atlas-dashboard`: **push GitHub → GitHub Actions build
-image → publish GHCR → server pull image → Docker Compose menjalankan aplikasi**.
-Server tidak memerlukan Go, Node.js, source aplikasi, atau proses build.
+Alurnya tetap **push GitHub → GitHub Actions build/publish GHCR → runner pull
+image → Docker Compose**. Tidak ada build aplikasi di server.
 
-Panduan ini memakai satu server dengan Caddy sebagai pengelola HTTPS. Untuk
-pengembangan di komputer sendiri, gunakan [panduan lokal](menjalankan-lokal.md).
+Produksi mengikuti pola `atlas-infra/atlasrunner/docker-compose.yml`: Traefik
+yang **sudah berjalan** menangani domain, HTTPS, dan routing. Database Notipay
+ada pada server PostgreSQL terpisah yang diakses melalui jaringan private.
+Compose lokal tetap menggunakan Caddy dan PostgreSQL lokal; lihat
+[panduan lokal](menjalankan-lokal.md).
 
-## 1. File dan image yang digunakan
+```text
+Server runner
+  Internet → Traefik yang sudah ada
+               ├─ /api dan /api/* → api:8080
+               └─ path lainnya   → web:3000
+                                      ↓ SSR melalui network app
+                                    api
+  worker → provider / webhook
+  api dan worker → IP private server database → PostgreSQL / database notipay
+```
+
+## 1. File, image, dan batas deployment
 
 | File | Peran |
 | --- | --- |
-| [`.github/workflows/build-push.yml`](../.github/workflows/build-push.yml) | Validasi kontrak deployment, build dan publish dua image ke GHCR. |
-| [`compose.production.yaml`](../compose.production.yaml) | Stack server **standalone**, tanpa `build:`. Jangan digabung dengan Compose lokal. |
-| [`.env.production.example`](../.env.production.example) | Template konfigurasi server; salin menjadi `.env.production` yang tidak di-commit. |
-| [`Caddyfile`](../Caddyfile) | Routing satu origin: `/api` ke Go, halaman/aset ke web. |
+| [Workflow GHCR](../.github/workflows/build-push.yml) | Validasi konfigurasi deployment, build dan publish dua image. |
+| [`compose.production.yaml`](../compose.production.yaml) | **Standalone**, hanya `web`, `api`, dan `worker`; tanpa `build:`, Caddy, PostgreSQL lokal, atau port host. |
+| [`.env.production.example`](../.env.production.example) | Template konfigurasi; salin menjadi `.env.production` yang tidak di-commit. |
 
-Image yang diterbitkan:
+Image Linux **amd64/arm64**:
 
 ```text
 ghcr.io/gremari-atha/atlas-notipay-api:TAG
 ghcr.io/gremari-atha/atlas-notipay-web:TAG
 ```
 
-API dan worker memakai **image `-api` yang sama** dengan command berbeda (`api`
-dan `worker`). Web memakai image `-web`. PostgreSQL dan Caddy memakai image
-upstream yang versinya dikunci di Compose. Image aplikasi mendukung
-**Linux amd64 dan arm64**; build multi-arsitektur dapat memerlukan waktu lebih lama.
+API dan worker memakai image `-api` yang sama dengan command `api`/`worker`.
+Image web mendengarkan port **3000**, bukan port 80 seperti beberapa aplikasi
+Atlas lain. Tidak perlu menyalin `Caddyfile` ke runner.
 
-### Trigger dan tag
+### Tag dan publikasi
 
-- Push ke `main`: publish `sha-<commit SHA lengkap 40 karakter>` dan `latest`.
-- Push tag SemVer, misalnya `v1.0.0`: publish `1.0.0` dan tag SHA; bukan
-  memperbarui `latest`.
-- **Run workflow** manual: build ref yang dipilih, publish tag SHA; `latest`
-  hanya diperbarui jika ref tersebut `main`.
+- Push `main`: tag `sha-<SHA lengkap 40 karakter>` dan `latest`.
+- Push tag SemVer `v1.0.0`: tag `1.0.0` dan SHA, tidak mengubah `latest`.
+- Run workflow manual: tag SHA; `latest` hanya ketika ref adalah `main`.
 
-Untuk server, **gunakan tag SHA dari satu workflow yang seluruh job-nya sukses**
-agar API, worker, dan web mengambil versi yang sama. Contoh bentuk konfigurasi:
+**Gunakan satu tag SHA dari workflow yang seluruh job-nya sukses** untuk API,
+worker, dan web. Dua image tidak dipublish secara atomik. `latest` dapat bergeser;
+tag SHA pun bisa ditimpa ketika build dijalankan ulang. Catat digest jika perlu
+audit artefak yang lebih ketat. Build multi-arsitektur dapat memerlukan waktu.
 
-```dotenv
-IMAGE_TAG=sha-<GANTI_DENGAN_COMMIT_SHA_40_KARAKTER>
-```
+Workflow memvalidasi konfigurasi dan build (termasuk typecheck web), bukan seluruh
+suite integrasi/browser atau sertifikasi kesiapan produksi. HTTPS, email,
+provider, webhook, monitoring, dan pemulihan tetap perlu diuji pada deployment.
 
-Jangan menyalin placeholder tersebut tanpa menggantinya. Ambil SHA lengkap dari
-commit workflow atau `git rev-parse HEAD` pada checkout commit terkait.
-Tag `latest` tersedia untuk kemudahan, bukan pilihan yang disarankan untuk
-deployment terkontrol. Tag GHCR bisa ditimpa jika workflow dijalankan ulang;
-tag SHA bukan jaminan kriptografis image immutable. Catat digest hasil publish
-jika membutuhkan audit artefak yang lebih ketat.
+## 2. Penyiapan GitHub dan akses GHCR
 
-Publikasi dua image tidak atomik: salah satu job bisa sukses ketika yang lain
-gagal. **Jangan deploy hanya karena salah satu package/tag sudah terlihat.**
+Repository: **https://github.com/gremari-atha/atlas-notipay**.
 
-## 2. Penyiapan GitHub (sekali di awal)
+1. Pastikan Actions aktif pada **Settings → Actions → General**, termasuk action
+   Docker yang digunakan workflow.
+2. Push perubahan, lalu tunggu **Actions → Build and Push Docker Images** sukses
+   untuk validasi dan kedua image.
+3. Periksa `atlas-notipay-api` serta `atlas-notipay-web` di
+   [Packages pemilik](https://github.com/gremari-atha?tab=packages).
 
-Repository tujuan: **https://github.com/gremari-atha/atlas-notipay**.
+Publish menggunakan `GITHUB_TOKEN` otomatis dengan `contents: read` dan
+`packages: write`. **Tidak perlu secret aplikasi atau PAT khusus CI.** Jika
+publish ditolak, periksa kebijakan organisasi dan **Manage Actions access** pada
+package yang sebelumnya dibuat di luar workflow repository ini.
 
-Remote dari komputer pengembangan, jika belum ada:
+Package baru biasanya private. Untuk pull dari server pilih salah satu:
 
-```sh
-git remote add origin https://github.com/gremari-atha/atlas-notipay.git
-```
+- **Private:** login GHCR menggunakan akun yang memiliki akses package, dengan
+  PAT **classic** `read:packages`; otorisasi SSO bila diwajibkan organisasi.
+- **Public:** pemilik mengubah visibility **kedua package** melalui Package
+  settings. Setelah itu pull tidak membutuhkan login. Ini mempublikasikan image
+  aplikasi; visibility repository tidak otomatis mengubah visibility package.
 
-Jika `origin` sudah ada, periksa `git remote -v` terlebih dahulu; jangan menimpa
-remote atau melakukan force-push tanpa memeriksa riwayat repository.
+Jangan kirim token ke chat atau menaruhnya pada source/`.env.production`.
 
-### Aktifkan workflow dan izin package
+## 3. Persiapan infrastruktur
 
-1. Buka repository → **Settings → Actions → General**. Pastikan GitHub Actions
-   diizinkan, termasuk action `actions/checkout` dan action Docker yang dipakai
-   workflow. Pembatasan organisasi dapat memerlukan bantuan pemilik organisasi.
-2. Workflow meminta izin `contents: read` dan `packages: write` untuk job publish.
-   Token **`GITHUB_TOKEN` sudah disediakan otomatis oleh GitHub Actions**;
-   tidak perlu membuat secret bernama itu atau PAT khusus CI.
-3. Push `main`, lalu buka tab **Actions → Build and Push Docker Images**.
-   Tunggu job validasi dan **kedua** job build/push berhasil.
-4. Periksa package `atlas-notipay-api` dan `atlas-notipay-web` di
-   [halaman Packages pemilik](https://github.com/gremari-atha?tab=packages).
-   Label source image menghubungkannya dengan repository.
+### Runner
 
-Tidak ada secret database, `ADMIN_TOKEN`, key Resend/Google, atau kunci enkripsi
-yang perlu diberikan kepada workflow. Seluruh konfigurasi aplikasi masuk saat
-runtime di server, bukan build argument atau isi image.
+- Linux amd64/arm64 dengan Docker Engine dan Compose yang mendukung `up --wait`.
+- Traefik Docker provider sudah berjalan dengan network **`traefik-public`**,
+  entrypoint **`web`/`websecure`**, dan resolver **`myresolver`**, sesuai contoh
+  `atlasrunner`. Semuanya dapat diubah melalui environment.
+- Domain aplikasi mengarah ke runner. A/AAAA harus sesuai konektivitas server.
+  TCP 80/443 tetap milik Traefik yang ada; Notipay tidak mengikat port host baru.
+- Akses keluar ke GHCR, DNS, database private, Resend/Google bila dipakai,
+  ShopeePay, serta receiver webhook. Jam server harus tersinkronisasi.
 
-Jika publish mendapat `permission_denied: write_package`, periksa izin Actions
-dan, jika package sudah pernah dibuat dari tempat lain, **Package settings →
-Manage Actions access** untuk repository ini. Nama menu dapat berbeda mengikuti
-kebijakan akun/organisasi; jangan memperluas akses melebihi kebutuhan.
-
-### Pilih akses pull server: private atau public
-
-**Private (default awal package baru):** server login GHCR menggunakan akun yang
-punya akses package dan personal access token **classic** dengan `read:packages`.
-Jika organisasi memakai SSO, otorisasi token untuk organisasi tersebut juga.
-Token pull ini terpisah dari `GITHUB_TOKEN` CI dan tidak perlu izin write.
-
-**Public (opsional):** pemilik mengubah visibility **kedua package** melalui
-Package settings → Change visibility → Public. Image public dapat di-pull tanpa
-login. **Ini mempublikasikan artefak aplikasi**, jadi lakukan hanya jika memang
-diinginkan; visibility repository tidak otomatis membuat package public.
-
-Jangan mengirim token melalui chat atau memasukkannya ke `.env.production`.
-
-## 3. Persiapan server
-
-Siapkan:
-
-- Server Linux amd64/arm64 dengan Docker Engine dan plugin Docker Compose yang
-  mendukung `up --wait`. Untuk instalasi, ikuti
-  [dokumentasi Docker Engine](https://docs.docker.com/engine/install/).
-- Domain asli, misalnya `pay.domain-anda.id`, dengan record A/AAAA yang mengarah
-  ke server. Jangan memasang AAAA jika jalur IPv6 server belum berfungsi.
-- Akses masuk TCP **80 dan 443**, serta SSH sesuai kebutuhan. Pastikan keduanya
-  belum digunakan reverse proxy lain. Periksa aturan firewall/provider dan
-  publikasi port Docker, bukan hanya firewall host.
-- Akses keluar HTTPS/DNS untuk GHCR, registry upstream, penerbit sertifikat,
-  Resend/Google (jika digunakan), ShopeePay, dan receiver webhook.
-- Jam server tersinkronisasi untuk TOTP, autentikasi, dan verifikasi webhook.
-- Penyimpanan persisten serta backup off-server untuk database dan key enkripsi.
-
-Panduan ini mengasumsikan Caddy mengakhiri TLS langsung pada server. Jika server
-sudah memakai Traefik/Nginx atau layanan proxy lain, jangan jalankan dua proxy
-pada port yang sama; rencanakan routing/TLS dan jaringan terlebih dahulu.
-
-### Salin file deployment
-
-Pada komputer pengembangan, pilih **commit yang workflow-nya sudah sukses**:
+Periksa network yang sudah dipakai Traefik, **bukan membuat network baru secara
+asal dengan nama serupa**:
 
 ```sh
-git rev-parse HEAD
+docker network inspect traefik-public
 ```
 
-Pada server, sebagai pengguna deployment:
+Network tersebut harus berada pada Docker daemon runner yang sama, terhubung ke
+Traefik, dan bukan network `internal: true` yang memblokir koneksi keluar.
+Jika Traefik memakai constraint provider, pastikan container Notipay diizinkan.
+Tidak ada perubahan otomatis pada stack `atlas-infra` atau Traefik Anda.
+
+### Server database
+
+Gunakan **database serta role khusus Notipay**, walaupun PostgreSQL-nya satu
+server dengan Atlas API. **Jangan menggunakan database/schema Atlas API yang
+sudah ada.** Migrasi Notipay membuat tabelnya sendiri pada schema `public`.
+Versi yang dipakai dan diuji stack lokal adalah PostgreSQL 18; validasi dahulu
+jika server database menggunakan versi berbeda.
+
+Prasyarat operator database:
+
+1. Buat role login `notipay` yang bukan superuser dan database `notipay` milik role
+   tersebut. Role harus dapat membuat/mengubah schema/tabel untuk migrasi.
+   Contoh pada sesi `psql` administrator, **hanya jika belum ada**:
+
+   ```sql
+   CREATE ROLE notipay LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   \password notipay
+   CREATE DATABASE notipay OWNER notipay;
+   ```
+
+   `\password` meminta password secara interaktif; jangan menaruh password dalam
+   SQL yang direkam atau history. Ikuti kebijakan akses dan autentikasi server.
+2. PostgreSQL mendengarkan alamat private melalui `listen_addresses`. Jika ada
+   container PostgreSQL pada server DB, publikasi port/firewall juga harus
+   memungkinkan akses dari runner private, bukan hanya loopback server DB.
+3. Izinkan database/role tersebut melalui `pg_hba.conf` untuk sumber koneksi
+   runner yang benar. Dengan TLS, bentuk rule misalnya
+   `hostssl notipay notipay <IP_PRIVATE_RUNNER>/32 scram-sha-256`; ini template,
+   bukan baris yang bisa ditempel tanpa mengganti alamat. Sesuaikan urutan rule.
+4. Firewall/security group hanya mengizinkan port PostgreSQL dari sumber private
+   yang diperlukan; **jangan membuka 5432 ke internet**.
+5. Siapkan backup/restore, kapasitas, dan pemantauan di server DB. Satu API memakai
+   pool maksimum 10 koneksi dan worker 4; CLI/migrasi dapat menambah koneksi.
+
+Dengan Docker bridge biasa, trafik keluar umumnya di-SNAT menjadi IP runner;
+konfigurasi jaringan lain dapat berbeda. Periksa sumber yang benar-benar
+terlihat pada server DB, jangan berasumsi IP container harus masuk `pg_hba.conf`.
+
+### Mengapa akses IP private tetap bisa berjalan?
+
+- `web` dan `api` terhubung ke network external Traefik serta network `app`
+  khusus stack (`internal: true`). Traefik mengakses port container secara langsung.
+- API keluar ke database melalui network Traefik yang mempunyai jalur keluar.
+- `worker` **tidak masuk network Traefik**. Ia memakai network bridge `egress`
+  biasa untuk mengakses database private, provider, dan webhook.
+- Network `app` hanya untuk komunikasi internal. SSR memakai alias
+  `notipay-api-internal`, bukan nama generik `api` yang bisa bentrok dengan stack
+  lain pada network Traefik bersama.
+
+`external: true` berarti network dikelola di luar Compose, **bukan berarti IP
+database harus public**. Tidak perlu `network_mode: host` atau publikasi port
+database pada runner. Jalur host, IP forwarding/NAT Docker, dan firewall tetap
+harus berfungsi. Pastikan subnet Docker pada network Traefik/egress **tidak
+tumpang tindih dengan subnet private server database**; konflik route tidak
+bisa diperbaiki hanya dengan menambah label Traefik.
+
+## 4. Salin file dan isi konfigurasi
+
+Pilih commit yang workflow-nya sudah sukses; ambil SHA lengkap di komputer
+pengembangan dengan `git rev-parse HEAD`. Pada runner:
 
 ```sh
 mkdir -p ~/atlas-notipay
 chmod 700 ~/atlas-notipay
 ```
 
-Dari root repository pada komputer pengembangan, salin tiga file ke server
-(ganti `deploy@SERVER` dengan tujuan SSH Anda):
+Dari root repository komputer pengembangan (ganti tujuan SSH):
 
 ```sh
-scp compose.production.yaml Caddyfile .env.production.example deploy@SERVER:~/atlas-notipay/
+scp compose.production.yaml .env.production.example deploy@RUNNER:~/atlas-notipay/
 ```
 
-Setelah itu jalankan perintah server berikut dari `~/atlas-notipay`:
+Pada runner, hanya untuk setup baru:
 
 ```sh
 cd ~/atlas-notipay
-```
-
-Tidak wajib clone repository di server. Pada pembaruan berikutnya, ambil file
-deployment dari commit yang sama dengan versi image; jangan selalu mengambil
-file `main` terbaru untuk menjalankan image lama.
-
-## 4. Konfigurasi server
-
-**Hanya pada setup baru**, salin template:
-
-```sh
 cp .env.production.example .env.production
 chmod 600 .env.production
 ```
 
-Jangan menimpa file environment deployment yang sudah ada. Buat secret
-**masing-masing dengan pemanggilan generator tersendiri**:
-
-```sh
-openssl rand -hex 32
-```
-
-Jalankan terpisah untuk password database, kunci enkripsi, dan token Admin jika
-dipakai. Isi `.env.production` menggunakan editor tepercaya:
+Jangan menimpa environment yang sudah ada. Tidak perlu clone source di server.
+Gunakan file deployment dari versi yang sesuai image, bukan sembarang `main`
+terbaru. Isi template menggunakan editor tepercaya:
 
 | Variabel | Nilai |
 | --- | --- |
 | `IMAGE_PREFIX` | `ghcr.io/gremari-atha/atlas-notipay`. |
-| `IMAGE_TAG` | `sha-` diikuti SHA lengkap workflow yang sukses, atau tag rilis seperti `1.0.0`. |
-| `COMPOSE_PROJECT_NAME` | Default `atlas-notipay`; pertahankan untuk seluruh umur deployment agar volume tetap sama. |
-| `POSTGRES_PASSWORD` | Secret URL-safe tersendiri; hasil hex generator aman. |
-| `SECRETS_ENCRYPTION_KEY` | Secret persisten tersendiri, tepat 64 karakter hex. |
-| `SITE_ADDRESS` | Hostname sebenarnya tanpa skema/path, misalnya `pay.domain-anda.id`. |
-| `APP_ORIGIN` | Origin HTTPS persis, misalnya `https://pay.domain-anda.id`, tanpa trailing slash/path. |
-| `HTTP_BIND`, `HTTPS_BIND` | `0.0.0.0` untuk akses publik. |
-| `HTTP_PORT`, `HTTPS_PORT` | `80` dan `443`. |
-| `RESEND_API_KEY`, `RESEND_FROM` | Kredensial dan pengirim/domain terverifikasi untuk registrasi serta reset password. |
-| `RESEND_API_URL` | Biarkan kosong untuk layanan Resend normal. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Opsional; kosongkan keduanya jika Google tidak digunakan. |
-| `ADMIN_TOKEN` | Opsional untuk startup, diperlukan untuk login Admin; buat secret tersendiri dan enroll TOTP. |
-| `SUPPORT_EMAIL` | Kontak dukungan asli; boleh kosong. |
+| `IMAGE_TAG` | `sha-` + SHA lengkap workflow sukses, atau rilis seperti `1.0.0`. Satu tag untuk kedua image. |
+| `COMPOSE_PROJECT_NAME` | Default `atlas-notipay`; gunakan nama berbeda jika menjalankan instance lain. |
+| `DATABASE_URL` | URL **database khusus Notipay** di IP private server DB, sama untuk API/worker. |
+| `SECRETS_ENCRYPTION_KEY` | Key persisten tersendiri, tepat 64 karakter hex; backup bersama database. |
+| `APP_HOST` | Domain tanpa skema/path, misalnya `pay.domain-anda.id`. |
+| `APP_ORIGIN` | Origin browser persis, misalnya `https://pay.domain-anda.id`, tanpa trailing slash/path. Harus sesuai `APP_HOST`. |
+| `TRAEFIK_NETWORK` | Default `traefik-public`; network yang benar-benar dipakai Traefik. |
+| `TRAEFIK_HTTP_ENTRYPOINT`, `TRAEFIK_HTTPS_ENTRYPOINT` | Default `web` dan `websecure`. |
+| `TRAEFIK_CERT_RESOLVER` | Default `myresolver`, sudah dikonfigurasi di Traefik. |
+| `TRAEFIK_ROUTER_PREFIX` | Default `notipay`; nama router/service/middleware harus unik pada provider Traefik bersama. Untuk instance kedua ganti ini **dan** nama project/domain/database. |
+| `RESEND_API_KEY`, `RESEND_FROM` | Key serta pengirim/domain terverifikasi untuk email verifikasi dan reset. |
+| `RESEND_API_URL` | Kosong untuk layanan normal. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Opsional; kosongkan keduanya jika tidak dipakai. |
+| `ADMIN_TOKEN` | Secret tersendiri untuk Admin; masih perlu enroll TOTP. |
+| `SUPPORT_EMAIL` | Kontak asli, boleh kosong. |
 
-Google OAuth menggunakan client **Web application** dengan redirect URI persis:
+Contoh URL database (ganti seluruh nilai contoh):
+
+```dotenv
+DATABASE_URL=postgres://notipay:URL_ENCODED_PASSWORD@10.0.0.10:5432/notipay?sslmode=require
+```
+
+Gunakan percent-encoding untuk karakter khusus username/password URI. Jangan
+menggunakan hostname `postgres` atau `localhost` dari Compose lokal: keduanya
+bukan server database terpisah. IP private tidak otomatis mengenkripsi trafik.
+
+Pilih TLS mengikuti konfigurasi server:
+
+- `verify-full` disarankan dengan CA tepercaya dan hostname/IP yang cocok dengan
+  sertifikat. Jika menggunakan CA privat, mount berkas CA secara read-only pada
+  **API dan worker**, lalu set `sslrootcert` ke path dalam container di URL.
+- `require` meminta koneksi terenkripsi tetapi jangan menganggapnya jaminan
+  verifikasi identitas server seperti `verify-full`.
+- `disable` hanya jika sengaja menerima trafik plaintext pada jaringan private
+  tepercaya; bukan fallback otomatis ketika TLS gagal.
+
+Buat key enkripsi dengan `openssl rand -hex 32`; jalankan generator **terpisah**
+untuk `ADMIN_TOKEN`. Gunakan password database yang disiapkan operator DB,
+bukan password PostgreSQL lokal. Jangan mengganti key enkripsi ketika database
+telah berisi secret. `.env.production` tidak perlu di-`source`.
+
+Google OAuth memakai client **Web application**, redirect URI:
 
 ```text
 https://pay.domain-anda.id/api/v1/auth/google/callback
 ```
 
-Gunakan domain sebenarnya. Jika Google dikonfigurasi, startup API memerlukan
-akses discovery Google. Tanpa Resend, pengiriman email gagal secara eksplisit;
-aplikasi tidak menyediakan email palsu atau bypass verifikasi.
+Tidak perlu CORS/subdomain API terpisah. Browser memakai `/api` pada origin yang
+sama; `APP_ORIGIN` juga menentukan cookie `Secure` dan validasi Origin.
 
-**Jangan mengganti `SECRETS_ENCRYPTION_KEY` untuk database yang sudah berisi
-data terenkripsi.** Backup database saja tanpa key tidak cukup untuk pemulihan.
-Mengganti `POSTGRES_PASSWORD` pada environment tidak mengubah password role
-PostgreSQL di volume yang telah diinisialisasi.
+## 5. Preflight dan deploy pertama
 
-`.env.production` bukan shell script; tidak perlu di-`source`. Hindari
-`docker compose config` tanpa `--quiet` saat merekam layar/log karena hasilnya
-dapat menampilkan secret yang telah di-resolve.
+### Login GHCR jika image private
 
-## 5. Login GHCR dan deploy pertama
-
-Lewati login jika **kedua image** public. Untuk package private, gunakan Bash
-interaktif di server (input token disembunyikan):
+Pada Bash interaktif runner:
 
 ```bash
 read -r -p 'GitHub username untuk pull: ' GHCR_USERNAME
@@ -224,182 +256,245 @@ printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-
 unset GHCR_TOKEN
 ```
 
-Gunakan pengguna OS yang sama untuk `docker login` dan `docker compose pull`.
-Docker menyimpan kredensial melalui credential helper atau config milik
-pengguna itu; lindungi akses akun server. Jangan menaruh PAT di argumen command,
-source repository, atau history shell. Jika memakai `sudo docker`, konteks
-kredensialnya berbeda; konsistenkan cara mengakses Docker.
+Lewati jika kedua image public. Gunakan pengguna OS yang sama untuk login dan
+pull; jangan mencampur `docker` dan `sudo docker` tanpa mengatur credential
+store yang sesuai. Lindungi akun server dan konfigurasi Docker.
 
-Validasi konfigurasi, pull semua image, lalu jalankan **tanpa build**:
+### Validasi konfigurasi dan konektivitas database
 
 ```sh
 docker compose --env-file .env.production -f compose.production.yaml config --quiet
 docker compose --env-file .env.production -f compose.production.yaml pull
-docker compose --env-file .env.production -f compose.production.yaml up --detach --no-build --wait
-docker compose --env-file .env.production -f compose.production.yaml ps
 ```
 
-Selalu gunakan kedua opsi file tersebut untuk perintah operasional berikutnya.
-Compose ini tidak bergantung pada `compose.yaml` lokal. Jangan mengganti nama
-project atau direktori volume ketika hanya bermaksud melakukan update image.
+Jangan mencetak `config` tanpa `--quiet` ke log: hasil resolve berisi secret.
+Compose hanya memeriksa keberadaan variabel, bukan apakah alamat private dapat
+dihubungi atau user database benar.
 
-API menerapkan migrasi saat startup. Worker menunggu API sehat; web dan Caddy
-juga mengikuti dependency healthcheck. PostgreSQL hanya ada di jaringan
-internal; hanya Caddy yang membuka port publik. Tidak perlu membuka 5432, 3000,
-atau port API ke internet.
+Periksa jaringan dari **kedua jalur container**, bukan hanya dari host, dengan
+migrasi serta readiness yang benar-benar membaca database:
 
-Dengan DNS dan port yang benar, Caddy memperoleh sertifikat HTTPS otomatis.
-Volume `caddy_data` mempertahankan sertifikat antar-restart. Healthcheck Compose
-yang sukses **belum membuktikan DNS/TLS publik berfungsi**.
+1. Operator DB menyediakan database baru/kosong Notipay dan kredensialnya.
+2. Jalankan migrasi API secara eksplisit (ini **menulis schema**, bukan sekadar
+   ping; jalankan hanya ke database Notipay yang sudah benar):
 
-## 6. Verifikasi dan penyiapan aplikasi
+   ```sh
+   docker compose --env-file .env.production -f compose.production.yaml run --rm --no-deps --label traefik.enable=false api migrate
+   ```
 
-Ganti domain pada pemeriksaan berikut:
+3. Jalankan layanan dan periksa readiness worker yang membaca database melalui
+   jalur `egress`:
+
+   ```sh
+   docker compose --env-file .env.production -f compose.production.yaml up --detach --no-build --wait
+   docker compose --env-file .env.production -f compose.production.yaml ps
+   docker compose --env-file .env.production -f compose.production.yaml exec -T api /notipay healthcheck
+   docker compose --env-file .env.production -f compose.production.yaml exec -T worker /notipay healthcheck
+   ```
+
+API juga memigrasikan schema otomatis saat startup; migrasi eksplisit pertama
+membantu membedakan masalah DB dari masalah domain/Traefik. Healthcheck worker
+benar-benar membaca konfigurasi di database. Tidak ada `depends_on: postgres`
+karena database ada di server lain. Kalau DB belum siap, atasi konfigurasi/
+firewall; kebijakan restart tidak menyediakan database atau membuat role.
+
+### Kontrak routing dan keamanan
+
+- HTTPS frontend: router priority **10** menuju web port 3000.
+- HTTPS API: `Host(domain) && (Path(/api) || PathPrefix(/api/))`, priority **100**,
+  menuju API port 8080, **tanpa StripPrefix**. `/apix` bukan path API.
+- HTTP seluruh domain diarahkan ke HTTPS, termasuk path API, tanpa mengganti
+  path/query. Router dan middleware memakai prefix khusus agar tidak bertabrakan
+  dengan router `api`/`web`/`redirect-to-https` Atlas lain.
+- Middleware `nosniff`, penghapusan header `Server`, kompresi, dan kebijakan
+  **`Referrer-Policy: no-referrer`** berlaku pada kedua router. Kebijakan global
+  ini lebih ketat dari default Caddy lama, sehingga tidak melemahkan halaman
+  token/checkout yang sudah memakai `no-referrer`. Cache-Control aplikasi tidak
+  ditimpa; jangan tambahkan middleware cache pada autentikasi atau data privat.
+- Worker berlabel `traefik.enable=false`; tidak membuka port host atau route.
+  Tidak ada service PostgreSQL atau volume database produksi pada runner.
+
+Network Traefik bersama bukan isolasi antar-aplikasi: container lain di network
+yang sama dapat menghubungi port API/web. Autentikasi tetap wajib di aplikasi;
+firewall host saja bukan pengganti isolasi container. Worker punya jalur egress
+sendiri dan database tetap dibatasi di server DB.
+
+Periksa kebijakan access log/analytics Traefik: jangan merekam cookie,
+Authorization, body autentikasi, atau URL lengkap dengan token verifikasi/reset
+dan kode OAuth. Middleware header tidak otomatis menyamarkan log proxy.
+
+## 6. Verifikasi aplikasi
+
+Ganti domain, jangan gunakan `curl -k` untuk menyembunyikan masalah TLS:
 
 ```sh
 curl --fail https://pay.domain-anda.id/health
 curl --fail https://pay.domain-anda.id/api/health/live
 curl --fail https://pay.domain-anda.id/api/health/ready
-docker compose --env-file .env.production -f compose.production.yaml exec -T worker /notipay healthcheck
+curl -I http://pay.domain-anda.id/api/health/live
 ```
 
-Jangan memakai `curl -k` untuk menyembunyikan sertifikat bermasalah.
-Periksa log jika diperlukan:
+Periksa juga `/api/path-tidak-ada`: harus **404 JSON dari Go**, bukan HTML
+frontend. HTTP harus redirect ke HTTPS dengan path tetap. `up --wait` sukses
+tidak membuktikan sertifikat/domain/routing Traefik sudah benar.
 
 ```sh
-docker compose --env-file .env.production -f compose.production.yaml logs --tail=100 api worker web caddy
+docker compose --env-file .env.production -f compose.production.yaml logs --tail=100 api worker web
 ```
 
-Samarkan informasi sensitif sebelum membagikannya. Setelah layanan sehat:
+Jika masalah proxy, periksa log/konfigurasi **Traefik pada stack infrastruktur**,
+bukan mencari service Caddy di Notipay. Samarkan informasi sensitif sebelum
+membagikan log. Kemudian uji:
 
-1. Daftar, terima email verifikasi nyata, dan selesaikan verifikasi; atau masuk
-   dengan Google yang telah dikonfigurasi. Uji juga pemulihan password jika
-   metode email/password digunakan.
-2. Selesaikan onboarding Merchant dengan QRIS statis serta token provider milik
-   Anda. Status sehat proses bukan bukti konfigurasi ShopeePay valid.
-3. Jika memakai Admin, pastikan `ADMIN_TOKEN` sudah terisi lalu enroll TOTP:
+1. Registrasi → email verifikasi nyata → konfirmasi → onboarding, atau login
+   Google jika dikonfigurasi; cookie login, SSR halaman bersesi, logout, serta
+   reset password jika menggunakan akun password.
+2. Konfigurasi Merchant dan koneksi provider milik sendiri. Jangan menganggap
+   healthcheck valid sebagai bukti QRIS/token provider valid.
+3. Admin: isi token, lalu `exec -T api /notipay admin-totp-init` dengan opsi
+   Compose yang sama. URI enrollment rahasia; impor langsung ke authenticator.
+   Jangan mengulang `init` pada database yang sudah memiliki TOTP.
+4. Bila memakai pembelian Kredit, konfigurasi Merchant Atlas dari Admin.
+5. Buat API key, konfigurasi webhook sebelum transaksi uji, verifikasi signature
+   raw-body/timestamp/event ID serta nominal/pesanan di receiver. Ikuti
+   [Payment API](payment-api.md), [webhook](webhooks.md), dan
+   [uji ShopeePay](shopeepay-testing.md). Pembayaran produksi tetap uang nyata.
 
-   ```sh
-   docker compose --env-file .env.production -f compose.production.yaml exec -T api /notipay admin-totp-init
-   ```
+## 7. Update dan rollback
 
-   URI `otpauth://…` yang ditampilkan adalah rahasia perangkat. Impor langsung
-   ke authenticator tepercaya, jangan simpan di log atau situs QR publik.
-   Buka `/admin/masuk`. `init` hanya untuk database yang belum diinisialisasi;
-   pemulihan perangkat menggunakan prosedur reset di README.
-4. Bila layanan menyediakan pembelian Kredit, konfigurasi Merchant Atlas lewat
-   Admin; ini berbeda dari Merchant Pengguna.
-5. Buat API key untuk integrasi backend. Untuk webhook, pasang URL HTTPS publik
-   dan secret Merchant **sebelum** membuat transaksi uji; verifikasi HMAC raw
-   body, timestamp, event ID, serta hubungan pesanan dan nominal pada receiver.
-6. Ikuti [uji ShopeePay](shopeepay-testing.md) untuk pembayaran nyata dan
-   [panduan webhook](webhooks.md) untuk retry/replay. Tidak ada sandbox pembayaran
-   atau endpoint paksa sukses pada image produksi.
+Deployment satu runner ini **bukan zero-downtime**. Jadwalkan maintenance dan
+pertimbangkan transaksi aktif: downtime tidak memperpanjang tenggat pembayaran
+atau retry webhook. Traefik serta PostgreSQL eksternal tetap berjalan.
 
-Workflow ini memvalidasi struktur deployment dan membangun image (build web
-termasuk typecheck), **bukan** menjalankan seluruh suite integrasi/browser atau
-sertifikasi kesiapan produksi. Jalankan suite repo di lingkungan pengujian dan
-uji layanan nyata, backup/restore, monitoring, serta perlindungan akses/rate
-limit sebelum membuka layanan untuk publik.
-
-## 7. Update versi
-
-Ini deployment satu server, **bukan zero-downtime**. Jadwalkan maintenance dan
-pertimbangkan transaksi aktif karena penghentian worker tidak memperpanjang
-tenggat pembayaran atau retry webhook.
-
-1. Push perubahan ke `main`, tunggu **seluruh workflow sukses**, dan catat SHA
-   serta versi sebelumnya. Rilis SemVer opsional dari commit yang telah diuji:
-
-   ```sh
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-
-2. Backup database dan environment/key secara aman. Simpan juga file deployment
-   versi sebelumnya. Gunakan prosedur backup pada bagian berikut.
-3. Salin file deployment baru dari commit tersebut bila ada perubahan; **jangan
-   menimpa `.env.production` dengan template**. Ubah hanya `IMAGE_TAG` dan
-   konfigurasi lain yang memang dibutuhkan rilis.
-4. Validasi dan pull **sebelum** menghentikan layanan yang lama:
+1. Tunggu seluruh workflow versi baru sukses. Catat versi/digest sebelumnya.
+2. Operator database membuat backup teruji; simpan environment/key dan file
+   deployment versi lama secara aman.
+3. Salin file deployment baru jika berubah. Jangan menimpa `.env.production`
+   dengan template; ubah `IMAGE_TAG` dan konfigurasi yang memang dibutuhkan.
+4. Validasi serta pull **sebelum** menghentikan aplikasi lama:
 
    ```sh
    docker compose --env-file .env.production -f compose.production.yaml config --quiet
    docker compose --env-file .env.production -f compose.production.yaml pull
    ```
 
-5. Untuk menghindari worker lama menulis ketika API baru memigrasikan schema,
-   hentikan proses aplikasi sebelum menerapkan versi baru. PostgreSQL dan volume
-   tetap berjalan. Selama jeda, Caddy mungkin mengembalikan error upstream:
+5. Hentikan penulis lama sebelum API baru memigrasikan schema:
 
    ```sh
    docker compose --env-file .env.production -f compose.production.yaml stop worker web api
    docker compose --env-file .env.production -f compose.production.yaml up --detach --no-build --wait
    ```
 
-6. Periksa status, health endpoint publik, login, konfigurasi, dan pekerjaan
-   worker. Jangan menganggap `pull` sukses berarti aplikasi baru sehat.
+6. Periksa healthcheck kedua proses Go, domain/TLS, sesi browser, dan pekerjaan
+   worker. Jika gagal, jangan menghapus data atau mengganti key enkripsi.
 
-Mengubah `.env.production` membutuhkan `up` untuk recreate container;
-`restart` saja tidak memuat environment baru. Jangan menjalankan `down -v`,
-menghapus volume, atau mengganti kunci enkripsi untuk memperbaiki update gagal.
+Environment baru diterapkan dengan `up`/recreate, bukan `restart` saja.
+Tag rilis SemVer opsional dapat dipublish dengan `git tag v1.0.0` dan
+`git push origin v1.0.0` dari commit yang telah diuji.
 
-### Rollback
+**Rollback image bukan rollback database.** Schema dimigrasikan otomatis tanpa
+downgrade otomatis. Gunakan image/config lama hanya bila schema kompatibel;
+jika perlu restore, koordinasikan operator DB, key asli, serta rekonsiliasi
+pembayaran/webhook. Efek provider/receiver tidak ikut mundur saat database
+direstore. Jangan restore otomatis ke deployment aktif.
 
-Tag versi lama memungkinkan mengambil image lama, tetapi **rollback image tidak
-mengembalikan schema/data**. Migrasi diterapkan otomatis dan tidak menyediakan
-rollback otomatis. Pastikan schema kompatibel sebelum memakai versi lama.
+### Jika sebelumnya sudah memakai Compose produksi Caddy lama
 
-Jika kompatibel, kembalikan `IMAGE_TAG` dan file deployment pasangan versi lama,
-pull, stop aplikasi, lalu `up` seperti prosedur update. Jika tidak kompatibel,
-lakukan pemulihan terencana dari backup yang telah diuji, beserta key asli.
-Restore database membuang perubahan setelah waktu backup; pembayaran/provider
-dan efek webhook yang telah terjadi tidak ikut mundur. Rekonsiliasi lebih dulu
-agar tidak menggandakan efek bisnis. Jangan melakukan restore otomatis ke
-deployment aktif.
+Ini perubahan arsitektur, bukan hanya mengganti tag image. Backup dan pindahkan
+database secara terencana bila sudah ada data lokal; jangan mengarahkan aplikasi
+ke database kosong sambil menganggap riwayat lama otomatis ikut. Pertahankan
+key enkripsi dan verifikasi hasil restore sebelum melanjutkan.
+
+Hentikan stack lama dengan **file/environment lamanya** sebelum memulai stack
+baru agar port Caddy dan container PostgreSQL lokal tidak tertinggal. `up`
+dengan file baru tidak otomatis menghentikan service yang dihapus. Jangan pakai
+`--remove-orphans`/`down -v` secara asal; volume lama harus tetap tersedia untuk
+pemulihan sampai migrasi tervalidasi. Compose lokal tidak berubah.
 
 ## 8. Backup dan penghentian
 
-Contoh backup logis database (bukan pengganti strategi backup/restore teruji):
+Backup database dilaksanakan pada **server DB** atau tooling database tepercaya,
+bukan `compose exec postgres` di runner karena service itu tidak ada.
+Contoh dari shell operator DB yang memiliki client PostgreSQL sesuai versi:
 
 ```sh
 umask 077
-mkdir -p backups
-docker compose --env-file .env.production -f compose.production.yaml exec -T postgres pg_dump -U notipay -d notipay -Fc > "backups/notipay-$(date -u +%Y%m%dT%H%M%SZ).dump"
+pg_dump -h DB_PRIVATE_HOST -p 5432 -U notipay -d notipay -W -Fc > notipay.dump
+pg_restore --list notipay.dump
 ```
 
-Periksa exit status dan validitas dump; file yang berhasil dibuat belum tentu
-backup lengkap. Simpan salinan terenkripsi **off-server**, bersama versi image,
-file deployment, dan backup `.env.production`/key yang terlindungi. Dump memuat
-data pribadi, autentikasi, dan secret terenkripsi; jangan commit atau unggah
-ke tempat publik. Backup volume sertifikat Caddy juga jika diperlukan. Uji
-restore di lingkungan terisolasi, bukan langsung pada database aktif.
+Gunakan kebijakan TLS/CA yang sama; parameter `PGSSLMODE`/`PGSSLROOTCERT` dapat
+ditetapkan pada client untuk kebijakan tersebut. Password diminta interaktif,
+bukan ditaruh di command/history. Sesuaikan akses berdasarkan lokasi eksekusi;
+client harus diizinkan oleh firewall/`pg_hba.conf`. Dump/list yang sukses tetap
+bukan bukti restore teruji. Backup konsisten secara logis tidak mencakup semua
+perubahan yang terjadi sesudah snapshot backup.
 
-Untuk berhenti tanpa menghapus data:
+Simpan dump terenkripsi off-server, key enkripsi/environment dan versi image/
+deployment secara terlindungi. Jangan commit dump; isinya memuat data pribadi
+dan autentikasi. Backup sertifikat Traefik merupakan tanggung jawab stack
+infrastruktur, terpisah dari Notipay. Uji restore di lingkungan terisolasi.
+
+Menghentikan aplikasi runner:
 
 ```sh
 docker compose --env-file .env.production -f compose.production.yaml down
 ```
 
-Volume PostgreSQL dan Caddy dipertahankan. **Jangan tambahkan `--volumes`/`-v`.**
-Jangan menjalankan prune volume pada server tanpa inventarisasi dan backup.
+Ini tidak menghentikan Traefik atau PostgreSQL eksternal. Network external tidak
+dihapus Compose. Jangan menjalankan prune volume/network global pada runner.
 
 ## 9. Troubleshooting
 
-| Masalah | Pemeriksaan |
+| Gejala | Pemeriksaan |
 | --- | --- |
-| `denied`/`unauthorized` saat pull | Login GHCR dengan akun yang punya akses package, PAT classic `read:packages`, serta SSO bila diperlukan; atau pastikan kedua package memang public. |
-| `manifest unknown` | Tag belum dipublish atau salah; cek workflow sukses untuk kedua image, nama package, dan SHA lengkap. |
-| `no matching manifest` | Server harus Linux amd64/arm64 dan workflow multi-arsitektur telah berhasil untuk versi tersebut. |
-| HTTPS/sertifikat gagal | DNS A/AAAA, akses TCP 80/443, port bentrok, waktu server, dan log Caddy. |
-| POST login/akun ditolak | `APP_ORIGIN` harus persis origin HTTPS yang dibuka browser; jangan memakai IP atau hostname lain. |
-| API gagal startup | Cek konektivitas database, format/key enkripsi, migrasi, dan discovery Google jika dikonfigurasi. |
-| Database tiba-tiba tampak kosong | Periksa `COMPOSE_PROJECT_NAME` dan volume yang dipasang; jangan menginisialisasi ulang atau menghapus volume lama. |
-| Email/pembayaran/webhook belum berfungsi meski healthy | Healthcheck bukan uji layanan eksternal; periksa konfigurasi Resend, koneksi provider, serta Riwayat webhook. |
+| Pull ditolak | Akses kedua package, PAT classic `read:packages`, SSO, dan pengguna OS credential store. |
+| `manifest unknown` | Nama/tag kedua image dan seluruh job workflow; gunakan SHA lengkap. |
+| `network ... not found` | `TRAEFIK_NETWORK` harus sama dengan network Traefik yang sudah ada pada daemon runner. |
+| 404/502 Traefik | Label rule domain, entrypoint/resolver, priority, network, port API 8080/web 3000, healthcheck, dan constraint provider. |
+| Domain HTTPS gagal | DNS, port 80/443 milik Traefik, konfigurasi resolver dan log Traefik; jangan menambahkan Caddy. |
+| Host bisa akses DB tetapi container tidak | Route/NAT Docker, subnet Docker bertabrakan subnet private, network egress/internal, serta firewall forward. Uji API dan worker, bukan host saja. |
+| DB timeout / connection refused | IP/port private, listen_addresses, port container pada server DB jika ada, routing dan firewall. |
+| `no pg_hba.conf entry` / autentikasi DB gagal | Sumber yang terlihat di DB, rule database/role, password URI ter-encode, dan kebijakan TLS. |
+| Migrasi gagal | Database khusus Notipay, role owner/izin DDL, ketersediaan/versi PostgreSQL; jangan memakai database Atlas API. |
+| Login/POST ditolak | APP_ORIGIN harus HTTPS persis sesuai APP_HOST dan browser. Jangan memakai IP private/public sebagai origin browser. |
+| SSR salah layanan | Gunakan alias app `notipay-api-internal`; jangan ganti dengan nama generik api pada network bersama. |
+| Secret tidak dapat dibuka | API/worker harus memakai key asli database; jangan generate key pengganti. |
+
+## Pengujian konfigurasi dari repository
+
+```sh
+make test-deployment
+```
+
+Tes ini memeriksa model Compose ter-resolve, label routing, ketiadaan port host/
+database lokal, kesamaan URL DB API/worker, dan variabel wajib tanpa menjalankan
+layanan. Tidak membaca file environment pribadi.
+
+Uji integrasi **opsional** pada mesin pengembangan Linux dengan Node.js,
+Docker Compose, OpenSSL, curl, dan daemon lokal `/var/run/docker.sock`:
+
+```sh
+make test-deployment-smoke
+```
+
+Harness membangun image, membuat resource bernama acak, dan menjalankan Traefik
+serta PostgreSQL fixture. DB tidak masuk network aplikasi; port pada host
+mensimulasikan endpoint DB eksternal untuk jalur API dan worker. Tes memeriksa
+routing `/api` tanpa strip, 404 JSON, HTTPS/redirect, header, kompresi, cookie
+Secure, SSR bersesi, logout/Origin, callback OAuth invalid, dan stop/up. Sertifikat
+fixture hanya untuk tes, bukan ACME publik; tidak ada pembayaran atau email live.
+
+**Jangan jalankan harness di runner produksi.** Ia memasang socket Docker pada
+Traefik fixture; meski mount read-only dan provider dibatasi ke label fixture,
+akses socket tetap sangat berprivilege. Hanya resource fixture yang dibersihkan,
+bukan stack lokal/Atlas lain. Hasilnya tidak menggantikan uji IP private,
+sertifikat, firewall, atau layanan eksternal pada server sebenarnya.
 
 ## Referensi
 
-- [GitHub: publish Docker images](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).
-- [GitHub: Container registry dan autentikasi](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-- [Docker Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
-- [Payment API](payment-api.md), [webhook](webhooks.md), dan [kontrak OpenAPI](openapi.yaml).
+- [Traefik Docker routing](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/docker/).
+- [Docker bridge networking](https://docs.docker.com/engine/network/drivers/bridge/).
+- [PostgreSQL remote authentication](https://www.postgresql.org/docs/18/auth-pg-hba-conf.html).
+- [GitHub Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+- [Payment API](payment-api.md), [webhook](webhooks.md), [OpenAPI](openapi.yaml).
