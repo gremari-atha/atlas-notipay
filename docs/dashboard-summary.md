@@ -63,4 +63,4 @@ produksi dengan provider sintetis terkontrol: campuran status, Merchant bersama/
 arsip, pembelian Kredit, biaya, isolasi, guard, presisi saldo negatif, dan ukuran
 melebihi pratinjau. `web/tests/dashboard.spec.ts` membuktikan navigasi/filter,
 nominal/total, saldo negatif, loading/error/retry, keyboard, tema, Axe, dan layout
-360/1440px. Bukti provider sintetis bukan verifikasi pembayaran Shopee live.
+360/1440px. Bukti provider sintetis bukan verifikasi pembayaran GoPay live.

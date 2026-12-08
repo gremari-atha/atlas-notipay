@@ -187,7 +187,7 @@ func TestGoPayDiscoveryLaterPageFailureDiscardsEveryChoice(t *testing.T) {
 	}
 }
 
-func TestGoPayProfileCannotRedirectIntoShopeeSSO(t *testing.T) {
+func TestGoPayProfileNeverFollowsRedirects(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -195,14 +195,14 @@ func TestGoPayProfileCannotRedirectIntoShopeeSSO(t *testing.T) {
 			fmt.Fprint(w, `{"access_token":"a","refresh_token":"r"}`)
 			return
 		}
-		w.Header().Set("Location", "https://partner.shopee.co.id/account/login/auth")
+		w.Header().Set("Location", "https://untrusted.example.test/account/login")
 		w.WriteHeader(302)
 	}))
 	defer server.Close()
 	s := providersession.Session{Version: 1, Provider: "gopay", Stage: "awaiting_challenge", OTPToken: "challenge", DeviceID: "device"}
 	_, err := (providersession.HTTP{TestBaseURL: server.URL}).Step(context.Background(), s, "verify", providersession.Input{OTP: "123456"})
 	if calls != 2 || providersession.Code(err) != "recovery_required" {
-		t.Fatal("GoPay followed an SSO redirect")
+		t.Fatal("GoPay followed a redirect")
 	}
 }
 

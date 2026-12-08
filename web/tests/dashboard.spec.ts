@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { createHash, randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -13,7 +14,7 @@ test("dashboard summarizes real activity and drills into payments, connections a
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Ringkasan", code: "summary", provider: "shopeepay", provider_token: "fixture-summary-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
+  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Ringkasan", code: "summary", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
   expect(onboarded.status()).toBe(201)
   const merchant = (await onboarded.json()).data
   await page.goto("/dashboard")
@@ -101,7 +102,7 @@ test("successful principal stays distinct from total and a negative Kredit balan
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Nominal", code: "principal", unique_code_min: 7, unique_code_max: 999, provider: "shopeepay", provider_token: "fixture-principal-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
+  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Nominal", code: "principal", unique_code_min: 7, unique_code_max: 999, provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
   expect(onboarded.status()).toBe(201)
   const merchant = (await onboarded.json()).data
   // Each payment is affordable at creation. Accepted payments do not reserve
@@ -114,10 +115,10 @@ test("successful principal stays distinct from total and a negative Kredit balan
   }
   for (const [index, payment] of payments.entries()) {
     expect((await request.post(`${process.env.TEST_PROVIDER_URL}/records`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: {
-      provider: "shopeepay", connection_id: merchant.connection.id, id: randomBytes(16).toString("hex"), source_merchant_id: "synthetic-account", outlet_id: "synthetic-outlet", outlet_name: "Toko Nominal",
+      provider: "gopay", connection_id: merchant.connection.id, id: randomBytes(16).toString("hex"), source_merchant_id: "synthetic-account", outlet_id: "synthetic-outlet", outlet_name: "Toko Nominal",
       amount: 100007 + index, currency: "IDR", amount_basis: "gross", status: "success", raw_status: "synthetic_success", received_at: payment.created_at,
       raw_time: payment.created_at, time_meaning: "provider_received", time_precision: "1us",
-      provenance: { kind: "synthetic", reference: "browser-ticket-25", body_sha256: createHash("sha256").update("synthetic dashboard evidence, not Shopee").digest("hex") },
+      provenance: { kind: "synthetic", reference: "browser-ticket-25", body_sha256: createHash("sha256").update("synthetic dashboard evidence, not a live provider").digest("hex") },
     } })).ok()).toBe(true)
     await expect.poll(async () => (await (await page.request.get(`/api/v1/dashboard/transactions/${payment.id}`)).json()).data.status, { timeout: 25000 }).toBe("success")
   }

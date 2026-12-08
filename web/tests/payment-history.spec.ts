@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -10,7 +11,7 @@ test("history searches duplicate references, pages without creating payments, an
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Historis", code: "history", provider: "shopeepay", provider_token: "private-history-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
+  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Historis", code: "history", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
   await page.goto("/dashboard")
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Transaksi", exact: true }).click()
   await expect(page.getByText("Belum ada transaksi", { exact: true })).toBeVisible()

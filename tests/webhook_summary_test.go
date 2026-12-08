@@ -22,7 +22,6 @@ func TestWebhookFailureSummaryGroupsFinalRunsByMerchantHourExactlyOnce(t *testin
 	m := c.call("POST", "/api/v1/onboarding", jsonInput(input), 201)["data"].(map[string]any)
 	connection := m["connection"].(map[string]any)["id"].(string)
 	second := merchantInput()
-	delete(second, "provider_token")
 	second["connection_id"], second["code"], second["webhook_url"] = connection, "second", receiver.URL
 	m2 := c.call("POST", "/api/v1/dashboard/merchants", jsonInput(second), 201)["data"].(map[string]any)
 	for i, code := range []string{"toko-01_A", "toko-01_A", "second"} {

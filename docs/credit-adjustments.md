@@ -57,4 +57,4 @@ settlement. Record penyesuaian dan konsumsi bukti immutable di PostgreSQL.
 
 Kontrak endpoint: [OpenAPI](openapi.yaml), `/api/v1/admin/credit-adjustments` dan
 `/api/v1/admin/credit-purchases`. Ini pencatatan pemeriksaan manual Admin, bukan
-verifikasi live Shopee atau jaminan keterkaitan invoice provider.
+verifikasi live GoPay atau jaminan keterkaitan invoice provider.

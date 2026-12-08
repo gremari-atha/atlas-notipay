@@ -181,7 +181,7 @@ test("Operational investigation distinguishes loading, read failure, empty resul
   await page.route("**/api/v1/admin/operations/connections?*", async route => {
     if (mode === "failure") { await gate; return route.fulfill({ status: 503, json: { error: { message: "Sumber diagnostik tidak dapat dibaca." } } }) }
     return route.fulfill({ json: { data: { items: mode === "empty" ? [] : [{
-      id: "retained-connection", email: "operator-fixture@example.test", user_id: "retained-user", owner_kind: "user", provider: "shopeepay", status: "temporary_failure", incident_open: false,
+      id: "retained-connection", email: "operator-fixture@example.test", user_id: "retained-user", owner_kind: "user", provider: "gopay", status: "temporary_failure", incident_open: false,
       last_attempt_at: null, last_checked_at: null, last_success_at: null, last_failure_at: null, last_failure: "temporary", diagnostic: null, diagnostic_state: "expired", diagnostic_recorded_at: "2026-11-01T00:00:00Z", diagnostic_expires_at: "2026-11-08T00:00:00Z",
     }], next_cursor: "" } } })
   })

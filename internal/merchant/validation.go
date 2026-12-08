@@ -27,7 +27,6 @@ func (input *Input) validate() error {
 	fields := map[string]string{}
 	input.Name = strings.TrimSpace(input.Name)
 	input.QRISPayload = strings.TrimSpace(input.QRISPayload)
-	input.ProviderToken = strings.TrimSpace(input.ProviderToken)
 	input.OutletFilter = strings.TrimSpace(input.OutletFilter)
 	input.WebhookURL = strings.TrimSpace(input.WebhookURL)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || hasControl(input.Name) {
@@ -36,17 +35,11 @@ func (input *Input) validate() error {
 	if !merchantCode.MatchString(input.Code) {
 		fields["code"] = "Gunakan 1–64 huruf/angka, minus, atau underscore tanpa spasi. Kode tidak dapat diubah."
 	}
-	if input.Provider != "shopeepay" && input.Provider != "gopay" {
-		fields["provider"] = "Pilih provider ShopeePay atau GoPay."
+	if input.Provider != "gopay" {
+		fields["provider"] = "Atlas hanya menyediakan provider GoPay."
 	}
-	if input.Provider == "gopay" && input.ConnectionID == "" {
+	if input.ConnectionID == "" {
 		fields["connection_id"] = "Hubungkan sesi GoPay dan pilih koneksi yang tersedia."
-	}
-	if input.ConnectionID == "" && (input.ProviderToken == "" || len(input.ProviderToken) > 8192 || hasControl(input.ProviderToken)) {
-		fields["provider_token"] = "Isi token ShopeePay, maksimal 8.192 byte tanpa karakter kontrol."
-	}
-	if input.ConnectionID != "" && input.ProviderToken != "" {
-		fields["provider_token"] = "Pilih koneksi yang sudah ada atau buat koneksi baru, bukan keduanya."
 	}
 	if utf8.RuneCountInString(input.OutletFilter) > 255 || hasControl(input.OutletFilter) {
 		fields["outlet_filter"] = "Filter outlet maksimal 255 karakter tanpa karakter kontrol; boleh kosong."

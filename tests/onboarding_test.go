@@ -16,10 +16,11 @@ import (
 
 // Synthetic, non-payable QRIS. CRC literals were calculated independently with
 // Python binascii.crc_hqx(payload through 6304, 0xffff), not the production parser.
+// The issuer GUI exercises cross-issuer QRIS parsing, not a supported adapter.
 const staticQRIS = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
 
 func merchantInput() map[string]any {
-	return map[string]any{"name": "Toko Atlas", "code": "toko-01_A", "qris_payload": staticQRIS, "provider": "shopeepay", "provider_token": "private-provider-token", "whatsapp": "+6281234567890"}
+	return map[string]any{"name": "Toko Atlas", "code": "toko-01_A", "qris_payload": staticQRIS, "provider": "gopay", "connection_id": fixtureConnection, "whatsapp": "+6281234567890"}
 }
 
 func TestOnboardingRollsBackThenSerializesConcurrentSavesAndReservesCodes(t *testing.T) {
@@ -32,18 +33,19 @@ func TestOnboardingRollsBackThenSerializesConcurrentSavesAndReservesCodes(t *tes
 	if me["onboarding_complete"] != false {
 		t.Fatalf("partial marker survived rollback: %v", me)
 	}
-	for _, path := range []string{"/api/v1/dashboard/merchants", "/api/v1/provider-connections"} {
+	for _, path := range []string{"/api/v1/dashboard/merchants"} {
 		if items := c.call("GET", path, "", 200)["data"].([]any); len(items) != 0 {
 			t.Fatalf("partial configuration survived rollback: %v", items)
 		}
 	}
 	f.h.sql(`DROP TRIGGER reject_onboarding_fixture ON users; DROP FUNCTION reject_onboarding_fixture()`)
+	configuration := c.arrangeMerchant(jsonInput(merchantInput()))
 	var wg sync.WaitGroup
 	results := make(chan int, 8)
 	failures := make(chan error, 8)
 	for range 8 {
 		wg.Go(func() {
-			r, _ := http.NewRequest("POST", c.base+"/api/v1/onboarding", strings.NewReader(jsonInput(merchantInput())))
+			r, _ := http.NewRequest("POST", c.base+"/api/v1/onboarding", strings.NewReader(configuration))
 			r.Header.Set("Origin", "http://atlas.example.test")
 			r.Header.Set("Content-Type", "application/json")
 			res, err := c.http.Do(r)
@@ -104,7 +106,7 @@ func TestOnboardingDoesNotMakeAnyOutboundHTTP(t *testing.T) {
 	f := newIdentityFixture(t)
 	c := verifiedOwner(t, f, "offline@example.test")
 	// Keep the test caller's transport independent; trap every attempted outbound
-	// request by the application (not just one assumed Shopee endpoint).
+	// request by the application (not just one assumed provider endpoint).
 	transport := http.DefaultTransport
 	clientTransport := transport.(*http.Transport).Clone()
 	defer clientTransport.CloseIdleConnections()
@@ -188,6 +190,7 @@ func jsonInput(input map[string]any) string { b, _ := json.Marshal(input); retur
 func verifiedOwner(t *testing.T, f *identityFixture, email string) *identityClient {
 	t.Helper()
 	c := newIdentityClient(t, f.server.URL)
+	c.fixture = f
 	c.call("POST", "/api/v1/auth/register", jsonInput(map[string]any{"email": email, "password": "correct horse battery staple"}), 201)
 	c.call("POST", "/api/v1/auth/verify", jsonInput(map[string]any{"token": f.token()}), 200)
 	return c
@@ -202,7 +205,7 @@ func TestFirstMerchantUnlocksDashboardWithPersistedBonus(t *testing.T) {
 		t.Fatalf("first Merchant/defaults not saved: %v", saved)
 	}
 	connection := saved["connection"].(map[string]any)
-	if connection["status"] != "untested" || connection["provider"] != "shopeepay" || connection["id"] == saved["id"] || connection["token"] != "********" || saved["webhook_secret"] != "********" {
+	if connection["status"] != "untested" || connection["provider"] != "gopay" || connection["id"] == saved["id"] || connection["token"] != "********" || saved["webhook_secret"] != "********" {
 		t.Fatalf("separate untested connection and masked credentials required: %v", saved)
 	}
 	me := c.call("GET", "/api/v1/auth/me", "", 200)["data"].(map[string]any)
@@ -221,7 +224,7 @@ func TestOnboardingValidatesEveryLocalConfigurationField(t *testing.T) {
 		value any
 	}{
 		{"name", "  "}, {"name", strings.Repeat("a", 101)}, {"code", "toko space"}, {"code", "toko/01"}, {"code", ""}, {"code", strings.Repeat("a", 65)},
-		{"provider", "other"}, {"provider_token", "  "}, {"provider_token", "token\r\nheader"}, {"unique_code_min", -1}, {"unique_code_max", -1}, {"unique_code_min", 1000},
+		{"provider", "other"}, {"connection_id", ""}, {"unique_code_min", -1}, {"unique_code_max", -1}, {"unique_code_min", 1000},
 		{"whatsapp", "abc"}, {"whatsapp", "123"}, {"whatsapp", "+00012345678"}, {"webhook_url", "javascript:alert(1)"}, {"webhook_url", "https://user:secret@example.test"}, {"webhook_url", "https://example.test/#secret"}, {"outlet_filter", strings.Repeat("x", 256)},
 	} {
 		t.Run(tc.field+"/"+jsonInput(map[string]any{"v": tc.value}), func(t *testing.T) {

@@ -1,3 +1,4 @@
+import { goPayConnection, connectGoPayUI } from "./helpers/gopay"
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { totp } from "./helpers/totp.mjs"
@@ -24,15 +25,12 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
   await page.getByLabel("Maksimum Kode unik", { exact: true }).fill("999")
   await page.getByLabel("WhatsApp bantuan Atlas", { exact: true }).fill("+6289876543210")
   const existing = (await (await page.request.get("/api/v1/admin/atlas-merchant")).json()).data
-  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
-  if (!existing) await page.getByLabel("Token ShopeePay", { exact: true }).fill("synthetic-platform-token")
+  if (!existing) await connectGoPayUI(page, "synthetic-platform", true)
   await page.getByLabel("Alasan perubahan", { exact: true }).fill("Menyiapkan pembelian Kredit")
   await page.getByRole("button", { name: "Simpan Merchant Atlas", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("Merchant Atlas tersimpan")
   await page.reload()
-  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
-  await expect(page.getByLabel("Token ShopeePay", { exact: true })).toBeVisible()
-  await expect(page.getByLabel("Token ShopeePay", { exact: true })).toHaveValue("")
+  await expect(page.locator('input[name="provider_token"]')).toHaveCount(0)
   expect(await page.content()).not.toContain("synthetic-platform-token")
   const atlas = (await (await page.request.get("/api/v1/admin/atlas-merchant")).json()).data
   const userContext = await browser.newContext()
@@ -45,7 +43,7 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
     const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(origin))).searchParams.get("token")
     expect((await user.request.post(`${origin}/api/v1/auth/verify`, { headers, data: { token } })).ok()).toBe(true)
-    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Toko Pengguna", code: "user", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "synthetic-user-token", whatsapp: "+6281234567890" } })).status()).toBe(201)
+    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Toko Pengguna", code: "user", qris_payload: staticQRIS, provider: "gopay", connection_id: await goPayConnection(user.request, headers), whatsapp: "+6281234567890" } })).status()).toBe(201)
     await user.goto(`${origin}/dashboard`)
     await user.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Kredit", exact: true }).click()
     await user.getByLabel("Nominal pokok (Rp)", { exact: true }).fill("10001")
@@ -95,10 +93,10 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     await expect(page.getByRole("navigation")).toHaveCount(0)
     const recordID = `atlas-${randomBytes(12).toString("hex")}`
     expect((await request.post(`${process.env.TEST_PROVIDER_URL}/records`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: {
-      provider: "shopeepay", connection_id: atlas.connection.id, id: recordID, source_merchant_id: "synthetic-platform", outlet_id: "synthetic-outlet", outlet_name: "Merchant Atlas",
+      provider: "gopay", connection_id: atlas.connection.id, id: recordID, source_merchant_id: "synthetic-platform", outlet_id: "synthetic-outlet", outlet_name: "Merchant Atlas",
       amount: 50007, currency: "IDR", amount_basis: "gross", status: "success", raw_status: "synthetic_success", received_at: payment.created_at,
       raw_time: payment.created_at, time_meaning: "provider_received", time_precision: "1us",
-      provenance: { kind: "synthetic", reference: "browser-ticket-19", body_sha256: createHash("sha256").update("controlled Atlas purchase, not live Shopee").digest("hex") },
+      provenance: { kind: "synthetic", reference: "browser-ticket-19", body_sha256: createHash("sha256").update("controlled Atlas purchase, not a live provider").digest("hex") },
     } })).ok()).toBe(true)
     await expect(user.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible({ timeout: 25000 })
     await expect(user.getByText("50.000 Kredit ditambahkan", { exact: false })).toBeVisible()

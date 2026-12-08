@@ -112,6 +112,7 @@ func TestCreditAdjustmentRollbackAllWritesAndRetryLeavesNoConsumedEvidence(t *te
 	uid := c.call("GET", "/api/v1/auth/me", "", 200)["data"].(map[string]any)["id"].(string)
 	enrollment, _ := url.Parse(f.h.adminCLI("admin-totp-init", fixtureEncryptionKey, true))
 	a := newIdentityClient(t, f.server.URL)
+	a.fixture = f
 	login := func() {
 		a.call("POST", "/api/v1/admin/auth/login", jsonInput(map[string]any{"token": adminTestToken, "code": authenticatorCode(t, enrollment.Query().Get("secret"), time.Unix(0, f.clock.Load()))}), 200)
 	}
@@ -415,8 +416,8 @@ func TestCreditAdjustmentConcurrentResolutionAndHistoricalNamespace(t *testing.T
 	connection := atlas["connection"].(map[string]any)["id"].(string)
 	p := expiredPurchase(t, f, c, "expired")
 	config := atlasInput()
-	config["new_connection"] = true
-	config["provider_token"] = "another-account"
+	newAccount := providerAuthCall(t, a, "/api/v1/admin/provider-auth", "another-account", `{"provider":"gopay","access_token":"another-account","merchant_id":"another-account"}`, 200)["data"].(map[string]any)
+	config["connection_id"] = newAccount["connection_id"]
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(config), 200)
 	input := map[string]any{"user_id": uid, "delta": 10000, "reason": "Pemeriksaan", "source_reference": "laporan", "payment_id": p["id"], "provider_id": "0001", "payment_reviewed": true}
 	results := make(chan map[string]any, 8)

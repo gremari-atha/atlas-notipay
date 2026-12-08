@@ -21,7 +21,6 @@ type AuthView struct {
 	ConnectionID  string                         `json:"connection_id,omitempty"`
 	ExpiresAt     time.Time                      `json:"expires_at"`
 	Merchants     []providersession.Choice       `json:"merchants"`
-	Stores        []providersession.Choice       `json:"stores"`
 	FailureDetail *providersession.FailureDetail `json:"failure_detail,omitempty"`
 }
 
@@ -46,10 +45,10 @@ func authError(code string) error {
 	if code == "rate_limited" {
 		status = 429
 	}
-	if strings.HasPrefix(code, "invalid") || code == "scope_invalid" || code == "password_required" {
+	if strings.HasPrefix(code, "invalid") || code == "scope_invalid" {
 		status = 400
 	}
-	messages := map[string]string{"temporary_failure": "Provider sementara tidak dapat diakses. Jangan menganggap sesi logged out.", "reauth_required": "Sesi akun provider tidak berlaku. Hubungkan ulang akun yang sama.", "captcha_required": "Provider meminta CAPTCHA. Selesaikan autentikasi di portal resmi; jangan mengulang otomatis.", "device_context_required": "Konteks perangkat belum tersedia, kedaluwarsa, atau belum diterima provider. Siapkan perangkat melalui browser milikmu; jangan mengulang permintaan OTP.", "password_required": "Akun meminta password sebagai langkah autentikasi sementara. Password tidak disimpan.", "rate_limited": "Tunggu sebelum memulai atau melanjutkan autentikasi lagi."}
+	messages := map[string]string{"temporary_failure": "Provider sementara tidak dapat diakses. Jangan menganggap sesi logged out.", "reauth_required": "Sesi akun provider tidak berlaku. Hubungkan ulang akun yang sama.", "captcha_required": "Provider meminta CAPTCHA. Selesaikan autentikasi di portal resmi; jangan mengulang otomatis.", "rate_limited": "Tunggu sebelum memulai atau melanjutkan autentikasi lagi."}
 	message := messages[code]
 	if message == "" {
 		message = "Autentikasi provider belum selesai. Periksa tahap, data dan pilihan akun/outlet."
@@ -72,7 +71,7 @@ func (s *Service) StartProviderAuth(ctx context.Context, userID, key string, in 
 	if s.secrets == nil {
 		return view, secretsUnavailable()
 	}
-	if key == "" || len(key) > 128 || hasControl(key) || len(in.Phone) > 32 || hasControl(in.Phone) || len(in.Password) > 1024 || len(in.AccessToken) > 8192 || len(in.RefreshToken) > 8192 || len(in.DeviceReport) > 256*1024 || len(in.DeviceUserAgent) > 512 || hasControl(in.DeviceUserAgent) || len(in.DeviceID) > 128 || hasControl(in.DeviceID) || len(in.MerchantID) > 255 || hasControl(in.MerchantID) || len(in.StoreID) > 255 || hasControl(in.StoreID) || (in.Provider != "shopeepay" && in.Provider != "gopay") {
+	if key == "" || len(key) > 128 || hasControl(key) || len(in.Phone) > 32 || hasControl(in.Phone) || len(in.AccessToken) > 8192 || len(in.RefreshToken) > 8192 || len(in.DeviceID) > 128 || hasControl(in.DeviceID) || len(in.MerchantID) > 255 || hasControl(in.MerchantID) || len(in.StoreID) > 255 || hasControl(in.StoreID) || in.Provider != "gopay" {
 		return view, authError("invalid_request")
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -97,7 +96,9 @@ func (s *Service) StartProviderAuth(ctx context.Context, userID, key string, in 
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM provider_auth_attempts WHERE actor=$1 AND created_at>now()-interval '1 minute')`, actor(userID)).Scan(&recent); err != nil {
 		return view, err
 	}
-	if recent {
+	// Only phone starts consume a provider OTP side effect. Explicit GoPay
+	// session imports are local encrypted writes, not repeated SMS requests.
+	if recent && in.AccessToken == "" {
 		return view, authError("rate_limited")
 	}
 	var connection any
@@ -171,7 +172,7 @@ func (s *Service) ReadProviderAuth(ctx context.Context, userID, id string) (Auth
 	}
 	var session providersession.Session
 	_ = json.Unmarshal([]byte(plain), &session)
-	v.Merchants, v.Stores = session.Merchants, session.Stores
+	v.Merchants = session.Merchants
 	if v.State == "failed" && !verifying {
 		v.FailureDetail = providersession.SafeFailureDetail(session.FailureDetail)
 	}
@@ -192,7 +193,7 @@ func (s *Service) StepProviderAuth(ctx context.Context, userID, id, action strin
 	var state string
 	// Persist the verify-in-flight marker before any potentially consuming HTTP.
 	// A process crash cannot make the old challenge claimable after lease expiry.
-	err := s.pool.QueryRow(ctx, `UPDATE provider_auth_attempts SET lease_until=now()+interval '90 seconds',generation=generation+1,attempts=attempts+1,state=CASE WHEN $3='verify' AND state='awaiting_challenge' THEN 'verifying_challenge' ELSE state END WHERE id=$1 AND actor=$2 AND expires_at>now() AND (lease_until IS NULL OR lease_until<=now()) AND attempts<10 AND state IN ('awaiting_challenge','selecting_merchant','selecting_store') RETURNING encrypted,generation,state`, id, actor(userID), action).Scan(&encrypted, &generation, &state)
+	err := s.pool.QueryRow(ctx, `UPDATE provider_auth_attempts SET lease_until=now()+interval '90 seconds',generation=generation+1,attempts=attempts+1,state=CASE WHEN $3='verify' AND state='awaiting_challenge' THEN 'verifying_challenge' ELSE state END WHERE provider='gopay' AND id=$1 AND actor=$2 AND expires_at>now() AND (lease_until IS NULL OR lease_until<=now()) AND attempts<10 AND state IN ('awaiting_challenge','selecting_merchant') RETURNING encrypted,generation,state`, id, actor(userID), action).Scan(&encrypted, &generation, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, readErr := s.ReadProviderAuth(ctx, userID, id); readErr != nil {
 			return v, readErr
@@ -324,7 +325,7 @@ func (s *Service) RefreshProvider(ctx context.Context, userID, connection string
 	var provider string
 	var generation int64
 	var pending bool
-	err := s.pool.QueryRow(ctx, `UPDATE provider_connections SET refresh_lease_until=now()+interval '60 seconds',refresh_generation=refresh_generation+1,auth_state='refreshing' WHERE id=$1 AND user_id IS NOT DISTINCT FROM NULLIF($3,'') AND credential_version=$2 AND (refresh_lease_until IS NULL OR refresh_lease_until<=now()) RETURNING token_encrypted,provider,refresh_generation,refresh_pending_validation`, connection, version, userID).Scan(&encrypted, &provider, &generation, &pending)
+	err := s.pool.QueryRow(ctx, `UPDATE provider_connections SET refresh_lease_until=now()+interval '60 seconds',refresh_generation=refresh_generation+1,auth_state='refreshing' WHERE provider='gopay' AND id=$1 AND user_id IS NOT DISTINCT FROM NULLIF($3,'') AND credential_version=$2 AND (refresh_lease_until IS NULL OR refresh_lease_until<=now()) RETURNING token_encrypted,provider,refresh_generation,refresh_pending_validation`, connection, version, userID).Scan(&encrypted, &provider, &generation, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return authError("temporary_failure")
 	}

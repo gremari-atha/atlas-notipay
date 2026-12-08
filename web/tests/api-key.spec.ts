@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
@@ -16,7 +17,7 @@ test("create and copy an API key once, reload without readback, then revoke inte
   const link = messages[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token: new URL(link).searchParams.get("token") } })).ok()).toBe(true)
   expect((await page.request.post("/api/v1/onboarding", { headers, data: {
-    name: "Integration shop", code: "integration", provider: "shopeepay", provider_token: "fixture-provider-secret", whatsapp: "+6281234567890",
+    name: "Integration shop", code: "integration", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890",
     qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50",
   } })).status()).toBe(201)
   await page.goto("/dashboard")

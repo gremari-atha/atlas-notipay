@@ -17,8 +17,9 @@ tidak berubah. Lihat [catatan UX](dashboard-merchant-contextual.md) untuk bukti 
 
 Admin mengatur satu Merchant Atlas di `/admin/merchant-atlas`. Koneksi provider
 dimiliki platform (`owner_kind=atlas`, tanpa `user_id`), bukan Pengguna. QRIS dan
-token memakai validasi lokal serta enkripsi AES-GCM yang sama dengan Merchant
-Pengguna. Penyimpanan tidak menghubungi provider. Token tidak dapat dibaca ulang.
+sesi GoPay memakai enkripsi AES-GCM yang sama dengan Merchant Pengguna. Hubungkan
+akun platform melalui nomor/OTP dan pilih scope terlebih dahulu. Menyimpan
+konfigurasi Merchant tidak menghubungi provider; sesi tidak dapat dibaca ulang.
 Setiap penyimpanan memerlukan alasan internal dan menulis audit dalam commit yang
 sama. Sesi Admin/generasi TOTP diperiksa hingga commit perubahan.
 
@@ -85,5 +86,5 @@ memakai kontak bantuan Atlas serta polling status lokal 10 detik, menyembunyikan
 QRIS saat expiry, dan membedakan pengecekan tambahan dari hasil final.
 
 Pembuktian memakai PostgreSQL nyata, worker produksi dan provider terkontrol.
-Adapter ShopeePay HTTP tetap dipakai tanpa perubahan domain; tes sintetis bukan
+Hanya adapter GoPay yang aktif (ADR 0004); tes sintetis bukan
 bukti pembayaran live atau verifikasi kepemilikan QRIS (ADR 0001).

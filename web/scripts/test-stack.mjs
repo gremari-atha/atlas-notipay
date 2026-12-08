@@ -94,10 +94,16 @@ function adminEnrollment(command) {
 async function grantAdminSession() {
   // A disposable session for grant browser tests avoids consuming the current
   // or next counter reserved by the existing login and purchase journeys.
-  const code = totp(env.TEST_ADMIN_SECRET, -1)
-  const response = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/auth/login`, {
-    method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ token: env.ADMIN_TOKEN, code }),
-  })
+  let response
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const code = totp(env.TEST_ADMIN_SECRET, -1)
+    response = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/auth/login`, {
+      method: "POST", headers: { Origin: env.TEST_ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify({ token: env.ADMIN_TOKEN, code }),
+    })
+    if (response.status !== 401) break
+    // The previous-window code can expire in transit at the 30s boundary.
+    // Recompute once, without waiting or consuming the counters for UI tests.
+  }
   if (!response.ok) throw new Error(`Grant Admin fixture login failed (${response.status})`)
   env.TEST_GRANT_ADMIN_SESSION = response.headers.get("set-cookie").split(";")[0].split("=")[1]
 }
@@ -146,7 +152,8 @@ async function paymentFixture() {
   const messages = await delivery.json()
   const token = new URL(messages[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
   await post("auth/verify", { token })
-  await post("onboarding", { name: "Toko Fixture", code: "checkout", provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const connection = await post("provider-auth", { provider: "gopay", access_token: "synthetic-access", merchant_id: "synthetic-account" }, { "Idempotency-Key": randomBytes(16).toString("hex") })
+  await post("onboarding", { name: "Toko Fixture", code: "checkout", provider: "gopay", connection_id: connection.connection_id, whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
   const payment = await post("dashboard/transactions", { merchant_code: "checkout", amount: 25001 }, { "Idempotency-Key": randomBytes(16).toString("hex") })
   env.TEST_PAYMENT_URL = payment.payment_url
   const pendingCallback = await post("dashboard/transactions", { merchant_code: "checkout", amount: 25100, mode: "payment_page", callback_url: `${env.TEST_ORIGIN}/callback-fixture?order=pending` }, { "Idempotency-Key": randomBytes(16).toString("hex") })
@@ -196,7 +203,8 @@ async function webhookSummaryFixture() {
   const delivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
   const token = new URL((await delivery.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
   await post("auth/verify", { token })
-  await post("onboarding", { name: "Toko Webhook Ringkasan", code: "webhook-summary", provider: "shopeepay", provider_token: "synthetic-webhook-summary", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const connection = await post("provider-auth", { provider: "gopay", access_token: "synthetic-access", merchant_id: "synthetic-account" })
+  await post("onboarding", { name: "Toko Webhook Ringkasan", code: "webhook-summary", provider: "gopay", connection_id: connection.connection_id, whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
   const payment = await post("dashboard/transactions", { merchant_code: "webhook-summary", amount: 100 })
   // Arrange restart-overdue runs, not final statuses or notifications. Production
   // claims, deadlines and the summary job must produce both observable outcomes.
@@ -220,7 +228,8 @@ async function retentionFixture() {
   const delivery = await fetch(`${env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${fixtureKey}` } })
   const token = new URL((await delivery.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
   await post("auth/verify", { token })
-  const merchant = await post("onboarding", { name: "Toko Retensi", code: "retention", provider: "shopeepay", provider_token: "synthetic-retention", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
+  const connection = await post("provider-auth", { provider: "gopay", access_token: "synthetic-access", merchant_id: "synthetic-account" })
+  const merchant = await post("onboarding", { name: "Toko Retensi", code: "retention", provider: "gopay", connection_id: connection.connection_id, whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" })
   const payment = await post("dashboard/transactions", { merchant_code: "retention", amount: 100 })
   // Arrange old operational records only. The production retention job, not
   // fixture SQL, must remove payloads and publish the persisted pruning markers.
@@ -257,11 +266,15 @@ async function adjustmentFixture() {
   const token = new URL((await mail.json())[0].text.split("\n").find(line => line.startsWith(env.TEST_ORIGIN))).searchParams.get("token")
   await post("auth/verify", { token })
   const qris = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
-  await post("onboarding", { name: "Penerima Penyesuaian", code: "adjustment", qris_payload: qris, provider: "shopeepay", provider_token: "synthetic-only", whatsapp: "+6281234567890" })
+  const connection = await post("provider-auth", { provider: "gopay", access_token: "synthetic-access", merchant_id: "synthetic-account" })
+  await post("onboarding", { name: "Penerima Penyesuaian", code: "adjustment", qris_payload: qris, provider: "gopay", connection_id: connection.connection_id, whatsapp: "+6281234567890" })
   const adminHeaders = { ...headers, Cookie: `atlas_admin_session=${env.TEST_GRANT_ADMIN_SESSION}` }
   const atlas = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/atlas-merchant`, { headers: adminHeaders })
   if (!(await atlas.json()).data) {
-    const configured = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/atlas-merchant`, { method: "PUT", headers: adminHeaders, body: JSON.stringify({ name: "Merchant Atlas", code: "atlas", qris_payload: qris, provider: "shopeepay", provider_token: "synthetic-platform-token", whatsapp: "+6289876543210", unique_code_min: 7, unique_code_max: 999, reason: "Fixture pembelian Kredit" }) })
+    const imported = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/provider-auth`, { method: "POST", headers: { ...adminHeaders, "Idempotency-Key": randomBytes(16).toString("hex") }, body: JSON.stringify({ provider: "gopay", access_token: "synthetic-access", merchant_id: "synthetic-platform" }) })
+    if (!imported.ok) throw new Error(`Platform session fixture failed (${imported.status})`)
+    const connectionID = (await imported.json()).data.connection_id
+    const configured = await fetch(`${env.TEST_ORIGIN}/api/v1/admin/atlas-merchant`, { method: "PUT", headers: adminHeaders, body: JSON.stringify({ name: "Merchant Atlas", code: "atlas", qris_payload: qris, provider: "gopay", connection_id: connectionID, whatsapp: "+6289876543210", unique_code_min: 7, unique_code_max: 999, reason: "Fixture pembelian Kredit" }) })
     if (!configured.ok) throw new Error(`Adjustment Atlas fixture failed (${configured.status})`)
   }
   const identifier = () => randomBytes(20).toString("hex").toUpperCase().replaceAll("0", "A").replaceAll("1", "B").replaceAll("8", "C").replaceAll("9", "D")

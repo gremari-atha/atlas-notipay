@@ -67,8 +67,7 @@ test("registration, verification and first Merchant unlock a real dashboard acro
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko Browser")
   await page.getByLabel("Kode Merchant", { exact: true }).fill("toko-browser_01")
   await page.getByLabel("QRIS statis (teks)", { exact: true }).fill("00020101021226330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163041AB9")
-  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
-  await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-not-a-live-provider-token")
+  await connectGoPayUI(page)
   await page.getByLabel("WhatsApp", { exact: true }).fill("0812-3456-7890")
   await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()
   await expect(page.getByText("Gunakan QRIS statis (tag 01=11), bukan QRIS dinamis.", { exact: true })).toBeVisible()
@@ -84,7 +83,7 @@ test("registration, verification and first Merchant unlock a real dashboard acro
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Merchant", exact: true }).click()
   await expect(page.getByText("Toko Browser", { exact: true })).toBeVisible()
   await expect(page.getByText("toko-browser_01", { exact: true })).toBeVisible()
-  await expect(page.getByText("ShopeePay · Belum diuji", { exact: true })).toBeVisible()
+  await expect(page.getByText("GoPay · Belum diuji", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Rincian Merchant toko-browser_01", exact: true }).click()
   await expect(page.getByText("9.007.199.254.740.993–9.007.199.254.740.993 (inklusif)", { exact: true })).toBeVisible()
   await expect(page.getByRole("dialog").locator("form,input,textarea,select")).toHaveCount(0)
@@ -175,3 +174,4 @@ test("forms show field errors and incorrect credentials without losing navigatio
   await expect(page.getByRole("alert").filter({ hasText: "Email atau password salah." })).toBeVisible()
   await expect(page).toHaveURL(/\/masuk$/)
 })
+import { connectGoPayUI } from "./helpers/gopay"

@@ -273,7 +273,7 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
 
 function ProviderEvidenceDetail({ evidence }: { evidence: ProviderEvidence }) {
   return <Card>
-    <CardHeader><CardTitle>Bukti provider</CardTitle><CardDescription>{evidence.provenance.kind === "synthetic" ? "Bukti uji sintetis — bukan verifikasi Shopee" : "Dasar pencocokan tersimpan; bukan identitas invoice resmi provider."}</CardDescription></CardHeader>
+    <CardHeader><CardTitle>Bukti provider</CardTitle><CardDescription>{evidence.provenance.kind === "synthetic" ? "Bukti uji sintetis — bukan verifikasi provider live" : "Dasar pencocokan tersimpan; bukan identitas invoice resmi provider."}</CardDescription></CardHeader>
     <CardContent><dl className="flex flex-col gap-3">
       <div><dt className="text-sm text-muted-foreground">ID transaksi provider</dt><dd className="break-all">{evidence.id}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Provider / koneksi</dt><dd className="break-all">{evidence.provider} / {evidence.connection_id}</dd></div>

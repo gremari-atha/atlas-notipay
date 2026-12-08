@@ -82,7 +82,7 @@ func (w *Worker) pollOne(ctx context.Context) error {
 		(SELECT min(created_at) FROM payments WHERE connection_id=j.connection_id AND status IN ('pending','verifying') AND checking_ends_at>$1),
 		(SELECT max(expires_at) FROM payments WHERE connection_id=j.connection_id AND status IN ('pending','verifying') AND checking_ends_at>$1)
 		FROM connection_jobs j JOIN provider_connections c ON c.id=j.connection_id
-		WHERE j.due_at <= $1 AND (j.lease_until IS NULL OR j.lease_until <= $1) AND c.status <> 'credentials_rejected'
+		WHERE c.provider='gopay' AND j.due_at <= $1 AND (j.lease_until IS NULL OR j.lease_until <= $1) AND c.status <> 'credentials_rejected'
 		AND EXISTS(SELECT 1 FROM payments WHERE connection_id=j.connection_id AND status IN ('pending','verifying') AND checking_ends_at>$1)
 		ORDER BY j.due_at,j.connection_id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, now).Scan(&c.connection, &c.user, &c.provider, &c.version, &c.envelope, &c.attempts, &c.from, &c.until)
 	if errors.Is(err, pgx.ErrNoRows) {

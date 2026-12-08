@@ -1,3 +1,4 @@
+import { goPayConnection, connectGoPayUI } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
@@ -6,7 +7,7 @@ import { editMerchant, merchantAction } from "./helpers/merchant-ui"
 
 test.use({ trace: "off" })
 
-test("manage shared Merchants, rotate a masked token, and archive without losing dashboard or payment history", async ({ page, request }) => {
+test("manage shared Merchants, reconnect GoPay, and archive without losing dashboard or payment history", async ({ page, request }) => {
   test.setTimeout(120000)
   test.skip(!process.env.TEST_EMAIL_URL, "Requires isolated email/provider fixtures")
   const email = `merchants.${randomBytes(8).toString("hex")}@example.test`
@@ -17,7 +18,7 @@ test("manage shared Merchants, rotate a masked token, and archive without losing
   const link = messages[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token: new URL(link).searchParams.get("token") } })).ok()).toBe(true)
   const payload = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
-  const onboarding = await page.request.post("/api/v1/onboarding", { headers, data: { name: "First shop", code: "first", qris_payload: payload, provider: "shopeepay", provider_token: "fixture-secret-first", whatsapp: "+6281234567890" } })
+  const onboarding = await page.request.post("/api/v1/onboarding", { headers, data: { name: "First shop", code: "first", qris_payload: payload, provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890" } })
   const first = (await onboarding.json()).data
   await page.goto("/dashboard")
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Merchant", exact: true }).click()
@@ -57,7 +58,7 @@ test("manage shared Merchants, rotate a masked token, and archive without losing
   await page.getByLabel("Kode Merchant", { exact: true }).fill("second")
   await page.getByLabel("QRIS statis (teks)", { exact: true }).fill(payload)
   await page.getByLabel("Koneksi provider", { exact: true }).selectOption(first.connection.id)
-  await expect(page.getByLabel("Token ShopeePay", { exact: true })).toHaveCount(0)
+  await expect(page.locator('input[name="provider_token"]')).toHaveCount(0)
   await page.getByLabel("WhatsApp", { exact: true }).fill("081399999999")
   await page.getByRole("button", { name: "Simpan Merchant", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Second shop", exact: true })).toBeVisible()
@@ -100,13 +101,9 @@ test("manage shared Merchants, rotate a masked token, and archive without losing
   await expect(page.getByRole("button", { name: "Rincian Merchant second", exact: true })).toBeFocused()
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Koneksi provider", exact: true }).click()
   await expect(page.getByText("first, second", { exact: true })).toBeVisible()
-  await expect(page.getByLabel("Token ShopeePay baru", { exact: true })).not.toBeVisible()
-  await page.getByRole("button", { name: "Ganti token first, second", exact: true }).click()
-  await page.getByLabel("Token ShopeePay baru", { exact: true }).fill("fixture-secret-rotated")
-  await page.getByLabel("Konfirmasi akun provider", { exact: true }).fill("AKUN SAMA")
-  await page.getByRole("button", { name: "Perbarui token", exact: true }).click()
-  await expect(page.getByRole("status")).toContainText("belum membuktikan pemulihan")
-  await expect(page.getByLabel("Token ShopeePay baru", { exact: true })).toHaveValue("")
+  await page.getByRole("button", { name: "Hubungkan ulang akun provider", exact: true }).click()
+  await connectGoPayUI(page, "synthetic-account", false, first.connection.id)
+  await expect(page.getByText("Sesi GoPay tersimpan; belum membuktikan pemulihan koneksi.", { exact: false })).toBeVisible()
   await page.reload()
   expect(await page.content()).not.toContain("fixture-secret-rotated")
   expect(await page.content()).not.toContain("fixture-secret-first")
@@ -148,7 +145,7 @@ test("management keeps Merchants and connection choices beyond the first API pag
   let latest
   for (let i = 0; i < 101; i++) {
     const response = await page.request.post(i === 0 ? "/api/v1/onboarding" : "/api/v1/dashboard/merchants", { headers, data: {
-      name: `Shop ${i}`, code: `shop-${i}`, provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890",
+      name: `Shop ${i}`, code: `shop-${i}`, provider: "gopay", connection_id: await goPayConnection(page.request, headers, `account-${i}`), whatsapp: "+6281234567890",
       qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50",
     } })
     expect(response.status()).toBe(201)
@@ -162,7 +159,7 @@ test("management keeps Merchants and connection choices beyond the first API pag
   await page.getByRole("button", { name: "Simpan perubahan", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Last shop updated", exact: true })).toBeVisible()
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Koneksi provider", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "ShopeePay · shop-100", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "GoPay · shop-100", exact: true })).toBeVisible()
   const lastConnection = page.locator(`#connection-${latest.connection.id}`)
   await lastConnection.getByRole("button", { name: "Detail koneksi", exact: true }).click()
   await page.getByRole("button", { name: "Diagnostik koneksi", exact: true }).click()

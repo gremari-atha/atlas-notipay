@@ -18,7 +18,6 @@ func sharedMerchantInput(code, connection string) map[string]any {
 	input := merchantInput()
 	input["code"] = code
 	input["connection_id"] = connection
-	delete(input, "provider_token")
 	return input
 }
 
@@ -326,11 +325,9 @@ func TestMerchantManagementTokenRotationRetriesWithoutClaimingRecoveryOrReusingE
 	}
 	other := verifiedOwner(t, f, "foreign-rotation@example.test")
 	other.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)
-	other.call("POST", path+"/token", `{"provider_token":"rotated-same-account","same_account_confirmed":true}`, 404)
-	for _, body := range []string{`{"provider_token":"different-account","same_account_confirmed":false}`, `{"provider_token":"rotated-same-account"}`, `{"provider_token":"bad\nheader","same_account_confirmed":true}`, `{"provider_token":" ","same_account_confirmed":true}`} {
-		c.call("POST", path+"/token", body, 400)
-	}
-	c.call("POST", path+"/token", `{"provider_token":"rotated-same-account","same_account_confirmed":true}`, 200)
+	foreignInput := fmt.Sprintf(`{"provider":"gopay","access_token":"rotated-same-account","merchant_id":"fixture-account","connection_id":%q,"same_account_confirmed":true}`, connection)
+	providerAuthCall(t, other, "/api/v1/provider-auth", "foreign-reconnect", foreignInput, 404)
+	reconnectFixture(c, connection, "rotated-same-account")
 	rotated := c.call("GET", path, "", 200)["data"].(map[string]any)
 	if rotated["id"] != connection || rotated["status"] != "untested" || rotated["last_checked_at"] != before["last_checked_at"] || rotated["token"] != "********" || calls.Load() != 2 {
 		t.Fatalf("saving token claimed recovery/contacted provider/leaked token: %v", rotated)
@@ -387,7 +384,7 @@ func TestMerchantManagementRotationFencesInFlightAndVerifyingStillLocksSource(t 
 	done := make(chan error, 1)
 	go func() { done <- worker.Poll(context.Background()) }()
 	<-entered
-	c.call("POST", "/api/v1/provider-connections/"+connection+"/token", `{"provider_token":"new-token","same_account_confirmed":true}`, 200)
+	reconnectFixture(c, connection, "new-token")
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
@@ -420,7 +417,6 @@ func TestMerchantManagementRequiresEligibleSessionAndOriginButNotPaymentCredit(t
 		{"POST", "/api/v1/dashboard/merchants", jsonInput(sharedMerchantInput("guarded", connection))},
 		{"PATCH", "/api/v1/dashboard/merchants/" + id, `{"name":"Updated"}`},
 		{"POST", "/api/v1/dashboard/merchants/" + id + "/archive", `{}`},
-		{"POST", "/api/v1/provider-connections/" + connection + "/token", `{"provider_token":"new-token","same_account_confirmed":true}`},
 	}
 	anon := newIdentityClient(t, f.server.URL)
 	for _, op := range ops {

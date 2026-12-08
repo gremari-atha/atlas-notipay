@@ -1,4 +1,4 @@
-// Synthetic normalized evidence, NOT Shopee traffic or a production endpoint.
+// Synthetic normalized evidence, NOT provider traffic or a production endpoint.
 import { createServer } from "node:http"
 
 const records = new Map()

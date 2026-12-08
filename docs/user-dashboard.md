@@ -62,7 +62,7 @@ produksi lintas halaman dirangkum pada [dashboard kontekstual](dashboard-merchan
 - Merchant: kartu nama/kode/kondisi, Detail baca-saja dengan garis antarbagian,
   serta menu `⋮` untuk edit/arsip/secret. Tambah/edit memakai halaman khusus
   dengan empat kelompok ber-box. Simpan/batal menjaga filter dan fokus daftar.
-- Koneksi: konteks ShopeePay dan Merchant pemakai, kondisi/insiden dan tindakan
+- Koneksi: konteks GoPay dan Merchant pemakai, kondisi/insiden dan tindakan
   ganti token pada koneksi yang tepat. ID/diagnostik berada di rincian. Konfirmasi
   **AKUN SAMA** dan aturan namespace persisten tidak berubah (ADR 0001).
 - Kredit: saldo, pembelian, riwayat pembelian dan semua jenis posting. Referensi
@@ -83,7 +83,7 @@ membutuhkan tindakan tidak disembunyikan sebagai diagnostik umum.
 Tidak ada backend, migrasi, kontrak, tarif, pengalokasian, atau otorisasi diubah.
 Ledger masih dibatasi 100 posting terbaru oleh API yang ada; riwayat transaksi
 dan pembelian tetap memakai pagination. Arsip, koreksi pembelian, dan penjelasan
-log melewati retensi tetap dapat ditelusuri. Fixture bukan verifikasi Shopee live.
+log melewati retensi tetap dapat ditelusuri. Fixture bukan verifikasi GoPay live.
 
 ## Verifikasi
 

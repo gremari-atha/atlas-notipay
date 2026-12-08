@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { expect, test } from "@playwright/test"
@@ -128,7 +129,7 @@ test("synthetic provider settlement updates the payer and persists evidence and 
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Settlement", code: "settlement", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "synthetic-only-not-shopee", whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })
+  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Settlement", code: "settlement", qris_payload: staticQRIS, provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })
   const merchant = (await onboarded.json()).data
   const created = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "settlement", amount: 25100, callback_url: `${process.env.TEST_ORIGIN}/callback-fixture?order=settled` } })
   const payment = (await created.json()).data
@@ -140,10 +141,10 @@ test("synthetic provider settlement updates the payer and persists evidence and 
     await expect(payer.getByRole("img", { name: "QRIS pembayaran" })).toBeVisible()
     const id = `0009007199254740993-${randomBytes(4).toString("hex")}`
     const seeded = await request.post(`${process.env.TEST_PROVIDER_URL}/records`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: {
-      provider: "shopeepay", connection_id: merchant.connection.id, id, source_merchant_id: "synthetic-account", outlet_id: "synthetic-outlet", outlet_name: "Toko Settlement",
+      provider: "gopay", connection_id: merchant.connection.id, id, source_merchant_id: "synthetic-account", outlet_id: "synthetic-outlet", outlet_name: "Toko Settlement",
       amount: 25107, currency: "IDR", amount_basis: "gross", status: "success", raw_status: "synthetic_success", received_at: payment.created_at,
       raw_time: payment.created_at, time_meaning: "provider_received", time_precision: "1us",
-      provenance: { kind: "synthetic", reference: "browser-fixture-ticket-09", body_sha256: createHash("sha256").update("synthetic browser evidence, not Shopee").digest("hex") },
+      provenance: { kind: "synthetic", reference: "browser-fixture-ticket-09", body_sha256: createHash("sha256").update("synthetic browser evidence, not a live provider").digest("hex") },
     } })
     expect(seeded.ok()).toBe(true)
     await expect(payer.getByText("Pembayaran berhasil dikonfirmasi.", { exact: true })).toBeVisible({ timeout: 25000 })
@@ -163,7 +164,7 @@ test("synthetic provider settlement updates the payer and persists evidence and 
     await page.getByRole("button", { name: "Teknis dan integrasi", exact: true }).click()
     await page.getByRole("button", { name: "Bukti provider", exact: true }).click()
     await expect(page.getByText(id, { exact: true })).toBeVisible()
-    await expect(page.getByText("Bukti uji sintetis — bukan verifikasi Shopee", { exact: true })).toBeVisible()
+    await expect(page.getByText("Bukti uji sintetis — bukan verifikasi provider live", { exact: true })).toBeVisible()
     const fee = process.env.TEST_STAGE === "restarted" ? 220 : 126
     await page.getByRole("dialog").last().getByRole("button", { name: "Tutup dialog", exact: true }).click()
     await page.getByRole("dialog").last().getByRole("button", { name: "Tutup dialog", exact: true }).click()
@@ -191,7 +192,7 @@ test("dashboard retries a lost payment response with one intent and shares a pub
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Pembayar", code: "payment", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "fixture-payment-secret", whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })).status()).toBe(201)
+  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Pembayar", code: "payment", qris_payload: staticQRIS, provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", unique_code_min: 7, unique_code_max: 7 } })).status()).toBe(201)
   await page.goto("/dashboard")
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Transaksi", exact: true }).click()
   await page.getByRole("link", { name: "Buat pembayaran", exact: true }).click()

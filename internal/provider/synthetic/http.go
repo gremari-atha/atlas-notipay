@@ -1,5 +1,5 @@
 // Package synthetic is a TEST-ONLY normalized HTTP transport. Only test harness
-// binaries import it. It is not a Shopee adapter and is never wired into notipay.
+// binaries import it. It is not a live provider adapter and is never wired into notipay.
 package synthetic
 
 import (

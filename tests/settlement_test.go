@@ -5,6 +5,7 @@ import (
 	"atlas-notipay/internal/payment"
 	"atlas-notipay/internal/provider"
 	"atlas-notipay/internal/provider/synthetic"
+	"atlas-notipay/internal/providersession"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -180,6 +181,16 @@ func TestSettlementConcurrentFeesNegativeBalanceAndAtomicNotification(t *testing
 
 func sealFixtureConnection(t *testing.T, f *identityFixture, userID, id string, tokens ...string) {
 	t.Helper()
+	token := providersession.Encode(providersession.Session{Version: 1, Provider: "gopay", AccessToken: "private-provider-token", MerchantID: "fixture-account", Stage: "ready"})
+	if len(tokens) > 0 {
+		token = tokens[0]
+	}
+	envelope := fixtureSecret(t, token, "provider_token/"+userID+"/"+id)
+	f.h.sql(fmt.Sprintf(`UPDATE provider_connections SET token_encrypted=decode('%s','hex') WHERE id='%s'`, hex.EncodeToString(envelope), id))
+}
+
+func fixtureSecret(t *testing.T, token, aad string) []byte {
+	t.Helper()
 	key, _ := hex.DecodeString(fixtureEncryptionKey)
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -189,12 +200,7 @@ func sealFixtureConnection(t *testing.T, f *identityFixture, userID, id string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := "private-provider-token"
-	if len(tokens) > 0 {
-		token = tokens[0]
-	}
-	envelope := append([]byte{1}, aead.Seal(nil, nil, []byte(token), []byte("provider_token/"+userID+"/"+id))...)
-	f.h.sql(fmt.Sprintf(`UPDATE provider_connections SET token_encrypted=decode('%s','hex') WHERE id='%s'`, hex.EncodeToString(envelope), id))
+	return append([]byte{1}, aead.Seal(nil, nil, []byte(token), []byte(aad))...)
 }
 
 func TestSettlementRejectsInvalidEvidenceAndExclusiveTimeBoundaries(t *testing.T) {
@@ -334,8 +340,8 @@ func TestSettlementSchedulerSpreadsConnectionsAndNeverPollsIdleOrOnReads(t *test
 
 func evidenceRecord(p map[string]any, connection, id string) provider.Record {
 	at, _ := time.Parse(time.RFC3339Nano, p["created_at"].(string))
-	hash := sha256.Sum256([]byte("synthetic fixture, not Shopee evidence"))
-	return provider.Record{Provider: "shopeepay", ConnectionID: connection, ID: id, Amount: int64(p["total"].(float64)), Currency: "IDR", AmountBasis: "gross", Status: "success", ReceivedAt: at, TimeMeaning: "provider_received", TimePrecision: "1us", RawTime: at.Format(time.RFC3339Nano), RawStatus: "synthetic_success", OutletID: "fixture-outlet", OutletName: "Toko Atlas", SourceMerchantID: "fixture-account", Evidence: provider.Provenance{Kind: "synthetic", Reference: "ticket-09-controlled-fixture", BodySHA256: hex.EncodeToString(hash[:])}}
+	hash := sha256.Sum256([]byte("synthetic fixture, not live provider evidence"))
+	return provider.Record{Provider: "gopay", ConnectionID: connection, ID: id, Amount: int64(p["total"].(float64)), Currency: "IDR", AmountBasis: "gross", Status: "success", ReceivedAt: at, TimeMeaning: "provider_received", TimePrecision: "1us", RawTime: at.Format(time.RFC3339Nano), RawStatus: "synthetic_success", OutletID: "fixture-outlet", OutletName: "Toko Atlas", SourceMerchantID: "fixture-account", Evidence: provider.Provenance{Kind: "synthetic", Reference: "ticket-09-controlled-fixture", BodySHA256: hex.EncodeToString(hash[:])}}
 }
 
 func TestSettlementSuccessAndFeeSurviveReloadAndReplay(t *testing.T) {

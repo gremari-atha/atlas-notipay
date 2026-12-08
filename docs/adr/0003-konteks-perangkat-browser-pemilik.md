@@ -1,5 +1,8 @@
 # Konteks perangkat ShopeePay melalui browser pemilik
 
+> **Digantikan [ADR 0004](0004-gopay-satu-satunya-provider.md):** provider dan
+> ekstensi dihapus. Dokumen ini hanya catatan keputusan historis.
+
 Pada 2026-12-05 pemilik menyetujui tahap verifikasi perangkat melalui browser
 pengguna, tanpa browser automation, setelah inspeksi aset resmi tidak menemukan
 generator report HTTP-only yang sah. Ini memperluas ADR 0002 **hanya untuk tahap

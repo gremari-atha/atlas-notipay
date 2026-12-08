@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -14,7 +15,7 @@ test("owner repairs webhook URL and secret and safely replays a retained event",
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Recovery", code: "recovery", provider: "shopeepay", provider_token: "private-recovery-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
+  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Recovery", code: "recovery", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
   const created = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "recovery", amount: 25100 } })
   expect(created.status()).toBe(201)
   const payment = (await created.json()).data
@@ -101,7 +102,7 @@ test("transaction detail retains events without a URL and displays real delivery
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  const merchantResponse = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Webhook", code: "webhook", provider: "shopeepay", provider_token: "private-webhook-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
+  const merchantResponse = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Webhook", code: "webhook", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
   expect(merchantResponse.status()).toBe(201)
   const merchant = (await merchantResponse.json()).data
   const create = async () => {

@@ -1,5 +1,9 @@
 # ShopeePay: implementasi dan uji pembayaran manual — tiket 10
 
+> **Arsip, 2026-12-08:** dukungan runtime dan pengujian executable ShopeePay
+> telah dihapus (ADR 0004). Hasil historis tidak berlaku sebagai panduan operasi
+> saat ini. Provider aktif hanya GoPay; lihat [sesi](provider-sessions.md).
+
 **Status: uji pembayaran dan pencocokan live terbatas dilaporkan lulus oleh pengguna
 pada 2026-11-16.** Cakupan dan keterbatasannya dicatat di bawah. Tes otomatis memakai
 HTTP fixture dan PostgreSQL; agen tidak menjalankan pembayaran live atau memeriksa

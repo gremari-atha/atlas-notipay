@@ -1,5 +1,9 @@
 # Verifikasi terpadu dan kapasitas — tiket 28
 
+> **Catatan historis:** sejak 2026-12-08 suite khusus ShopeePay dihapus.
+> Hasil berikut bukan hasil source terbaru. Fixture kini memakai sesi GoPay;
+> lihat [ADR 0004](adr/0004-gopay-satu-satunya-provider.md).
+
 **Hasil akhir otomatis: lulus** backend/race, browser initial 78 tes, sesudah
 restart 78 tes, dan outage 3 tes. Capture visual Admin opt-in tidak dijalankan
 (satu skip per tahap browser). **Bukan** verifikasi live/produksi menyeluruh:

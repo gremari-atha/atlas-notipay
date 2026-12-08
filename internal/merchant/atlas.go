@@ -14,9 +14,7 @@ import (
 
 type AtlasInput struct {
 	Input
-	Reason               string `json:"reason"`
-	SameAccountConfirmed bool   `json:"same_account_confirmed"`
-	NewConnection        bool   `json:"new_connection"`
+	Reason string `json:"reason"`
 }
 
 // ReadAtlas is Admin-only. It deliberately exposes no reusable secrets.
@@ -37,6 +35,10 @@ func (s *Service) ReadAtlas(ctx context.Context) (*Merchant, error) {
 	}
 	if !m.ConfigurationReady {
 		m.UnreadyReason = "credentials_rejected"
+	}
+	if m.Connection.Provider != "gopay" {
+		m.ConfigurationReady = false
+		m.UnreadyReason = "unsupported_provider"
 	}
 	return &m, nil
 }
@@ -68,23 +70,11 @@ func (s *Service) SaveAtlas(ctx context.Context, tx pgx.Tx, input AtlasInput, at
 	if !newMerchant && input.Code != code {
 		return &identity.Error{Status: 409, Code: "merchant_code_immutable", Message: "Kode Merchant Atlas tidak dapat diubah."}
 	}
-	if !newMerchant && input.ConnectionID == "" && !input.NewConnection {
+	if !newMerchant && input.ConnectionID == "" {
 		input.ConnectionID = connection
 	}
-	if input.NewConnection {
-		input.ConnectionID = ""
-	}
 	if err := input.Input.validate(); err != nil {
-		// A replacement token for the selected existing connection is a rotation,
-		// not an ambiguous request to create a connection.
-		if input.ConnectionID == "" || input.ProviderToken == "" {
-			return err
-		}
-		validation := input.Input
-		validation.ConnectionID = ""
-		if err := validation.validate(); err != nil {
-			return err
-		}
+		return err
 	}
 	if !newMerchant && (input.QRISPayload != payload || input.OutletFilter != outlet || input.ConnectionID != connection) {
 		var active bool
@@ -95,40 +85,15 @@ func (s *Service) SaveAtlas(ctx context.Context, tx pgx.Tx, input AtlasInput, at
 			return &identity.Error{Status: 409, Code: "merchant_has_active_payments", Message: "QRIS, koneksi, dan filter outlet tidak dapat diganti selama ada transaksi aktif."}
 		}
 	}
-	if input.ConnectionID == "" {
-		input.ConnectionID = rand.Text()
-		if _, err := tx.Exec(ctx, `INSERT INTO provider_connections(id,owner_kind,provider,token_encrypted) VALUES($1,'atlas',$2,$3)`, input.ConnectionID, input.Provider, s.seal(input.ProviderToken, "provider_token//"+input.ConnectionID)); err != nil {
-			return err
+	var actual string
+	if err := tx.QueryRow(ctx, `SELECT provider FROM provider_connections WHERE id=$1 AND owner_kind='atlas' AND user_id IS NULL FOR UPDATE`, input.ConnectionID).Scan(&actual); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return NotFound()
 		}
-	} else {
-		var owned string
-		if err := tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND owner_kind='atlas' AND user_id IS NULL FOR UPDATE`, input.ConnectionID).Scan(&owned); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return NotFound()
-			}
-			return err
-		}
-		var actual string
-		if err := tx.QueryRow(ctx, `SELECT provider FROM provider_connections WHERE id=$1`, input.ConnectionID).Scan(&actual); err != nil {
-			return err
-		}
-		if actual != input.Provider {
-			return &identity.Error{Status: 400, Code: "validation_error", Message: "Provider tidak sesuai Koneksi provider yang dipilih."}
-		}
-		if input.ProviderToken != "" {
-			if input.Provider != "shopeepay" {
-				return &identity.Error{Status: 400, Code: "validation_error", Message: "Gunakan alur sesi GoPay untuk menghubungkan ulang."}
-			}
-			if !input.SameAccountConfirmed {
-				return &identity.Error{Status: 400, Code: "validation_error", Message: "Konfirmasikan token berasal dari akun provider yang sama.", Fields: map[string]string{"same_account_confirmed": "Akun berbeda memerlukan koneksi baru."}}
-			}
-			if _, err := tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$2,credential_version=credential_version+1,status='untested',auth_state='legacy',provider_account_id='',provider_merchant_id='',provider_store_id='',refresh_lease_until=NULL,refresh_pending_validation=false WHERE id=$1`, input.ConnectionID, s.seal(input.ProviderToken, "provider_token//"+input.ConnectionID)); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE connection_jobs SET due_at=$2,lease_until=NULL,generation=generation+1,attempts=0 WHERE connection_id=$1`, input.ConnectionID, at); err != nil {
-				return err
-			}
-		}
+		return err
+	}
+	if actual != input.Provider {
+		return &identity.Error{Status: 400, Code: "validation_error", Message: "Provider tidak sesuai Koneksi provider yang dipilih."}
 	}
 	if newMerchant {
 		_, err = tx.Exec(ctx, `INSERT INTO merchants(id,owner_kind,name,code,qris_payload,connection_id,outlet_filter,unique_code_min,unique_code_max,whatsapp,webhook_secret_encrypted) VALUES($1,'atlas',$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, input.Name, input.Code, input.QRISPayload, input.ConnectionID, input.OutletFilter, *input.UniqueCodeMin, *input.UniqueCodeMax, input.WhatsApp, s.seal(rand.Text(), "webhook_secret//"+id))

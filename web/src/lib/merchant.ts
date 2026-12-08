@@ -5,7 +5,8 @@ import type { Payment } from "@/lib/payment"
 import type { CreditHistory } from "@/lib/credit"
 
 export type ProviderConnection = {
-  id: string; provider: "shopeepay" | "gopay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
+  // Reads retain removed-provider names for historical records only.
+  id: string; provider: string; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
   auth_state?: "legacy" | "ready" | "refreshing" | "reauth_required" | "temporary_failure"
   source_merchant_id?: string; source_store_id?: string
   last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
@@ -31,7 +32,7 @@ export type Merchant = {
   archived: boolean
   has_active_payments: boolean
   configuration_ready: boolean
-  unready_reason: "" | "archived" | "credentials_rejected"
+  unready_reason: "" | "archived" | "credentials_rejected" | "unsupported_provider"
 }
 
 export type Dashboard = {
@@ -75,8 +76,7 @@ export function merchantFormBody(values: FormData, editing = false, extraFields:
     input[name] = String(values.get(name) ?? "")
   }
   if (!editing) {
-    input.provider = String(values.get("provider") ?? "shopeepay")
-    if (!input.connection_id) input.provider_token = String(values.get("provider_token") ?? "")
+    input.provider = "gopay"
   }
   // Keep range integers exact all the way to Go's int64 decoder. Number() would
   // silently round values above 2^53. Only validated digit literals enter JSON.

@@ -17,14 +17,15 @@ type Provenance struct {
 }
 
 type Record struct {
-	Provider               string     `json:"provider"`
-	ConnectionID           string     `json:"connection_id"`
-	ID                     string     `json:"id"`
-	SourceMerchantID       string     `json:"source_merchant_id"`
-	OutletID               string     `json:"outlet_id"`
-	OutletName             string     `json:"outlet_name"`
-	Amount                 int64      `json:"amount"`
-	RawAmount              string     `json:"raw_amount,omitempty"`
+	Provider         string `json:"provider"`
+	ConnectionID     string `json:"connection_id"`
+	ID               string `json:"id"`
+	SourceMerchantID string `json:"source_merchant_id"`
+	OutletID         string `json:"outlet_id"`
+	OutletName       string `json:"outlet_name"`
+	Amount           int64  `json:"amount"`
+	RawAmount        string `json:"raw_amount,omitempty"`
+	// Legacy evidence fields remain decodable for immutable historical records.
 	PaymentMethod          int        `json:"payment_method,omitempty"`
 	TransactionType        int        `json:"transaction_type,omitempty"`
 	Service                int        `json:"service,omitempty"`

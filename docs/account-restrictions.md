@@ -82,4 +82,4 @@ pada worker atau akses token pembayaran publik.
   Admin, respons hilang/reload/retry, pesan penolakan pada form lama dan login,
   login baru sesudah unfreeze, pemulihan pembayaran, inbox, aksesibilitas/mobile.
 - Suite penuh: `make test GO_TEST_TIMEOUT=90m`. Uji delivery lintas fitur lebih
-  menyeluruh tetap bagian tiket 28. Provider/receiver uji bukan bukti Shopee live.
+  menyeluruh tetap bagian tiket 28. Provider/receiver uji bukan bukti GoPay live.

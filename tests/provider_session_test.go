@@ -182,7 +182,6 @@ func TestProviderSessionGoPayBeforeOnboardingIsPersistentAndIsolated(t *testing.
 	config := merchantInput()
 	config["provider"] = "gopay"
 	config["connection_id"] = a["connection_id"]
-	delete(config, "provider_token")
 	c.call("POST", "/api/v1/onboarding", jsonInput(config), 201)
 	connections := c.call("GET", "/api/v1/provider-connections", "", 200)["data"].([]any)
 	if len(connections) != 1 || connections[0].(map[string]any)["auth_state"] != "ready" {
@@ -219,26 +218,19 @@ func TestProviderSessionConsumedOTPDiscoveryFailureCannotResubmitChallenge(t *te
 			var verifies atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/login":
-					fmt.Fprint(w, "ok")
-				case "/account/login/auth":
+				case "/goid/login/request":
+					fmt.Fprint(w, `{"success":true,"data":{"token":"challenge"}}`)
+				case "/goid/token":
+					verifies.Add(1)
+					fmt.Fprint(w, `{"access_token":"fixture-access","refresh_token":"fixture-refresh"}`)
+				case "/v1/users/me":
+					fmt.Fprint(w, `{"user":{"id":11}}`)
+				case "/v1/merchants/search":
 					if redirectFailure {
-						w.Header().Set("Location", "https://partner.shopee.co.id/login?nonce=fixture-secret-query")
+						w.Header().Set("Location", "https://untrusted.example.test/login?nonce=fixture-secret-query")
 						w.WriteHeader(302)
 						return
 					}
-					fmt.Fprint(w, "ok")
-				case "/v2/shpsec/web/report":
-					fmt.Fprint(w, `{"code":0,"data":{"riskToken":"fixture-device"}}`)
-				case "/api/v4/account/business/get_otp_settings":
-					fmt.Fprint(w, `{"error":0,"data":{"default_channel":3}}`)
-				case "/api/v4/account/business/verify_otp":
-					verifies.Add(1)
-					fmt.Fprint(w, `{"error":0,"data":{"otp_token":"consumed-fixture"}}`)
-				case "/api/v4/account/business/authenticate_toc_by_otp":
-					http.SetCookie(w, &http.Cookie{Name: "SPC_CLIENTID", Value: "client", Path: "/"})
-					fmt.Fprint(w, `{"error":0,"data":{"toc_nonce":"nonce","toc_account":{"userid":11}}}`)
-				case "/nb/mss/mer-detect-api/PartnerMerchantDetectServer/MerchantDetect":
 					w.WriteHeader(503)
 				default:
 					fmt.Fprint(w, `{"error":0,"data":{}}`)
@@ -246,7 +238,7 @@ func TestProviderSessionConsumedOTPDiscoveryFailureCannotResubmitChallenge(t *te
 			}))
 			defer server.Close()
 			f.merchants.SetProviderHTTP(providersession.HTTP{TestBaseURL: server.URL})
-			a := providerAuthCall(t, c, "/api/v1/provider-auth", "otp-recovery", `{"provider":"shopeepay","phone":"081234567890"}`, 200)["data"].(map[string]any)
+			a := providerAuthCall(t, c, "/api/v1/provider-auth", "otp-recovery", `{"provider":"gopay","phone":"081234567890"}`, 200)["data"].(map[string]any)
 			path := "/api/v1/provider-auth/" + a["id"].(string) + "/verify"
 			got := providerAuthCall(t, c, path, "", `{"otp":"123456"}`, 200)["data"].(map[string]any)
 			if got["state"] != "failed" || got["failure"] != "recovery_required" {
@@ -255,7 +247,7 @@ func TestProviderSessionConsumedOTPDiscoveryFailureCannotResubmitChallenge(t *te
 			detail, ok := got["failure_detail"].(map[string]any)
 			stage, cause, status := "merchant_discovery", "temporary_failure", float64(503)
 			if redirectFailure {
-				stage, cause, status = "account_sso", "unsafe_redirect", 302
+				stage, cause, status = "merchant_discovery", "unsafe_redirect", 302
 			}
 			if !ok || detail["stage"] != stage || detail["cause"] != cause || detail["http_status"] != status {
 				t.Fatalf("safe discovery diagnostic missing: %v", got)
@@ -266,10 +258,6 @@ func TestProviderSessionConsumedOTPDiscoveryFailureCannotResubmitChallenge(t *te
 				t.Fatal("diagnostic lost across read")
 			}
 			if redirectFailure {
-				r, ok := readDetail["redirect"].(map[string]any)
-				if !ok || r["reason"] != "disallowed_route" || r["host"] != "partner" || r["route"] != "login" || r["hop"] != float64(1) {
-					t.Fatal("safe redirect diagnostic lost across encrypted persistence")
-				}
 				encoded, _ := json.Marshal(read)
 				if strings.Contains(string(encoded), "fixture-secret-query") {
 					t.Fatal("redirect query leaked")

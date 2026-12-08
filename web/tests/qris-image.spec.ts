@@ -1,3 +1,4 @@
+import { goPayConnection, connectGoPayUI } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { expect, test, type Page, type APIRequestContext, type Route } from "@playwright/test"
@@ -25,8 +26,7 @@ test("QRIS image onboarding saves the same canonical payload as text input", asy
   await page.goto("/onboarding")
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko gambar")
   await page.getByLabel("Kode Merchant", { exact: true }).fill("gambar")
-  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
-  await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-only")
+  await connectGoPayUI(page)
   await page.getByLabel("WhatsApp", { exact: true }).fill("081234567890")
   await page.getByLabel("Gambar QRIS", { exact: true }).setInputFiles(fixture("valid.png"))
   await expect(page.getByLabel("QRIS statis (teks)", { exact: true })).toHaveValue(payload)
@@ -34,7 +34,7 @@ test("QRIS image onboarding saves the same canonical payload as text input", asy
   await expect(page).toHaveURL(/\/dashboard$/)
   const imageMerchant = (await (await page.request.get("/api/v1/dashboard/merchants")).json()).data[0]
   const textResponse = await page.request.post("/api/v1/dashboard/merchants", { headers: headers(), data: {
-    name: "Toko teks", code: "teks", provider: "shopeepay", qris_payload: payload, connection_id: imageMerchant.connection.id, whatsapp: "081234567890",
+    name: "Toko teks", code: "teks", provider: "gopay", qris_payload: payload, connection_id: imageMerchant.connection.id, whatsapp: "081234567890",
   } })
   expect(textResponse.status()).toBe(201)
   const textMerchant = (await textResponse.json()).data
@@ -71,7 +71,7 @@ test("unreadable, unsupported and oversized images preserve the saved Merchant a
   test.skip(!process.env.TEST_EMAIL_URL, "Requires isolated email/provider fixtures")
   await verifiedAccount(page, request)
   const created = await page.request.post("/api/v1/onboarding", { headers: headers(), data: {
-    name: "Saved shop", code: "saved", provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890", qris_payload: payload,
+    name: "Saved shop", code: "saved", provider: "gopay", connection_id: await goPayConnection(page.request, headers()), whatsapp: "+6281234567890", qris_payload: payload,
   } })
   expect(created.status()).toBe(201)
   const merchant = (await created.json()).data
@@ -114,8 +114,7 @@ for (const mobile of [false, true]) {
       await page.goto("/onboarding")
       await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko koreksi")
       await page.getByLabel("Kode Merchant", { exact: true }).fill("koreksi")
-      await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
-      await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-only")
+      await connectGoPayUI(page)
       await page.getByLabel("WhatsApp", { exact: true }).fill("081234567890")
       const text = page.getByLabel("QRIS statis (teks)", { exact: true })
       const save = page.getByRole("button", { name: "Simpan Merchant & buka dashboard", exact: true })
@@ -150,7 +149,7 @@ for (const mobile of [false, true]) {
       expect(saved.status()).toBe(201)
       const body = saved.request().postDataJSON()
       expect(body.qris_payload).toBe(payload)
-      expect(Object.keys(body).sort()).toEqual(["code", "name", "outlet_filter", "provider", "provider_token", "qris_payload", "unique_code_max", "unique_code_min", "webhook_url", "whatsapp"].sort())
+      expect(Object.keys(body).sort()).toEqual(["code", "name", "outlet_filter", "provider", "connection_id", "qris_payload", "unique_code_max", "unique_code_min", "webhook_url", "whatsapp"].sort())
       await expect(page).toHaveURL(/\/dashboard$/)
       const merchant = (await (await page.request.get("/api/v1/dashboard/merchants")).json()).data[0]
       expect(merchant.qris_payload).toBe(payload)
@@ -230,7 +229,7 @@ test("Merchant create and edit use images while active payments keep both QRIS i
   await verifiedAccount(page, request)
   const original = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0164120002zh0102店铺6304F8E8"
   const onboarding = await page.request.post("/api/v1/onboarding", { headers: headers(), data: {
-    name: "Original shop", code: "original", provider: "shopeepay", provider_token: "fixture-only", whatsapp: "+6281234567890", qris_payload: original,
+    name: "Original shop", code: "original", provider: "gopay", connection_id: await goPayConnection(page.request, headers()), whatsapp: "+6281234567890", qris_payload: original,
   } })
   expect(onboarding.status()).toBe(201)
   const first = (await onboarding.json()).data

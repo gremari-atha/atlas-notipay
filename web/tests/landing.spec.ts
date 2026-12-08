@@ -7,7 +7,7 @@ test("public policies describe implemented payment processing and external data 
   await page.goto("/privasi")
   const privacy = page.getByRole("main")
   await expect(privacy).not.toContainText("Pemrosesan pembayaran belum tersedia")
-  await expect(privacy).toContainText("Worker mengakses ShopeePay")
+  await expect(privacy).toContainText("Worker mengakses GoPay")
   await expect(privacy).toContainText("Tujuan webhook yang dikonfigurasi Pengguna menerima event status pembayaran")
   await expect(privacy).toContainText("Log upaya webhook: 30 hari")
   await page.goto("/syarat")

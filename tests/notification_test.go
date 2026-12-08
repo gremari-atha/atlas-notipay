@@ -160,7 +160,7 @@ func TestNotificationCredentialIncidentSurvivesRejectedRotationsUntilRealRecover
 		t.Fatal("rejected token kept polling")
 	}
 	rotate := func() {
-		c.call("POST", "/api/v1/provider-connections/"+connection+"/token", `{"provider_token":"new-token","same_account_confirmed":true}`, 200)
+		reconnectFixture(c, connection, "new-token")
 	}
 	rotate()
 	assertKinds("credential_rejected") // Saving is not recovery.
@@ -228,7 +228,7 @@ func TestNotificationIncidentAndRecoveryRollbackWithConnectionStatus(t *testing.
 		t.Fatal(err)
 	}
 	incident := connection()["credential_incident"].(map[string]any)["id"]
-	c.call("POST", "/api/v1/provider-connections/"+id+"/token", `{"provider_token":"working-token","same_account_confirmed":true}`, 200)
+	reconnectFixture(c, id, "working-token")
 	status.Store(200)
 	failNotifications()
 	if err := worker.Poll(context.Background()); err == nil {
@@ -300,7 +300,7 @@ func TestNotificationStaleRejectedCredentialResultCannotOpenIncident(t *testing.
 		close(release)
 		t.Fatal("worker did not reach provider")
 	}
-	c.call("POST", "/api/v1/provider-connections/"+id+"/token", `{"provider_token":"newer-token","same_account_confirmed":true}`, 200)
+	reconnectFixture(c, id, "newer-token")
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)

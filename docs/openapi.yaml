@@ -11,13 +11,12 @@ info:
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB (160 KiB for bulk grant submission) and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
-    The worker dispatches direct ShopeePay and source-derived GoPay HTTP adapters.
-    New HTTP authentication/refresh and GoPay Merchant compatibility are offline-tested,
-    not live-certified. See ADR 0002 and docs/provider-sessions.md.
+    GoPay is the only supported provider. Historical provider records are retained.
+    The owner reports GoPay login and transactions succeeded; automatic recovery after
+    real logout remains unverified. See ADR 0004 and docs/provider-sessions.md.
     Pre-release transaction/order endpoints use flat Midtrans-style QRIS responses,
     not SDK/Snap/notification compatibility; dashboard/public projections are unchanged.
-    The owner reported limited live Atlas-converted QRIS payments and matching on 2026-11-16;
-    see docs/shopeepay-testing.md for scope and limitations. HTTP fixtures and capacity
+    HTTP fixtures and capacity
     profiles are not live provider verification or general production certification.
     Named API keys authenticate integration
     payment creation/detail and Merchant/Kredit reads; no Origin is required for Bearer
@@ -585,9 +584,9 @@ paths:
         Requires Admin session and exact Origin. A singleton Merchant and platform-owned
         connection cannot be selected through user Merchant APIs. Code is immutable.
         QRIS, outlet and connection changes are rejected during pending/verifying payments;
-        name/contact changes preserve old payment snapshots. Rotation requires
-        same_account_confirmed and preserves the namespace. A different provider account
-        requires new_connection=true, and is rejected while payments remain active.
+        name/contact changes preserve old payment snapshots. Reconnect uses Admin
+        provider-auth with same_account_confirmed and preserves the namespace. A different
+        account requires a newly authenticated connection_id and no active payments.
         Saving does not contact the provider; token reads are always masked.
       security: [{ adminSession: [] }]
       requestBody:
@@ -602,11 +601,8 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 100 }
                 code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
                 qris_payload: { type: string, description: Complete locally valid static Indonesian IDR QRIS including CRC. }
-                provider: { type: string, enum: [shopeepay, gopay] }
-                provider_token: { type: string, writeOnly: true, description: Required for a new connection; optional on update to retain the token. }
+                provider: { const: gopay }
                 connection_id: { type: string, description: Platform-owned only. Omit to retain current connection. }
-                new_connection: { type: boolean, default: false }
-                same_account_confirmed: { type: boolean, default: false }
                 outlet_filter: { type: string, maxLength: 255, default: '' }
                 unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
                 unique_code_max: { type: integer, format: int64, minimum: 0, default: 999 }
@@ -930,7 +926,7 @@ paths:
       security: [{ userSession: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant, select_store] } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant] } }
       requestBody:
         required: true
         content:
@@ -979,7 +975,7 @@ paths:
       security: [{ adminSession: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant, select_store] } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant] } }
       requestBody:
         required: true
         content:
@@ -1634,12 +1630,13 @@ paths:
   /api/v1/dashboard/merchants:
     post:
       operationId: createMerchant
-      summary: Add a Merchant after onboarding, reusing an owned connection or creating a new one
+      summary: Add a Merchant after onboarding using an authenticated owned GoPay connection
       description: >-
-        Session-only, same Origin. No provider access. Exactly one of connection_id
-        or a new provider_token; foreign and Atlas connections return not_found.
-        Codes remain reserved after archive. A conflict rolls back a new connection
-        too. After an uncertain response read the Merchant list before retrying.
+        Session-only, same Origin. No provider access. Requires connection_id from
+        an authenticated GoPay session; foreign and Atlas connections return not_found.
+        Codes remain reserved after archive. A conflict rolls back the Merchant write,
+        not the previously authenticated connection. After an uncertain response read
+        the Merchant list before retrying.
       security: [{ userSession: [] }]
       parameters: [{ $ref: '#/components/parameters/Origin' }]
       requestBody:
@@ -1759,47 +1756,6 @@ paths:
                 type: object
                 properties:
                   data: { $ref: '#/components/schemas/ProviderConnection' }
-        '401': { $ref: '#/components/responses/AccountError' }
-        '403': { $ref: '#/components/responses/AccountError' }
-        '404': { $ref: '#/components/responses/AccountError' }
-        '503': { $ref: '#/components/responses/AccountError' }
-  /api/v1/provider-connections/{id}/token:
-    post:
-      operationId: rotateProviderToken
-      summary: Replace the token for the same provider account without changing the connection namespace
-      description: >-
-        Permitted during active payments. Requires explicit same-account confirmation;
-        this is an attestation, not verified identity (ADR 0001). A different account
-        requires a new connection. Encrypts the token, increments credential version,
-        fences old in-flight work, resets backoff and reopens active work. Status becomes
-        untested, never healthy just from saving; last access time/result are retained
-        as history. New payments become eligible again. Consumed IDs stay consumed.
-        Saving/reading never contacts the provider; recovery awaits real complete access.
-      security: [{ userSession: [] }]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/Origin' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [provider_token, same_account_confirmed]
-              properties:
-                provider_token: { type: string, writeOnly: true, minLength: 1, description: At most 8192 UTF-8 bytes; no control characters. }
-                same_account_confirmed: { const: true }
-      responses:
-        '200':
-          description: Same persistent connection with masked token, not proof of recovery
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: { $ref: '#/components/schemas/ProviderConnection' }
-        '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
@@ -2476,7 +2432,7 @@ components:
             status_version: { type: integer, minimum: 1 }
             merchant_code: { type: string }
             merchant_name: { type: string }
-            provider: { type: string, enum: [shopeepay, gopay] }
+            provider: { type: string, description: GoPay for new payments; historical provider values are preserved. }
             mode: { type: string, enum: [payment_page, qris_payload] }
             principal_amount: { type: integer, format: int64 }
             unique_code: { type: integer, format: int64 }
@@ -2510,14 +2466,9 @@ components:
       additionalProperties: false
       properties:
         device_id: { type: string, maxLength: 128, writeOnly: true, description: Optional account device identifier for GoPay; otherwise generated independently per connection. }
-        provider: { type: string, enum: [shopeepay, gopay] }
-        phone: { type: string, maxLength: 32, description: Primary phone/OTP login for ShopeePay or GoPay; GoPay accepts 08, 628, +628 or subscriber 8 format. Do not combine with session-import tokens. }
-        password: { type: string, writeOnly: true, maxLength: 1024, description: Temporary only; never stored. }
+        provider: { const: gopay }
+        phone: { type: string, maxLength: 32, description: Primary GoPay phone/OTP login; accepts 08, 628, +628 or subscriber 8 format. Do not combine with session-import tokens. }
         otp: { type: string, writeOnly: true, pattern: '^[0-9]{4,10}$' }
-        channel: { type: integer }
-        device_report: { type: string, maxLength: 262144, writeOnly: true, description: ASCII owner-browser report; never stored. Supply with device_report_at and device_user_agent. Start auth JSON bound is 384 KiB; OTP and scope steps remain 16 KiB. No shared fingerprints. Live acceptance unverified. }
-        device_report_at: { type: integer, format: int64, writeOnly: true, description: Owner-browser capture epoch milliseconds; report must be less than two minutes old. Caller metadata is not server attestation. }
-        device_user_agent: { type: string, maxLength: 512, writeOnly: true, description: Actual owner-browser User-Agent paired with the device report; retained within the encrypted provider session for HTTP continuation. }
         access_token: { type: string, writeOnly: true, maxLength: 8192, description: Advanced GoPay session import only; not needed for phone/OTP login. }
         refresh_token: { type: string, writeOnly: true, maxLength: 8192, description: Advanced GoPay import only; OTP login obtains this automatically. }
         merchant_id: { type: string, description: Explicit discovered merchant choice for select_merchant; GoPay merchant IDs scope feed outlets, not QR POP IDs. }
@@ -2526,43 +2477,30 @@ components:
         same_account_confirmed: { type: boolean }
     ProviderAuth:
       type: object
-      required: [id, provider, state, failure, expires_at, merchants, stores]
+      required: [id, provider, state, failure, expires_at, merchants]
       properties:
         id: { type: string }
-        provider: { type: string, enum: [shopeepay, gopay] }
-        state: { type: string, enum: [starting, ready, awaiting_challenge, verifying_challenge, selecting_merchant, selecting_store, complete, failed, expired] }
+        provider: { const: gopay }
+        state: { type: string, enum: [starting, ready, awaiting_challenge, verifying_challenge, selecting_merchant, complete, failed, expired] }
         failure: { type: string, description: Safe allowlisted auth classification; no raw provider message. }
         failure_detail:
           type: object
           additionalProperties: false
-          description: Safe terminal Shopee OTP-stage diagnostic only; absent for historical attempts and ambiguous crash recovery. Does not imply verification succeeded. No messages, URLs, cookies or tokens.
+          description: Safe terminal OTP-stage diagnostic; may be absent after a crash. No messages, URLs, cookies or tokens.
           required: [stage, cause]
           properties:
-            stage: { type: string, enum: [verify_otp, authenticate_otp, account_identity, account_sso, merchant_discovery] }
+            stage: { type: string, enum: [verify_otp, account_identity, merchant_discovery] }
             cause: { type: string, enum: [temporary_failure, invalid_response, provider_rejected, unsafe_redirect, reauth_required, captcha_required, no_merchant] }
-            provider_code: { type: string, enum: ['10001', '10002', '48401004', '48401102', '48500102', '200020', '2010000'] }
             http_status: { type: integer, minimum: 100, maximum: 599 }
-            redirect:
-              type: object
-              additionalProperties: false
-              description: Fixed labels for a rejected redirect; never a Location URL or raw host/path/query/fragment. Unknown destinations are labeled other. Diagnostic only; does not change redirect policy.
-              required: [reason, host, route, hop]
-              properties:
-                reason: { type: string, enum: [invalid_location, missing_location, disallowed_origin, disallowed_route, fragment, method, hop_limit] }
-                host: { type: string, enum: [partner, account, partner_api, pay, risk, gobiz, other, unknown] }
-                route: { type: string, enum: [root, login, account_login, partner_auth, account_auth, account_tob_auth, passport_login, passport_token, other, unknown] }
-                hop: { type: integer, minimum: 1, maximum: 8 }
         connection_id: { type: string }
         expires_at: { type: string, format: date-time }
         merchants: { type: [array, 'null'], items: { $ref: '#/components/schemas/ProviderChoice' } }
-        stores: { type: [array, 'null'], items: { $ref: '#/components/schemas/ProviderChoice' } }
     ProviderChoice:
       type: object
       required: [id, name]
       properties:
         id: { type: string }
         name: { type: string }
-        staff_id: { type: string }
     APIKey:
       type: object
       required: [id, name, prefix, created_at, revoked_at]
@@ -2581,7 +2519,7 @@ components:
         code: { type: string, description: Stable code unique within the owner's account. }
         name: { type: string }
         configuration_ready: { type: boolean, description: 'Configuration only; not a payment eligibility or QRIS ownership guarantee.' }
-        unready_reason: { type: string, enum: ['', archived, credentials_rejected] }
+        unready_reason: { type: string, enum: ['', archived, credentials_rejected, unsupported_provider] }
     PublicPayment:
       type: object
       required: [merchant_name, description, whatsapp, amount, unique_code, total, qris_payload, created_at, expires_at, checking_ends_at, status, status_version, server_now]
@@ -2625,7 +2563,7 @@ components:
             connection: { $ref: '#/components/schemas/ProviderConnection' }
     ProviderEvidence:
       type: object
-      description: Immutable minimum evidence retained on success, owner-only. Synthetic provenance is controlled test data, never live Shopee verification. Identity consumption uses provider + persistent connection_id + exact string id.
+      description: Immutable minimum evidence retained on success, owner-only. Synthetic provenance is controlled test data, never live provider verification. Identity consumption uses provider + persistent connection_id + exact string id.
       required: [provider, connection_id, id, source_merchant_id, outlet_id, outlet_name, amount, currency, amount_basis, status, raw_status, received_at, raw_time, time_meaning, time_precision, provenance]
       properties:
         provider: { type: string }
@@ -2636,11 +2574,11 @@ components:
         outlet_name: { type: string }
         amount: { type: integer, format: int64 }
         raw_amount: { type: string, description: Original validated JSON string lexeme for grouped-dot gross rupiah. }
-        payment_method: { type: integer, description: Shopee HTTP evidence requires 80058001. }
-        transaction_type: { type: integer, description: Shopee HTTP evidence requires incoming code 1. }
+        payment_method: { type: integer, description: Optional historical evidence code. }
+        transaction_type: { type: integer, description: Optional historical evidence code. }
         service: { type: integer, enum: [1, 3], description: Captured service filter codes; no invented semantic names. }
         semantics_reference: { type: string }
-        source_identity_verified: { type: boolean, description: False for Shopee under the accepted persistent-connection assumption in ADR 0001. }
+        source_identity_verified: { type: boolean, description: Historical evidence flag; not an invoice ownership guarantee. }
         currency: { const: IDR }
         amount_basis: { const: gross }
         status: { const: success }
@@ -2771,14 +2709,13 @@ components:
     FirstMerchantInput:
       type: object
       additionalProperties: false
-      required: [name, code, qris_payload, provider, whatsapp]
+      required: [name, code, qris_payload, provider, connection_id, whatsapp]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
         qris_payload: { type: string, description: 'Complete static Indonesian IDR QRIS with valid original CRC, at most 4096 UTF-8 bytes.' }
-        provider: { type: string, enum: [shopeepay, gopay] }
-        connection_id: { type: string, description: Existing authenticated owned connection, including one created before onboarding. Required for GoPay; omit provider_token. }
-        provider_token: { type: string, writeOnly: true, description: Legacy Shopee-only alternative to connection_id; at most 8192 UTF-8 bytes without controls. }
+        provider: { const: gopay }
+        connection_id: { type: string, minLength: 1, description: Required existing authenticated owned GoPay connection, including one created before onboarding. }
         outlet_filter: { type: string, maxLength: 255, default: '' }
         unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
         unique_code_max: { type: integer, format: int64, minimum: 0, default: 999, description: Must be greater than or equal to minimum. }
@@ -2787,14 +2724,13 @@ components:
     MerchantCreateInput:
       type: object
       additionalProperties: false
-      required: [name, code, qris_payload, provider, whatsapp]
+      required: [name, code, qris_payload, provider, connection_id, whatsapp]
       properties:
         name: { $ref: '#/components/schemas/FirstMerchantInput/properties/name' }
         code: { $ref: '#/components/schemas/FirstMerchantInput/properties/code' }
         qris_payload: { $ref: '#/components/schemas/FirstMerchantInput/properties/qris_payload' }
-        provider: { type: string, enum: [shopeepay, gopay] }
-        provider_token: { $ref: '#/components/schemas/FirstMerchantInput/properties/provider_token' }
-        connection_id: { type: string, description: Existing owned connection; omit token when using it. Empty means create a new connection with a token. }
+        provider: { const: gopay }
+        connection_id: { $ref: '#/components/schemas/FirstMerchantInput/properties/connection_id' }
         outlet_filter: { $ref: '#/components/schemas/FirstMerchantInput/properties/outlet_filter' }
         unique_code_min: { $ref: '#/components/schemas/FirstMerchantInput/properties/unique_code_min' }
         unique_code_max: { $ref: '#/components/schemas/FirstMerchantInput/properties/unique_code_max' }
@@ -2818,7 +2754,7 @@ components:
       required: [id, provider, status, token, last_checked_at, last_failure, credential_incident]
       properties:
         id: { type: string }
-        provider: { type: string, enum: [shopeepay, gopay] }
+        provider: { type: string, description: GoPay for active connections; removed-provider values may remain in read-only history. }
         auth_state: { type: string, enum: [legacy, ready, refreshing, reauth_required, temporary_failure], description: Session condition, independent of feed health. }
         source_merchant_id: { type: string }
         source_store_id: { type: string }
@@ -2866,8 +2802,8 @@ components:
         webhook_secret: { const: '********', description: System-generated and always masked; obtain a newly rotated secret through the owning dashboard rotation endpoint. }
         archived: { type: boolean }
         has_active_payments: { type: boolean, description: 'Pending/verifying payments lock changes to QRIS, connection and outlet filter.' }
-        configuration_ready: { type: boolean, description: Locally valid and neither archived nor credentials-rejected. Account/credit eligibility is checked separately on payment creation. }
-        unready_reason: { type: string, enum: ['', archived, credentials_rejected] }
+        configuration_ready: { type: boolean, description: Locally valid GoPay configuration, neither archived nor credentials-rejected. Account/credit eligibility is checked separately on payment creation. }
+        unready_reason: { type: string, enum: ['', archived, credentials_rejected, unsupported_provider] }
     CreditHistory:
       type: object
       required: [balance, balance_exact, entries]

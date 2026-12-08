@@ -5,14 +5,14 @@ API, worker, PostgreSQL, dan reverse proxy Caddy. Jalankan semua perintah dari
 direktori root repository, tempat `compose.yaml` berada.
 
 > Menjalankan stack tidak otomatis membuat akun, memverifikasi email, atau
-> menyimulasikan pembayaran sukses. Integrasi email, Google, dan ShopeePay tetap
+> menyimulasikan pembayaran sukses. Integrasi email, Google, dan GoPay tetap
 > membutuhkan konfigurasi serta kredensial masing-masing.
 
-Login ShopeePay baru memerlukan [tahap perangkat browser pemilik](shopee-device-bridge.md)
-melalui ekstensi lokal Chrome/Chromium. Rebuild saja belum cukup: ikuti pemasangan
-dan pairing pada panduan tersebut. Metode ini sudah diuji offline, **belum
-terverifikasi OTP/login live atau siap produksi**; jangan mengirim nomor/password/
-OTP lewat chat.
+GoPay adalah satu-satunya provider aktif. Gunakan **Hubungkan akun**, nomor/OTP,
+dan pilihan merchant/outlet eksplisit; tidak ada ekstensi atau token manual.
+Pemilik melaporkan login/transaksi berhasil, tetapi pemulihan setelah logout
+belum diverifikasi live. Lihat [sesi GoPay](provider-sessions.md); jangan kirim
+nomor/token/OTP lewat chat.
 
 ## 1. Prasyarat
 
@@ -159,7 +159,7 @@ docker compose exec -T worker /notipay healthcheck
 ```
 
 Healthcheck sukses menunjukkan proses siap, **bukan** bukti email terkirim,
-token ShopeePay valid, pembayaran sukses, atau webhook sudah diterima.
+sesi GoPay valid, pembayaran sukses, atau webhook sudah diterima.
 
 Jika gagal, periksa log:
 
@@ -180,7 +180,7 @@ Periksa dan samarkan informasi sensitif sebelum membagikan log.
    harus terverifikasi. Jangan mencoba mencampur metode password dan Google
    untuk email yang sama.
 4. Selesaikan `/onboarding` dengan nama dan kode Merchant, QRIS statis asli
-   milik Anda (teks atau gambar yang didukung), koneksi akun ShopeePay atau GoPay,
+   milik Anda (teks atau gambar yang didukung), koneksi akun GoPay,
    WhatsApp, serta rentang Kode unik. Filter outlet dan URL webhook opsional.
    Kedua provider memakai **Hubungkan akun** dengan nomor/OTP dan pilihan scope;
    GoPay tidak memerlukan salinan access token manual. Jangan mencoba login akun
@@ -207,7 +207,7 @@ link yang dihasilkan. Pastikan worker tetap berjalan untuk pembaruan status.
 Untuk uji sukses diperlukan QRIS/token valid dan pembayaran yang benar-benar
 tercatat di provider. Periksa tujuan dan total pada aplikasi Pembayar sebelum
 menyetujui. Tidak ada endpoint paksa sukses. Ikuti
-[panduan uji ShopeePay](shopeepay-testing.md) untuk skenario pembayaran nyata.
+[panduan sesi GoPay](provider-sessions.md) untuk skenario pembayaran nyata.
 
 ### Dari backend aplikasi Anda
 

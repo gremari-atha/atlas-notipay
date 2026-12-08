@@ -1,19 +1,23 @@
 # Kontrak offline GoPay
 
-**Login penuh/feed Atlas belum berhasil diverifikasi pada akun GoPay Merchant.** Dasar wire adalah MerchantID
+**Pemilik melaporkan login dan transaksi GoPay berhasil pada 2026-12-08.**
+Pemulihan otomatis setelah logout sebenarnya belum diverifikasi live; fixture
+di bawah tidak mengesahkan semua perilaku provider. GoPay satu-satunya provider
+aktif (ADR 0004). Dasar wire adalah MerchantID
 `1fa55b3e1024861ef74968f9cdb1bb1bfb899fea`, terutama
 `src/api/transactionClient.ts`, `src/api/authClient.ts`, `src/core/constants.ts`.
 [Perbandingan sumber](../research-docs/provider-reference-comparison.md) mencatat
 provenance/lisensi dan perbedaan dengan YURIPAY. Implementasi independen, bukan
 menjalankan modul sesi obfuscated YURIPAY.
 
-2026-12-08: pemilik belum menerima SMS dari Atlas, tetapi nomor yang sama
+Diagnosis sebelumnya pada 2026-12-08: pemilik belum menerima SMS dari Atlas, tetapi nomor yang sama
 berhasil login portal GoFood Merchant dengan OTP SMS. Inspeksi [aset publik](../research-docs/gofood-otp-public-assets.md)
 menemukan payload phone login sama; tidak ditemukan tahap request SMS terpisah
 pada jalur yang dibaca. Tag build diperbarui ke `platform-v3.131.0-93e290ae`
 (sebelumnya `v3.109.0`); auth menambahkan Origin/Referer portal dan Accept-Language
 `id` sesuai konteks source YURIPAY, tanpa browser cookie/fingerprint/CAPTCHA
-bypass. Ini kandidat kompatibilitas; penyebab delivery belum dipastikan.
+bypass. Penyebab delivery sebelumnya belum dipastikan; laporan keberhasilan
+pemilik setelah perubahan tidak membuktikan kausalitas header tersebut.
 
 ## Login nomor dan OTP
 

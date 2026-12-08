@@ -91,7 +91,7 @@ Jangan kirim token ke chat atau menaruhnya pada source/`.env.production`.
 - Domain aplikasi mengarah ke runner. A/AAAA harus sesuai konektivitas server.
   TCP 80/443 tetap milik Traefik yang ada; Notipay tidak mengikat port host baru.
 - Akses keluar ke GHCR, DNS, database private, Resend/Google bila dipakai,
-  ShopeePay, serta receiver webhook. Jam server harus tersinkronisasi.
+  GoPay, serta receiver webhook. Jam server harus tersinkronisasi.
 
 Periksa network yang sudah dipakai Traefik, **bukan membuat network baru secara
 asal dengan nama serupa**:
@@ -358,7 +358,7 @@ membagikan log. Kemudian uji:
 5. Buat API key, konfigurasi webhook sebelum transaksi uji, verifikasi signature
    raw-body/timestamp/event ID serta nominal/pesanan di receiver. Ikuti
    [Payment API](payment-api.md), [webhook](webhooks.md), dan
-   [uji ShopeePay](shopeepay-testing.md). Pembayaran produksi tetap uang nyata.
+   [sesi GoPay](provider-sessions.md). Pembayaran produksi tetap uang nyata.
 
 ## 7. Update dan rollback
 

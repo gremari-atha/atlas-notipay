@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -19,7 +20,7 @@ async function restrictionUser(browser: Browser, request: APIRequestContext) {
     const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
     const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(origin))).searchParams.get("token")
     expect((await user.request.post(`${origin}/api/v1/auth/verify`, { headers, data: { token } })).ok()).toBe(true)
-    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Toko Dibatasi", code: "restricted", qris_payload: qris, provider: "shopeepay", provider_token: "synthetic-only", whatsapp: "+6281234567890" } })).status()).toBe(201)
+    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Toko Dibatasi", code: "restricted", qris_payload: qris, provider: "gopay", connection_id: await goPayConnection(user.request, headers), whatsapp: "+6281234567890" } })).status()).toBe(201)
     const accepted = await user.request.post(`${origin}/api/v1/dashboard/transactions`, { headers: { ...headers, "Idempotency-Key": randomBytes(12).toString("hex") }, data: { merchant_code: "restricted", amount: 10000 } })
     expect(accepted.status()).toBe(201)
     const payment = (await accepted.json()).data

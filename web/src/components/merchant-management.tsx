@@ -19,7 +19,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Separator } from "@/components/ui/separator"
 import { SectionBox } from "@/components/section-box"
 import { formatDateTime } from "@/lib/date-format"
-import { ProviderTokenHelp } from "@/components/provider-token-help"
 import { ProviderAuth, providerLabel, type Provider } from "@/components/provider-auth"
 
 const unexpected = (error: unknown) => error instanceof AuthError ? error : new AuthError("unexpected_error", "Penyimpanan belum dipastikan. Muat ulang untuk memeriksa hasil sebelum mencoba lagi.")
@@ -61,7 +60,7 @@ export function MerchantManagement({ initialMerchants, query = "", scope = "all"
         <DropdownMenuItem onClick={() => setSecretMerchant(merchant)}>Kelola secret webhook</DropdownMenuItem>
         <DropdownMenuItem disabled={merchant.archived} onClick={() => { setError(null); setArchiving(merchant.id) }}>Arsipkan Merchant</DropdownMenuItem>
       </DropdownMenuGroup></DropdownMenuContent></DropdownMenu></CardHeader>
-      <CardContent className="flex flex-col gap-3"><Badge variant="secondary" className="self-start">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : "Kredensial ditolak"}</Badge><p className="text-sm text-muted-foreground">{providerLabel(merchant.connection.provider)} · {connectionStatus[merchant.connection.status]}</p>{(merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="text-sm underline">Perbaiki koneksi {merchant.code}</Link>}</CardContent>
+      <CardContent className="flex flex-col gap-3"><Badge variant="secondary" className="self-start">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : merchant.unready_reason === "unsupported_provider" ? "Provider tidak didukung" : "Kredensial ditolak"}</Badge><p className="text-sm text-muted-foreground">{providerLabel(merchant.connection.provider)} · {connectionStatus[merchant.connection.status]}</p>{(merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="text-sm underline">Perbaiki koneksi {merchant.code}</Link>}</CardContent>
       <CardFooter><Button id={`merchant-detail-${merchant.id}`} variant="outline" className="w-full" aria-label={`Rincian Merchant ${merchant.code}`} onClick={event => { returnFocus.current = event.currentTarget; setSelected(merchant) }}>Detail Merchant</Button></CardFooter>
     </Card>)}</div>
     <Dialog open={!!selected} onOpenChange={open => { if (!open) setSelected(null) }}><DialogContent finalFocus={() => returnFocus.current}><DialogHeader><DialogTitle className="text-xl font-semibold">{selected?.name}</DialogTitle><DialogDescription>Detail Merchant · baca-saja</DialogDescription></DialogHeader>{selected && <>
@@ -110,7 +109,7 @@ function WebhookSecret({ merchant, onClose, onLockChange }: { merchant: Merchant
 
 export function MerchantForm({ merchant, connections, onSaved, onCancel }: { merchant?: Merchant; connections: ProviderConnection[]; onSaved: (saved: Merchant) => void; onCancel: () => void | Promise<void> }) {
   const [connection, setConnection] = useState(merchant?.connection.id ?? "")
-  const [provider, setProvider] = useState<Provider>(merchant?.connection.provider ?? "shopeepay")
+  const provider: Provider = "gopay"
   const [newConnection, setNewConnection] = useState("")
   const [error, setError] = useState<AuthError | null>(null)
   const [pending, setPending] = useState(false)
@@ -120,7 +119,6 @@ export function MerchantForm({ merchant, connections, onSaved, onCancel }: { mer
     if (pending || qrisBlocked) return
     const values = new FormData(event.currentTarget)
     if (newConnection) values.set("connection_id", newConnection)
-    if (values.get("connection_id")) values.delete("provider_token")
     values.set("provider", provider)
     setPending(true); setError(null)
     try {
@@ -160,19 +158,14 @@ export function MerchantForm({ merchant, connections, onSaved, onCancel }: { mer
       <SectionBox title="QRIS dan Koneksi provider" description="Gunakan koneksi yang sama untuk satu akun provider."><FieldGroup>{renderFields(["qris_payload"])}
       <Field data-invalid={!!error?.fields.connection_id} data-disabled={pending || locked}>
         <FieldLabel htmlFor="merchant-connection">Koneksi provider</FieldLabel>
-        <NativeSelect id="merchant-connection" name="connection_id" value={connection} onChange={event => { const id = event.target.value; setConnection(id); setProvider(connections.find(item => item.id === id)?.provider ?? provider); if (id !== newConnection) setNewConnection("") }} disabled={pending || locked} aria-invalid={!!error?.fields.connection_id} className="max-w-full">
+        <NativeSelect id="merchant-connection" name="connection_id" value={connection} onChange={event => { const id = event.target.value; setConnection(id); if (id !== newConnection) setNewConnection("") }} disabled={pending || locked} aria-invalid={!!error?.fields.connection_id} className="max-w-full">
           {!merchant && <NativeSelectOption value="">Buat koneksi baru</NativeSelectOption>}
-          {connections.map((item, index) => <NativeSelectOption key={item.id} value={item.id}>{providerLabel(item.provider)} · {item.merchant_codes?.join(", ") || `Koneksi ${index + 1}`} · {connectionStatus[item.status]}</NativeSelectOption>)}
+          {connections.filter(item => item.provider === "gopay" || item.id === merchant?.connection.id).map((item, index) => <NativeSelectOption key={item.id} value={item.id} disabled={item.provider !== "gopay"}>{providerLabel(item.provider)} · {item.merchant_codes?.join(", ") || `Koneksi ${index + 1}`} · {connectionStatus[item.status]}</NativeSelectOption>)}
           {newConnection && <NativeSelectOption value={newConnection}>{providerLabel(provider)} · koneksi baru terhubung</NativeSelectOption>}
         </NativeSelect>
         {error?.fields.connection_id && <FieldError>{error.fields.connection_id}</FieldError>}
       </Field>
-      {!connection && <ProviderAuth prefix="merchant-provider-auth" disabled={pending || locked} onConnected={(id, provider) => { setNewConnection(id); setConnection(id); setProvider(provider) }} />}
-      {!merchant && !connection && <details><summary>Token ShopeePay lama (opsi transisi)</summary><Field data-invalid={!!error?.fields.provider_token} data-disabled={pending}>
-        <FieldLabel htmlFor="merchant-token">Token ShopeePay</FieldLabel><Input id="merchant-token" name="provider_token" type="password" maxLength={8192} required disabled={pending} autoComplete="new-password" aria-invalid={!!error?.fields.provider_token} />
-        <FieldDescription>Disimpan terenkripsi, tidak diuji saat menyimpan, dan tidak dibaca ulang.</FieldDescription>
-        {error?.fields.provider_token && <FieldError>{error.fields.provider_token}</FieldError>}
-      </Field><ProviderTokenHelp /></details>}
+       {!connection && <ProviderAuth prefix="merchant-provider-auth" disabled={pending || locked} onConnected={id => { setNewConnection(id); setConnection(id) }} />}
       </FieldGroup></SectionBox>
       <SectionBox title="Pengaturan pembayaran"><FieldGroup>{renderFields(["outlet_filter"])}<FieldGroup className="sm:grid sm:grid-cols-2">{renderFields(["unique_code_min", "unique_code_max"])}</FieldGroup></FieldGroup></SectionBox>
       <SectionBox title="Webhook" description="Opsional untuk integrasi server."><FieldGroup>{renderFields(["webhook_url"])}</FieldGroup></SectionBox>
@@ -190,17 +183,7 @@ export function ConnectionManagement({ initialConnections }: { initialConnection
 
 function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
   const [connection, setConnection] = useState(initial)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<AuthError | null>(null)
   const [saved, setSaved] = useState(false)
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = event.currentTarget; const values = new FormData(form)
-    setPending(true); setError(null); setSaved(false)
-    try {
-      const result = await merchantRequest<ProviderConnection>(`/api/v1/provider-connections/${connection.id}/token`, "POST", JSON.stringify({ provider_token: values.get("provider_token"), same_account_confirmed: values.get("same_account_confirmed") === "AKUN SAMA" }))
-      form.reset(); setConnection(result); setSaved(true)
-    } catch (error) { setError(unexpected(error)) } finally { setPending(false) }
-  }
   const prefix = `connection-${connection.id}`
   return <Card id={prefix}>
     <CardHeader><CardTitle><h2 className="break-words">{providerLabel(connection.provider)} · {connection.merchant_codes?.join(", ") || "Belum digunakan"}</h2></CardTitle><CardDescription>Satu koneksi untuk satu akun provider, termasuk Merchant yang berbagi akses.</CardDescription></CardHeader>
@@ -209,27 +192,9 @@ function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
       <p className="text-sm">{connectionStatus[connection.status]} · pengecekan terakhir {formatDateTime(connection.last_checked_at)}</p>
       <p>Status sesi: {connection.auth_state ?? "legacy"}</p>
       {connection.credential_incident && <Alert><AlertTitle>Insiden kredensial masih terbuka</AlertTitle><AlertDescription>Hubungkan ulang akun provider yang sama bila diperlukan. Insiden baru pulih setelah akses transaksi berhasil digunakan.</AlertDescription></Alert>}
-      <ContextPanel title="Hubungkan ulang akun provider"><ProviderAuth prefix={`${prefix}-auth`} connectionID={connection.id} initialProvider={connection.provider} onConnected={() => { setConnection(previous => ({ ...previous, auth_state: "ready", status: "untested" })); setSaved(true) }} /></ContextPanel>
+      {connection.provider === "gopay" ? <ContextPanel title="Hubungkan ulang akun provider"><ProviderAuth prefix={`${prefix}-auth`} connectionID={connection.id} onConnected={() => { setConnection(previous => ({ ...previous, auth_state: "ready", status: "untested" })); setSaved(true) }} /></ContextPanel> : <p>Provider telah dihentikan. Koneksi ini hanya untuk riwayat; hubungkan GoPay sebagai koneksi baru.</p>}
+      {saved && <p role="status">Sesi GoPay tersimpan; belum membuktikan pemulihan koneksi. Pantau hasil pengecekan transaksi aktif.</p>}
       <ContextPanel title="Detail koneksi" keepMounted={false}><ProviderConnectionDetail connection={connection} /></ContextPanel>
-      {connection.provider === "shopeepay" && <ContextPanel title={`Ganti token ${connection.merchant_codes?.join(", ") || "ShopeePay"}`}>
-      {saved && <p role="status">Token tersimpan; belum membuktikan pemulihan koneksi. Pantau hasil pengecekan transaksi aktif.</p>}
-      <ProviderTokenHelp />
-      <form id={`${prefix}-form`} onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
-        {error && <Alert variant="destructive"><AlertTitle>Token belum dipastikan tersimpan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
-        <Field data-invalid={!!error?.fields.provider_token} data-disabled={pending}>
-          <FieldLabel htmlFor={`${prefix}-token`}>Token ShopeePay baru</FieldLabel>
-          <Input id={`${prefix}-token`} name="provider_token" type="password" autoComplete="new-password" maxLength={8192} required disabled={pending} aria-invalid={!!error?.fields.provider_token} />
-          {error?.fields.provider_token && <FieldError>{error.fields.provider_token}</FieldError>}
-        </Field>
-        <Field data-invalid={!!error?.fields.same_account_confirmed} data-disabled={pending}>
-          <FieldLabel htmlFor={`${prefix}-confirm`}>Konfirmasi akun provider</FieldLabel>
-          <Input id={`${prefix}-confirm`} name="same_account_confirmed" required disabled={pending} aria-describedby={`${prefix}-help`} aria-invalid={!!error?.fields.same_account_confirmed} />
-          <FieldDescription id={`${prefix}-help`}>Ketik AKUN SAMA. Token harus dari akun provider yang sama; identitas akun tidak diverifikasi Atlas. Untuk akun berbeda, buat koneksi baru.</FieldDescription>
-          {error?.fields.same_account_confirmed && <FieldError>{error.fields.same_account_confirmed}</FieldError>}
-        </Field>
-      </FieldGroup></form>
-      <Button className="self-start" type="submit" form={`${prefix}-form`} disabled={pending}>{pending ? "Menyimpan…" : "Perbarui token"}</Button>
-      </ContextPanel>}
       <ContextPanel title="Identitas kredensial"><p>Token tersamar: {connection.token}</p><p className="break-all">ID koneksi persisten: {connection.id}</p></ContextPanel>
     </CardContent>
   </Card>

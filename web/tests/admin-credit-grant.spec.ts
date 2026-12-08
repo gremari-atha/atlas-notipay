@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -19,7 +20,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
     const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(origin))).searchParams.get("token")
     expect((await user.request.post(`${origin}/api/v1/auth/verify`, { headers, data: { token } })).ok()).toBe(true)
-    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Penerima Kredit", code: "recipient", qris_payload: staticQRIS, provider: "shopeepay", provider_token: "synthetic-only", whatsapp: "+6281234567890" } })).status()).toBe(201)
+    expect((await user.request.post(`${origin}/api/v1/onboarding`, { headers, data: { name: "Penerima Kredit", code: "recipient", qris_payload: staticQRIS, provider: "gopay", connection_id: await goPayConnection(user.request, headers), whatsapp: "+6281234567890" } })).status()).toBe(201)
     await user.goto(`${origin}/admin/kredit`)
     await expect(user).toHaveURL(/\/admin\/masuk$/)
     await page.context().addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: origin, httpOnly: true, sameSite: "Lax" }])

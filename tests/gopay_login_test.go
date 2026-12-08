@@ -104,7 +104,6 @@ func TestProviderSessionGoPayOTPEncryptedRestartReconnectAndAdmin(t *testing.T) 
 		t.Fatal("plaintext attempt")
 	}
 	config := merchantInput()
-	delete(config, "provider_token")
 	config["provider"] = "gopay"
 	config["connection_id"] = connection
 	c.call("POST", "/api/v1/onboarding", jsonInput(config), 201)

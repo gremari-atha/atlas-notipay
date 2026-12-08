@@ -391,18 +391,22 @@ func (f *identityFixture) token() string {
 }
 
 type identityClient struct {
-	t    *testing.T
-	base string
-	http *http.Client
+	t       *testing.T
+	base    string
+	http    *http.Client
+	fixture *identityFixture
 }
 
 func newIdentityClient(t *testing.T, base string) *identityClient {
 	jar, _ := cookiejar.New(nil)
-	return &identityClient{t, base, &http.Client{Jar: jar, Timeout: 10 * time.Second}}
+	return &identityClient{t: t, base: base, http: &http.Client{Jar: jar, Timeout: 10 * time.Second}}
 }
 
 func (c *identityClient) call(method, path, body string, status int) map[string]any {
 	c.t.Helper()
+	if (path == "/api/v1/onboarding" || path == "/api/v1/dashboard/merchants" || path == "/api/v1/admin/atlas-merchant") && (status == 201 || status == 200 || status == 409 || status == 503) {
+		body = c.arrangeMerchant(body)
+	}
 	req, err := http.NewRequest(method, c.base+path, strings.NewReader(body))
 	if err != nil {
 		c.t.Fatal(err)

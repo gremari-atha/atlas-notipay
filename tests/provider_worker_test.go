@@ -17,14 +17,14 @@ import (
 )
 
 func TestProviderSessionWorkerRefreshesThenSettlesWithNewVersionOnly(t *testing.T) {
-	for _, name := range []string{"shopeepay", "gopay"} {
+	for _, name := range []string{"gopay"} {
 		t.Run(name, func(t *testing.T) {
 			f, c, _ := integrationPaymentOwner(t)
 			var owner, id string
 			if err := f.pool.QueryRow(context.Background(), `SELECT user_id,id FROM provider_connections LIMIT 1`).Scan(&owner, &id); err != nil {
 				t.Fatal(err)
 			}
-			session := providersession.Session{Version: 1, Provider: name, AccessToken: "old", RefreshToken: "refresh", AccountID: "11", MerchantID: "33", StoreID: "44", StaffID: "22", Nonce: "nonce", ClientID: "client", Stage: "ready"}
+			session := providersession.Session{Version: 1, Provider: name, AccessToken: "old", RefreshToken: "refresh", AccountID: "11", MerchantID: "33", StoreID: "44", Stage: "ready"}
 			sealFixtureConnection(t, f, owner, id, providersession.Encode(session))
 			if _, err := f.pool.Exec(context.Background(), `UPDATE provider_connections SET provider=$2,auth_state='ready' WHERE id=$1`, id, name); err != nil {
 				t.Fatal(err)
@@ -40,16 +40,6 @@ func TestProviderSessionWorkerRefreshesThenSettlesWithNewVersionOnly(t *testing.
 				case "/goid/token":
 					refreshes.Add(1)
 					fmt.Fprint(w, `{"access_token":"new","refresh_token":"new-refresh"}`)
-				case "/api/v4/account/business/login_status":
-					fmt.Fprint(w, `{"error":0,"data":{"userid":11}}`)
-				case "/authenticate/login/token/":
-					fmt.Fprint(w, "ok")
-				case "/api/v4/account/business/login_toc":
-					refreshes.Add(1)
-					fmt.Fprint(w, `{"error":0,"data":{"nonce":"new-nonce"}}`)
-				case "/account/login/tob/auth":
-					http.SetCookie(w, &http.Cookie{Name: "__shopee_partner_website_x_token_live", Value: "e30.eyJ0b2tlbiI6Im5ldyIsInVzZXJpZCI6MjJ9.sig", Path: "/"})
-					fmt.Fprint(w, "ok")
 				case "/feed":
 					feeds.Add(1)
 					var req provider.Request
@@ -108,7 +98,6 @@ func TestProviderSessionGoPayAtlasPurchaseUsesSharedFinancialPath(t *testing.T) 
 	config := atlasInput()
 	config["provider"] = "gopay"
 	config["connection_id"] = a["connection_id"]
-	delete(config, "provider_token")
 	admin.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(config), 200)
 	p := purchaseCall(t, c, "purchase-gopay", 50000, 201)["data"].(map[string]any)
 	proof := evidenceRecord(p, a["connection_id"].(string), "gopay-platform-id")

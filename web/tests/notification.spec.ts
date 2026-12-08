@@ -1,3 +1,4 @@
+import { goPayConnection, connectGoPayUI } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
@@ -14,7 +15,7 @@ test("inbox and bell share read state, repair links, real recovery and visible-t
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Inbox", code: "inbox", provider: "shopeepay", provider_token: "fixture-inbox-token", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
+  const onboarded = await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Inbox", code: "inbox", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })
   const connection = (await onboarded.json()).data.connection.id
   const failure = async (status: number) => expect((await request.post(`${process.env.TEST_PROVIDER_URL}/failure`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: { connection_id: connection, status } })).ok()).toBe(true)
   await failure(401)
@@ -76,11 +77,9 @@ test("inbox and bell share read state, repair links, real recovery and visible-t
   await expect(page).toHaveURL(new RegExp(`/koneksi#connection-${connection}$`))
   await expect(page.getByText("Insiden kredensial masih terbuka", { exact: true })).toBeVisible()
   await failure(200)
-  await page.getByRole("button", { name: "Ganti token inbox", exact: true }).click()
-  await page.getByLabel("Token ShopeePay baru", { exact: true }).fill("recovered-fixture-token")
-  await page.getByLabel("Konfirmasi akun provider", { exact: true }).fill("AKUN SAMA")
-  await page.getByRole("button", { name: "Perbarui token", exact: true }).click()
-  await expect(page.getByRole("status")).toContainText("Token tersimpan; belum membuktikan pemulihan")
+  await page.getByRole("button", { name: "Hubungkan ulang akun provider", exact: true }).click()
+  await connectGoPayUI(page, "synthetic-account", false, connection)
+  await expect(page.getByText("Sesi GoPay tersimpan; belum membuktikan pemulihan koneksi.", { exact: false })).toBeVisible()
   await expect.poll(async () => (await (await page.request.get(base)).json()).data.unread_count, { timeout: 25000 }).toBe(1)
   await page.goto("/notifikasi")
   await expect(page.getByRole("heading", { name: "Koneksi provider pulih", exact: true })).toBeVisible()

@@ -10,7 +10,6 @@ import { QRISInput } from "@/components/qris-input"
 import { AuthError, requireAccount } from "@/lib/session"
 import { saveFirstMerchant, type ProviderConnection } from "@/lib/merchant"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { ProviderTokenHelp } from "@/components/provider-token-help"
 import { ProviderAuth, type Provider } from "@/components/provider-auth"
 
 export const Route = createFileRoute("/onboarding")({
@@ -27,7 +26,7 @@ function Onboarding() {
   const [pending, setPending] = useState(false)
   const [qrisBlocked, setQRISBlocked] = useState(false)
   const [connected, setConnected] = useState<{id: string; provider: Provider} | null>(null)
-  const [connections, setConnections] = useState<Pick<ProviderConnection, "id" | "provider">[]>([])
+  const [connections, setConnections] = useState<{id: string; provider: Provider}[]>([])
   useEffect(() => {
     let ignore = false
     async function load() {
@@ -35,7 +34,7 @@ function Onboarding() {
         const response = await fetch("/api/v1/provider-connections", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(5000) })
         if (!response.ok) return
         const result = await response.json()
-        if (!ignore) setConnections(result.data)
+        if (!ignore) setConnections(result.data.filter((item: ProviderConnection) => item.provider === "gopay"))
       } catch { /* Connecting a new account remains available; no secret is recovered from browser storage. */ }
     }
     void load()
@@ -66,7 +65,6 @@ function Onboarding() {
     { name: "name", label: "Nama Merchant", help: "Nama usaha yang ditampilkan kepada Pembayar.", max: 100, required: true },
     { name: "code", label: "Kode Merchant", help: "Identitas tetap: 1–64 huruf/angka, minus, atau underscore. Unik dalam akun dan tidak dapat diubah.", max: 64, required: true },
     { name: "qris_payload" },
-    { name: "provider_token", label: "Token ShopeePay", help: "Token disimpan terenkripsi. Penyimpanan tidak menguji akses atau membuktikan kepemilikan QRIS.", type: "password", max: 8192, required: true },
     { name: "outlet_filter", label: "Filter outlet (opsional)", help: "Kosong berarti semua outlet. Jika diisi, nama/identitas outlet harus cocok persis, bukan sebagian.", max: 255 },
     { name: "unique_code_min", label: "Minimum Kode unik", help: "Batas inklusif, bilangan bulat paling kecil 0.", value: "0", numeric: true, required: true },
     { name: "unique_code_max", label: "Maksimum Kode unik", help: "Batas inklusif, setidaknya sebesar minimum; boleh sama.", value: "999", numeric: true, required: true },
@@ -93,15 +91,15 @@ function Onboarding() {
     </div>
     <Alert><AlertTitle>Gunakan QRIS khusus Atlas</AlertTitle><AlertDescription>Simpan konfigurasi terlebih dahulu, lalu uji pembayaran secara terkontrol. Penyimpanan belum menguji Koneksi provider atau kepemilikan QRIS.</AlertDescription></Alert>
     <Card>
-      <CardHeader><CardTitle>Konfigurasi penerimaan</CardTitle><CardDescription>Hubungkan ShopeePay atau GoPay. Kolom opsional ditandai; kolom lain wajib diisi.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>Konfigurasi penerimaan</CardTitle><CardDescription>Hubungkan akun GoPay Merchant. Kolom opsional ditandai; kolom lain wajib diisi.</CardDescription></CardHeader>
       <CardContent>
         <form onSubmit={submit} noValidate autoComplete="off">
           <FieldGroup>
             {error && <Alert variant="destructive"><AlertTitle>Merchant belum tersimpan</AlertTitle><AlertDescription>{error.message}{error.code === "network_error" && <a href="/onboarding" className="underline">Periksa status dengan memuat ulang</a>}</AlertDescription></Alert>}
             <FieldSet><FieldLegend>Identitas dan kontak</FieldLegend>{renderFields(["name", "code", "whatsapp"])}</FieldSet>
             <FieldSet><FieldLegend>QRIS dan Koneksi provider</FieldLegend>{renderFields(["qris_payload"])}
-              {connections.length > 0 && <Field><FieldLabel htmlFor="onboarding-existing-connection">Koneksi akun yang sudah terhubung</FieldLabel><NativeSelect id="onboarding-existing-connection" value={connected?.id ?? ""} disabled={pending} onChange={event => { const item = connections.find(item => item.id === event.target.value); setConnected(item ? { id: item.id, provider: item.provider } : null) }}><NativeSelectOption value="">Hubungkan akun baru</NativeSelectOption>{connections.map(item => <NativeSelectOption key={item.id} value={item.id}>{item.provider === "gopay" ? "GoPay" : "ShopeePay"} · {item.id}</NativeSelectOption>)}</NativeSelect><FieldDescription>Pulihkan koneksi yang tersimpan sebelum reload; jangan membuat koneksi ganda untuk akun provider yang sama.</FieldDescription></Field>}
-              <ProviderAuth prefix="onboarding-provider" disabled={pending} onConnected={(id, provider) => { setConnected({id, provider}); setConnections(items => items.some(item => item.id === id) ? items : [...items, { id, provider }]) }} />{connected && <p className="break-all">Koneksi {connected.provider} siap dipilih: {connected.id}</p>}<details><summary>Token ShopeePay lama (opsi transisi)</summary>{renderFields(["provider_token"])}<ProviderTokenHelp /></details></FieldSet>
+              {connections.length > 0 && <Field><FieldLabel htmlFor="onboarding-existing-connection">Koneksi akun yang sudah terhubung</FieldLabel><NativeSelect id="onboarding-existing-connection" value={connected?.id ?? ""} disabled={pending} onChange={event => { const item = connections.find(item => item.id === event.target.value); setConnected(item ? { id: item.id, provider: item.provider } : null) }}><NativeSelectOption value="">Hubungkan akun baru</NativeSelectOption>{connections.map(item => <NativeSelectOption key={item.id} value={item.id}>GoPay · {item.id}</NativeSelectOption>)}</NativeSelect><FieldDescription>Pulihkan koneksi yang tersimpan sebelum reload; jangan membuat koneksi ganda untuk akun provider yang sama.</FieldDescription></Field>}
+              <ProviderAuth prefix="onboarding-provider" disabled={pending} onConnected={(id, provider) => { setConnected({id, provider}); setConnections(items => items.some(item => item.id === id) ? items : [...items, { id, provider }]) }} />{connected && <p className="break-all">Koneksi GoPay siap dipilih: {connected.id}</p>}{error?.fields.connection_id && <FieldError>{error.fields.connection_id}</FieldError>}</FieldSet>
             <FieldSet><FieldLegend>Pengaturan pembayaran</FieldLegend><FieldGroup>{renderFields(["outlet_filter", "unique_code_min", "unique_code_max"])}</FieldGroup></FieldSet>
             <FieldSet><FieldLegend>Webhook</FieldLegend>{renderFields(["webhook_url"])}</FieldSet>
             <Button type="submit" disabled={pending || qrisBlocked}>{pending ? "Menyimpan…" : "Simpan Merchant & buka dashboard"}</Button>

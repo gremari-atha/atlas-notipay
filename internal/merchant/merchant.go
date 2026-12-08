@@ -65,7 +65,6 @@ type Input struct {
 	Code          string `json:"code"`
 	QRISPayload   string `json:"qris_payload"`
 	Provider      string `json:"provider"`
-	ProviderToken string `json:"provider_token"`
 	ConnectionID  string `json:"connection_id"`
 	OutletFilter  string `json:"outlet_filter"`
 	UniqueCodeMin *int64 `json:"unique_code_min"`

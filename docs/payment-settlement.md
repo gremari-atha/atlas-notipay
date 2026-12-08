@@ -1,9 +1,8 @@
 # Settlement pembayaran — tiket 09–10
 
-Settlement diuji melalui provider sintetis serta **adapter HTTP Shopee/GoPay
-terhadap fixture**. Ini bukan pengujian pembayaran live. Worker deployment
-memakai dispatcher `provider/dispatch`, feed HTTP kedua provider dan modul sesi
-terpisah sesuai [ADR 0002](adr/0002-integrasi-qris-dan-sesi-multiprovider.md).
+Settlement diuji melalui provider sintetis serta **adapter HTTP GoPay terhadap
+fixture**. GoPay satu-satunya provider aktif sesuai [ADR 0004](adr/0004-gopay-satu-satunya-provider.md).
+Worker deployment memakai feed GoPay dan modul sesi terpisah.
 Binary/image produksi
 tidak mengimpor `provider/synthetic`, tidak menerima URL fixture lewat environment,
 dan tidak menyediakan endpoint paksa sukses. Pengguna melaporkan uji pembayaran
@@ -19,8 +18,7 @@ live oleh agen atau bukti dukungan semua aplikasi Pembayar.
   waktu diterima beserta raw/presisi/makna, dan provenance/hash body.
 - `provider.Search` menyelesaikan seluruh pagination sebelum mengembalikan
   `Result{Complete:true}`. Adapter harus mengenali terminal berdasarkan bukti
-  kontrak, bukan asumsi panjang halaman. Pada Shopee, cursor berulang diperbolehkan dengan tuple
-  merchant/outlet/ID valid baru. GoPay memakai offset dan total konsisten antar
+   kontrak, bukan asumsi panjang halaman. GoPay memakai offset dan total konsisten antar
   halaman. Tuple progres bukan namespace konsumsi.
 - Timeout, penolakan kredensial, respons belum lengkap, dan error tidak dikenal
   dibedakan. Data parsial dibuang. Batas pencarian: 100 halaman, 10.000 record,
@@ -94,17 +92,15 @@ ditunda sampai inbox tersedia. Koreksi/pembelian Kredit tetap tiket selanjutnya.
 
 Bukti terlihat sebagai `provider_evidence` pada detail/dashboard pemilik dan
 event sukses. Halaman Pembayar hanya membaca status/nominal publik, bukan bukti
-privat. Label sintetis ditampilkan jelas pada detail; bukan klaim Shopee nyata.
+privat. Label sintetis ditampilkan jelas pada detail; bukan klaim GoPay nyata.
 
 ## Pengujian
 
 ```sh
 go test -race ./tests -run '^TestSettlement' -count=1
 go test -race ./internal/provider/synthetic -count=1
-go test -race ./internal/provider/shopeepay -count=1
 go test -race ./internal/provider/gopay ./internal/providersession -count=1
 go test -race ./tests -run '^TestProviderSession' -count=1
-go test -race ./tests -run '^TestShopee' -count=1
 node web/scripts/test-stack.mjs tests/payment.spec.ts
 make test
 ```
@@ -123,4 +119,4 @@ ke provider live. Konfigurasi
 Compose produksi tetap internal tanpa port PostgreSQL. Endpoint fixture hanya
 terikat loopback dan konfigurasi record memakai kunci disposable. Setelah
 restart database/API/web, worker fixture dimulai ulang dengan state bisnis sama.
-Tidak ada kredensial atau pembayaran Shopee nyata pada suite ini.
+Tidak ada kredensial atau pembayaran GoPay nyata pada suite ini.

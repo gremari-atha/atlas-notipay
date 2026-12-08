@@ -227,4 +227,4 @@ nyata, secret sekali tampil, antrean tanpa URL → URL salah secret (401) → ro
 → diterima, replay setelah respons hilang tanpa run tambahan, tanpa URL,
 error riwayat, aksesibilitas dan layout
 mobile/desktop melalui Caddy sebelum/sesudah restart stack. Endpoint uji bukan
-bukti penerimaan pada infrastruktur pihak ketiga atau pembayaran Shopee live.
+bukti penerimaan pada infrastruktur pihak ketiga atau pembayaran GoPay live.

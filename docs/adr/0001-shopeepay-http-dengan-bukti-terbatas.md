@@ -1,5 +1,8 @@
 # ShopeePay melalui HTTP langsung dengan bukti terbatas
 
+> Dukungan provider digantikan [ADR 0004](0004-gopay-satu-satunya-provider.md).
+> Invariants settlement, uang, dan namespace konsumsi tetap berlaku; runtime hanya GoPay.
+
 Pada 2026-11-13 pemilik memilih melanjutkan implementasi dari uji manual yang
 tersedia dengan meniru request portal melalui HTTP langsung, bukan browser
 automation yang lebih mahal resource-nya. Capture Network berurutan menunjukkan

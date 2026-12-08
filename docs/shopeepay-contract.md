@@ -1,5 +1,9 @@
 # ShopeePay: kontrak executable dan risiko integrasi
 
+> **Arsip, 2026-12-08:** adapter/codec/probe yang disebut di bawah telah dihapus.
+> Dokumen mempertahankan alasan dan batas bukti historis, bukan kontrak aktif.
+> Keputusan terbaru: [GoPay saja](adr/0004-gopay-satu-satunya-provider.md).
+
 **Perluasan 2026-12-05:** auth/cookie/SSO dan refresh HTTP kini dipisahkan dalam
 `internal/providersession`; lihat [sesi provider](provider-sessions.md) dan
 [ADR 0002](adr/0002-integrasi-qris-dan-sesi-multiprovider.md). Perubahan ini tidak

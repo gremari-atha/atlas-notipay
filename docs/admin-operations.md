@@ -58,9 +58,9 @@ pengaturan yang sudah ada.
   mengarang waktu keberhasilan dari status gagal atau waktu token disimpan.
 - Diagnostik menggunakan `provider_connection_details.active_diagnostic`, sumber
   yang sama dengan detail transaksi/hasil worker dan retensi tujuh hari yang
-  sudah ada. Adapter HTTP ShopeePay memberi `source=shopeepay_http`; transport
-  sintetik tidak diberi label live. Label ini menjelaskan jalur adapter, **bukan**
-  bukti bahwa agen telah memverifikasi provider nyata.
+   sudah ada. Payload historis dipertahankan sampai retensi; adapter GoPay saat
+   ini tidak menghasilkan payload diagnostik tersebut. Transport sintetik tidak
+   diberi label live. Tidak ada klaim verifikasi provider nyata oleh agen.
 - Tidak ada token mentah/terenkripsi, secret webhook, signature, sesi atau
   konfigurasi TOTP dalam DTO operasional. Detail provider tetap proyeksi allowlist
   adapter; URL attempt menghilangkan userinfo, query, dan fragment; outcome hanya

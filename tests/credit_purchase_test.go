@@ -117,6 +117,7 @@ func atlasAdmin(t *testing.T, f *identityFixture) *identityClient {
 	t.Helper()
 	enrollment, _ := url.Parse(f.h.adminCLI("admin-totp-init", fixtureEncryptionKey, true))
 	c := newIdentityClient(t, f.server.URL)
+	c.fixture = f
 	c.call("POST", "/api/v1/admin/auth/login", jsonInput(map[string]any{"token": adminTestToken, "code": authenticatorCode(t, enrollment.Query().Get("secret"), time.Unix(0, f.clock.Load()))}), 200)
 	return c
 }
@@ -172,7 +173,6 @@ func TestCreditPurchaseCreationUsesAtlasAndValidatesPrincipalWithoutFeeOrBalance
 	}
 	config := merchantInput()
 	config["connection_id"] = atlas["connection"].(map[string]any)["id"]
-	delete(config, "provider_token")
 	config["code"] = "cannot-use-atlas"
 	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(config), 404)
 	c.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(atlasInput()), 401)
@@ -182,14 +182,13 @@ func TestCreditPurchaseCreationUsesAtlasAndValidatesPrincipalWithoutFeeOrBalance
 	}
 }
 
-func TestAtlasMerchantPreservesActiveSourceAndSnapshotsAndCanRotateSameAccountToken(t *testing.T) {
+func TestAtlasMerchantPreservesActiveSourceAndSnapshotsAndCanReconnectSameAccount(t *testing.T) {
 	f := newIdentityFixture(t)
 	c := verifiedOwner(t, f, "snapshot-buyer@example.test")
 	m := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
 	a := atlasAdmin(t, f)
 	input := atlasInput()
 	input["connection_id"] = m["connection"].(map[string]any)["id"]
-	delete(input, "provider_token")
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 404)
 	input = atlasInput()
 	input["qris_payload"] = "invalid"
@@ -200,14 +199,12 @@ func TestAtlasMerchantPreservesActiveSourceAndSnapshotsAndCanRotateSameAccountTo
 	atlas := a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(atlasInput()), 200)["data"].(map[string]any)
 	p := purchaseCall(t, c, "snapshot", 50000, 201)["data"].(map[string]any)
 	input = atlasInput()
-	delete(input, "provider_token")
 	input["outlet_filter"] = "different-outlet"
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 409)
 	input = atlasInput()
-	input["new_connection"] = true
+	input["connection_id"] = "different-connection"
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 409)
 	input = atlasInput()
-	delete(input, "provider_token")
 	input["name"], input["whatsapp"] = "Atlas Baru", "+6281112223334"
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 200)
 	publicPath := "/api/v1/public/payments/" + strings.TrimPrefix(p["payment_url"].(string), "http://atlas.example.test/pay/")
@@ -215,10 +212,8 @@ func TestAtlasMerchantPreservesActiveSourceAndSnapshotsAndCanRotateSameAccountTo
 	if public["kind"] != "credit_purchase" || public["merchant_name"] != "Merchant Atlas" || public["whatsapp"] != "+6289876543210" {
 		t.Fatalf("active purchase must keep snapshot and Atlas support: %v", public)
 	}
-	input["provider_token"] = "rotated-atlas-token"
-	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 400)
-	input["same_account_confirmed"] = true
-	rotated := a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 200)["data"].(map[string]any)
+	reconnectFixture(a, atlas["connection"].(map[string]any)["id"].(string), "rotated-atlas-token")
+	rotated := a.call("GET", "/api/v1/admin/atlas-merchant", "", 200)["data"].(map[string]any)
 	if rotated["connection"].(map[string]any)["id"] != atlas["connection"].(map[string]any)["id"] {
 		t.Fatal("rotation must not move namespace")
 	}
@@ -230,7 +225,8 @@ func TestAtlasMerchantPreservesActiveSourceAndSnapshotsAndCanRotateSameAccountTo
 	}
 	purchaseCall(t, c, "snapshot", 51000, 409)
 	audit := a.call("GET", "/api/v1/admin/dashboard", "", 200)["data"].(map[string]any)["audit"].([]any)
-	if len(audit) != 4 {
+	// Reconnect is a session operation, no longer a third Merchant save.
+	if len(audit) != 3 {
 		t.Fatalf("failed saves must not append success audit: %v", audit)
 	}
 }
@@ -302,8 +298,8 @@ func TestCreditPurchaseNeverReusesEvidenceOrReopensExpiryAndKeepsHistoryAfterAtl
 	if got := purchaseCall(t, c, "second", 10000, 200)["data"].(map[string]any)["status"]; got != "expired" {
 		t.Fatal("late evidence reopened final purchase")
 	}
-	config["new_connection"] = true
-	config["provider_token"] = "another-platform-account"
+	newAccount := providerAuthCall(t, a, "/api/v1/admin/provider-auth", "another-platform-account", `{"provider":"gopay","access_token":"another-platform-account","merchant_id":"another-platform-account"}`, 200)["data"].(map[string]any)
+	config["connection_id"] = newAccount["connection_id"]
 	config["name"] = "Atlas berikutnya"
 	updated := a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(config), 200)["data"].(map[string]any)
 	if updated["connection"].(map[string]any)["id"] == connection {
@@ -371,7 +367,6 @@ func TestCreditPurchaseConcurrentCreationRollsBackCleanlyAndHonorsTotalChannelCa
 		t.Fatalf("operation scopes collided: %v", regular)
 	}
 	config := atlasInput()
-	delete(config, "provider_token")
 	config["unique_code_min"], config["unique_code_max"] = 4999999, int64(9223372036854775807)
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(config), 200)
 	first := purchaseCall(t, c, "cap-one", 5000000, 201)["data"].(map[string]any)
@@ -386,6 +381,7 @@ func TestCreditPurchaseConcurrentCreationRollsBackCleanlyAndHonorsTotalChannelCa
 func TestAtlasMerchantAdminConfigurationIsMaskedAuditedAndSingleton(t *testing.T) {
 	f := newAdminFixture(t)
 	c := newIdentityClient(t, f.server.URL)
+	c.fixture = &identityFixture{h: f.h, pool: f.pool}
 	c.call("GET", "/api/v1/admin/atlas-merchant", "", 401)
 	secret := f.configure("admin-totp-init")
 	f.login(c, secret)
@@ -403,7 +399,6 @@ func TestAtlasMerchantAdminConfigurationIsMaskedAuditedAndSingleton(t *testing.T
 		t.Fatalf("configuration missing or secret exposed: %v", saved)
 	}
 	input := atlasInput()
-	delete(input, "provider_token")
 	input["name"] = "Atlas Terbaru"
 	updated := c.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(input), 200)["data"].(map[string]any)
 	if updated["id"] != saved["id"] || updated["connection"].(map[string]any)["id"] != saved["connection"].(map[string]any)["id"] {

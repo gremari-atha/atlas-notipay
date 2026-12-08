@@ -248,11 +248,11 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 		return p, false, err
 	}
 	p.MerchantID, p.OrderID = merchantID, input.OrderID
-	if archived || connectionStatus == "credentials_rejected" {
+	if p.Provider != "gopay" || archived || connectionStatus == "credentials_rejected" {
 		if kind == "credit_purchase" {
 			return p, false, purchaseUnavailable()
 		}
-		return p, false, failure(409, "merchant_not_ready", "Merchant diarsipkan atau kredensial koneksinya ditolak.")
+		return p, false, failure(409, "merchant_not_ready", "Merchant diarsipkan, provider tidak didukung, atau kredensial koneksinya ditolak.")
 	}
 	var seconds int
 	var balance int64

@@ -18,7 +18,6 @@ func TestDashboardSummaryReconcilesCustomerPaymentsAndCreditPurchases(t *testing
 	m := c.call("GET", "/api/v1/dashboard", "", 200)["data"].(map[string]any)["merchants"].([]any)[0].(map[string]any)
 	connection := m["connection"].(map[string]any)["id"].(string)
 	input := merchantInput()
-	delete(input, "provider_token")
 	input["code"], input["connection_id"] = "second", connection
 	input["unique_code_min"], input["unique_code_max"] = 7, 999
 	c.call("POST", "/api/v1/dashboard/merchants", jsonInput(input), 201)
@@ -100,6 +99,7 @@ func TestDashboardSummaryKeepsAccountGuardsEmptyAndNegativeBalances(t *testing.T
 	guest := newIdentityClient(t, f.server.URL)
 	guest.call("GET", "/api/v1/dashboard", "", 401)
 	c := newIdentityClient(t, f.server.URL)
+	c.fixture = f
 	c.call("POST", "/api/v1/auth/register", `{"email":"summary-empty@example.test","password":"correct horse battery staple"}`, 201)
 	verification := f.token()
 	c.call("GET", "/api/v1/dashboard", "", 403)

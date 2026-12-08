@@ -129,14 +129,15 @@ async function profile(count, adminCookie) {
   const cookie = await owner(count)
   const connections = [], merchants = [], payments = []
   for (let i = 0; i < count; i++) {
-    const body = { name: `Capacity ${count}/${i}`, code: `capacity-${i}`, provider: "shopeepay", provider_token: "disposable-synthetic-only", whatsapp: "+6281234567890", qris_payload: qris }
+    const session = (await api("provider-auth", { method: "POST", cookie, idempotency: `capacity-session-${i}`, body: { provider: "gopay", access_token: "disposable-synthetic-only", merchant_id: "controlled" } })).data
+    const body = { name: `Capacity ${count}/${i}`, code: `capacity-${i}`, provider: "gopay", connection_id: session.connection_id, whatsapp: "+6281234567890", qris_payload: qris }
     const m = (await api(i === 0 ? "onboarding" : "dashboard/merchants", { method: "POST", body, cookie, status: 201 })).data
     merchants.push(m)
     connections.push({ id: m.connection.id, behavior: count === 100 && i >= 97 ? ["stuck", "slow", "rejected"][i - 97] : "healthy", records: [] })
   }
   // A second Merchant shares every connection: load must still be per connection.
   for (let i = 0; i < count; i++) {
-    merchants.push((await api("dashboard/merchants", { method: "POST", cookie, status: 201, body: { name: `Shared ${i}`, code: `shared-${i}`, connection_id: connections[i].id, provider: "shopeepay", whatsapp: "+6281234567890", qris_payload: qris } })).data)
+    merchants.push((await api("dashboard/merchants", { method: "POST", cookie, status: 201, body: { name: `Shared ${i}`, code: `shared-${i}`, connection_id: connections[i].id, provider: "gopay", whatsapp: "+6281234567890", qris_payload: qris } })).data)
   }
   // Keep fixture setup outside the measured window; no provider calls yet.
   compose("stop", "worker")
@@ -146,7 +147,7 @@ async function profile(count, adminCookie) {
     payments.push(result.data)
     creation.push(result.ms)
     const c = connections[i % count]
-    c.records.push({ provider: "shopeepay", connection_id: c.id, id: `capacity-evidence-${i}`, source_merchant_id: "controlled", outlet_id: "fixture", outlet_name: "Fixture", amount: result.data.total, currency: "IDR", amount_basis: "gross", raw_status: "3", received_at: result.data.created_at, raw_time: result.data.created_at, time_meaning: "provider_received", time_precision: "1ns", provenance: { kind: "synthetic", reference: "ticket-28-capacity", body_sha256: "a".repeat(64) } })
+    c.records.push({ provider: "gopay", connection_id: c.id, id: `capacity-evidence-${i}`, source_merchant_id: "controlled", outlet_id: "fixture", outlet_name: "Fixture", amount: result.data.total, currency: "IDR", amount_basis: "gross", raw_status: "synthetic_success", received_at: result.data.created_at, raw_time: result.data.created_at, time_meaning: "provider_received", time_precision: "1ns", provenance: { kind: "synthetic", reference: "ticket-28-capacity", body_sha256: "a".repeat(64) } })
   }
   const providerBegan = performance.now()
   await control("/configure", { page_size: 30, connections })
@@ -209,7 +210,7 @@ async function profile(count, adminCookie) {
   const recoveryStart = performance.now()
   await control("/release")
   for (const c of connections.filter(c => c.behavior === "rejected")) {
-    await api(`provider-connections/${c.id}/token`, { method: "POST", cookie, body: { provider_token: "rotated-disposable-only", same_account_confirmed: true } })
+    await api("provider-auth", { method: "POST", cookie, idempotency: `recover-${c.id}`, body: { provider: "gopay", access_token: "rotated-disposable-only", merchant_id: "controlled", connection_id: c.id, same_account_confirmed: true } })
   }
   let successes = 0
   const settlement = []

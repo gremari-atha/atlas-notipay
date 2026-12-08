@@ -76,4 +76,4 @@ recovery aktif, integritas finansial, deduplikasi/idempotensi, replay lama.
 `node web/scripts/test-stack.mjs retention.spec.ts` memeriksa inbox/badge, link
 riwayat dibersihkan, replay tersedia, diagnostik serta pekerjaan Pengguna/Admin
 melalui Caddy sebelum/sesudah restart. Provider/receiver terkontrol bukan uji
-pembayaran Shopee live. Suite lengkap: `make test GO_TEST_TIMEOUT=90m`.
+pembayaran GoPay live. Suite lengkap: `make test GO_TEST_TIMEOUT=90m`.

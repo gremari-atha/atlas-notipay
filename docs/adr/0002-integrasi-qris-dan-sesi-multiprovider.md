@@ -1,5 +1,8 @@
 # Kosakata QRIS ala Midtrans, sesi HTTP dan dua provider
 
+> Dukungan dua provider digantikan [ADR 0004](0004-gopay-satu-satunya-provider.md).
+> Kontrak integrasi dan fencing tetap berlaku; runtime hanya GoPay.
+
 Pada 2026-12-05 pemilik memilih mengubah kontrak transaksi `/api/v1` langsung,
 karena belum ada konsumen eksternal, serta mewajibkan login dan pemulihan sesi
 ShopeePay lewat HTTP langsung. Respons/webhook baru memakai kosakata QRIS

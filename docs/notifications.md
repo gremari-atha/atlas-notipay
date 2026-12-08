@@ -121,4 +121,4 @@ hanya menyiapkan state/fault injection; assertions melalui API/UI. Tes mencakup
 konkurensi/retry, rollback notifikasi, crossing saldo, isolasi, read-all lintas
 halaman/restart, stale worker, pemulihan sesudah akses berhasil, plain text,
 tautan/pagination/filter/badge, error baca, dan interval/visibility terkontrol.
-Adapter sintetis bukan bukti validitas token, error, atau pembayaran Shopee live.
+Adapter sintetis bukan bukti validitas token, error, atau pembayaran GoPay live.

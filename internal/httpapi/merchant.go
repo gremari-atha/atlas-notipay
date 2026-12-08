@@ -26,11 +26,6 @@ func serveMerchantMutations(w http.ResponseWriter, r *http.Request, accounts *id
 			method, operation, id = "PATCH", "update", tail
 		}
 	}
-	if tail, ok := strings.CutPrefix(r.URL.Path, "/api/v1/provider-connections/"); ok {
-		if connectionID, ok := strings.CutSuffix(tail, "/token"); ok && connectionID != "" && !strings.Contains(connectionID, "/") {
-			method, operation, id = "POST", "token", connectionID
-		}
-	}
 	if operation == "" {
 		return false
 	}
@@ -74,13 +69,6 @@ func serveMerchantMutations(w http.ResponseWriter, r *http.Request, accounts *id
 			data, err = merchants.Archive(ctx, u, id)
 		case "webhook_secret":
 			data, err = merchants.RotateWebhookSecret(ctx, u, id)
-		case "token":
-			var input merchant.TokenInput
-			if decode(w, r, &input) != nil {
-				fail(400, "validation_error", "Kirim token dan konfirmasi akun yang sama sebagai JSON.")
-				return true
-			}
-			data, err = merchants.RotateToken(ctx, u, id, input)
 		}
 	}
 	if err != nil {

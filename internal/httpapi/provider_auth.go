@@ -28,7 +28,7 @@ func serveProviderAuth(w http.ResponseWriter, r *http.Request, accounts *identit
 	id, action := "", ""
 	if tail, ok := strings.CutPrefix(r.URL.Path, base+"/"); ok {
 		id, action, _ = strings.Cut(tail, "/")
-		if id == "" || strings.Contains(action, "/") || (action != "" && action != "verify" && action != "select_merchant" && action != "select_store") {
+		if id == "" || strings.Contains(action, "/") || (action != "" && action != "verify" && action != "select_merchant") {
 			fail(404, "not_found", "Percobaan autentikasi tidak ditemukan.")
 			return true
 		}
@@ -97,13 +97,7 @@ func serveProviderAuth(w http.ResponseWriter, r *http.Request, accounts *identit
 			data, err = merchants.ReadProviderAuth(ctx, userID, id)
 		} else {
 			var in providersession.Input
-			limit := int64(16384)
-			if id == "" {
-				// Owner-browser reports are bounded separately at 256 KiB. Do not
-				// relax the global JSON limit or the OTP/scope step limits.
-				limit = 384 * 1024
-			}
-			if decodeLimit(w, r, &in, limit) != nil {
+			if decodeLimit(w, r, &in, 16384) != nil {
 				fail(400, "validation_error", "Kirim tahap autentikasi provider sebagai JSON.")
 				return true
 			}

@@ -20,7 +20,6 @@ import (
 	"atlas-notipay/internal/payment"
 	"atlas-notipay/internal/provider/dispatch"
 	"atlas-notipay/internal/provider/gopay"
-	"atlas-notipay/internal/provider/shopeepay"
 	"atlas-notipay/internal/webhook"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -152,7 +151,7 @@ func run() error {
 				defer close(deliveryDone)
 				webhook.NewWorker(pool, merchants, nil, webhook.Config{Concurrency: 4}).Run(ctx)
 			}()
-			payment.NewWorker(payment.New(pool, "", nil), merchants, dispatch.Adapters{"shopeepay": shopeepay.HTTP{}, "gopay": gopay.HTTP{}}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
+			payment.NewWorker(payment.New(pool, "", nil), merchants, dispatch.Adapters{"gopay": gopay.HTTP{}}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
 			<-deliveryDone
 			<-batchDone
 			<-retentionDone

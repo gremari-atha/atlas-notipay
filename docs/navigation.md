@@ -82,7 +82,7 @@ muat ulang; sesi habis menjalankan ulang guard. Tidak ada login flag di storage.
 
 Seam disetujui pengguna: browser melalui API/PostgreSQL dan fixture
 email/Google/provider nyata yang terkontrol; waktu/jaringan dikontrol hanya untuk
-skenario gangguan/loading/expiry. Ini bukan uji Google atau Shopee live.
+skenario gangguan/loading/expiry. Ini bukan uji Google atau GoPay live.
 
 Suite terarah mencakup SSR tanpa JavaScript dan hydration, login/logout, verifikasi,
 onboarding, callback Google, pemulihan password, sesi Admin terpisah, navigasi

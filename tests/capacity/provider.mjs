@@ -1,4 +1,4 @@
-// Normalized synthetic evidence only: this does NOT emulate the Shopee wire API.
+// Normalized synthetic evidence only: this does NOT emulate a live provider wire API.
 import { createServer } from "node:http"
 import { performance } from "node:perf_hooks"
 

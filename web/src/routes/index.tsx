@@ -28,7 +28,7 @@ function Landing() {
   return <main id="main">
     <section className="page-section py-16 md:py-20">
       <div className="flex flex-col items-start gap-6">
-        <Badge variant="secondary">QRIS milik Anda · ShopeePay merchant</Badge>
+        <Badge variant="secondary">QRIS milik Anda · GoPay Merchant</Badge>
         <h1 className="max-w-3xl text-4xl leading-tight font-bold tracking-tight sm:text-5xl">QRIS Anda.<br /><span className="text-primary">Alur pembayaran lebih tertata.</span></h1>
         <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">Hubungkan QRIS statis milik Anda. Atlas Notipay membantu mencatat dan mengenali pembayaran, tanpa menampung dana pembayaran Anda.</p>
         <div className="flex flex-wrap gap-3">
@@ -43,7 +43,7 @@ function Landing() {
       <div className="page-section flex flex-col gap-8">
         <div><p className="eyebrow">CARA KERJA</p><h2 className="section-heading">Dari QRIS statis ke alur yang tercatat.</h2></div>
         <ol className="grid gap-8 md:grid-cols-3">
-          <li className="flex flex-col gap-3"><span className="step-number">01</span><h3>Siapkan Merchant</h3><p>Unggah QRIS statis, lalu hubungkan akun ShopeePay merchant Anda.</p></li>
+          <li className="flex flex-col gap-3"><span className="step-number">01</span><h3>Siapkan Merchant</h3><p>Unggah QRIS statis, lalu hubungkan akun GoPay Merchant Anda.</p></li>
           <li className="flex flex-col gap-3"><span className="step-number">02</span><h3>Bagikan payment link</h3><p>Buat pembayaran dari dashboard atau API. Pembayar memindai QRIS dengan total yang ditampilkan.</p></li>
           <li className="flex flex-col gap-3"><span className="step-number">03</span><h3>Pantau hasilnya</h3><p>Lihat status di dashboard atau API, dan atur webhook untuk menerima pembaruan.</p></li>
         </ol>

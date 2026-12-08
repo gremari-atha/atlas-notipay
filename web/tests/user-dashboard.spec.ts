@@ -1,3 +1,4 @@
+import { goPayConnection } from "./helpers/gopay"
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import { mkdirSync } from "node:fs"
@@ -14,7 +15,7 @@ test("minimal user dashboard prioritizes five payments and centralizes Kredit hi
   const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
   const token = new URL((await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))).searchParams.get("token")
   expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token } })).ok()).toBe(true)
-  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Harian", code: "harian", provider: "shopeepay", provider_token: "fixture-minimal", whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
+  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Toko Harian", code: "harian", provider: "gopay", connection_id: await goPayConnection(page.request, headers), whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
   const directory = process.env.UX_EVIDENCE_ROOT ? `${process.env.UX_EVIDENCE_ROOT}/user` : process.env.UI_EVIDENCE_PHASE ? `../docs/evidence/31/${process.env.UI_EVIDENCE_PHASE}` : info.outputPath("visual")
   mkdirSync(directory, { recursive: true })
   async function capture(name: string) {

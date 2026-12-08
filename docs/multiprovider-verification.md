@@ -1,5 +1,9 @@
 # Verifikasi perubahan integrasi dan sesi provider
 
+> **Arsip sebelum penghapusan 2026-12-08:** referensi ShopeePay dan perintah suite
+> yang dihapus di bawah bukan dukungan aktif. Status terbaru ada pada
+> [ADR 0004](adr/0004-gopay-satu-satunya-provider.md) dan [sesi GoPay](provider-sessions.md).
+
 Tanggal pencatatan: 2026-12-05. Hasil berikut **bukan** verifikasi provider live.
 Seluruh kredensial tes disposable/sintetis. Browser automation hanya menguji
 aplikasi Atlas lokal, tidak menjalankan portal provider.

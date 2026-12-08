@@ -37,8 +37,8 @@ func validGoPayValue(value string, max int) bool {
 }
 
 func (h HTTP) startGoPay(ctx context.Context, in Input) (Session, error) {
-	// GoID expects the subscriber number separately from country_code, unlike
-	// Shopee's international phone wire. Never persist an OTP or password.
+	// GoID expects the subscriber number separately from country_code.
+	// Never persist an OTP.
 	phone := strings.TrimPrefix(strings.TrimSpace(in.Phone), "+")
 	if strings.HasPrefix(phone, "62") {
 		phone = phone[2:]
@@ -46,7 +46,7 @@ func (h HTTP) startGoPay(ctx context.Context, in Input) (Session, error) {
 		phone = strings.TrimPrefix(phone, "0")
 	}
 	s := Session{Version: 1, Provider: "gopay", Stage: "awaiting_challenge", Phone: "62" + phone, DeviceID: in.DeviceID}
-	if !regexp.MustCompile(`^8[0-9]{7,12}$`).MatchString(phone) || in.RefreshToken != "" || in.MerchantID != "" || in.StoreID != "" || in.Password != "" || in.DeviceReport != "" || in.DeviceReportAt != 0 || in.DeviceUserAgent != "" {
+	if !regexp.MustCompile(`^8[0-9]{7,12}$`).MatchString(phone) || in.RefreshToken != "" || in.MerchantID != "" || in.StoreID != "" {
 		return s, fail("invalid_request")
 	}
 	if s.DeviceID == "" {
@@ -55,7 +55,7 @@ func (h HTTP) startGoPay(ctx context.Context, in Input) (Session, error) {
 	if !validGoPayValue(s.DeviceID, 128) {
 		return s, fail("invalid_request")
 	}
-	data, err := h.browser(s).request(ctx, "POST", goPayAccount+"/goid/login/request", map[string]any{"client_id": "go-biz-web-new", "phone_number": phone, "country_code": "62"}, goPayHeaders(s, false))
+	data, err := h.transport().request(ctx, "POST", goPayAccount+"/goid/login/request", map[string]any{"client_id": "go-biz-web-new", "phone_number": phone, "country_code": "62"}, goPayHeaders(s, false))
 	if err != nil {
 		return s, err
 	}
@@ -92,6 +92,7 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 		// Token exchange may consume the challenge even if the response is lost.
 		// A discovery failure after a successful exchange must not replay the OTP.
 		accepted := false
+		stage := "verify_otp"
 		defer func() {
 			if stepErr == nil {
 				return
@@ -102,10 +103,10 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 			}
 			if accepted || code != "provider_rejected" {
 				out.Stage = "failed"
-				stepErr = fail("recovery_required")
+				stepErr = failureAtStage(stage, stepErr, true)
 			}
 		}()
-		b := h.browser(s)
+		b := h.transport()
 		data, err := b.request(ctx, "POST", goPayAccount+"/goid/token", map[string]any{"client_id": "go-biz-web-new", "grant_type": "otp", "data": map[string]any{"otp": in.OTP, "otp_token": s.OTPToken}}, goPayHeaders(s, false))
 		if err != nil {
 			return s, err
@@ -127,6 +128,7 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 			s.ExpiresAt = &at
 		}
 		s.OTPToken = ""
+		stage = "account_identity"
 		data, err = b.request(ctx, "GET", goPayAccount+"/v1/users/me", nil, goPayHeaders(s, true))
 		if err != nil {
 			return s, err
@@ -143,6 +145,7 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 		if !validGoPayValue(s.AccountID, 255) {
 			return s, fail("invalid_response")
 		}
+		stage = "merchant_discovery"
 		s.Merchants, err = b.goPayMerchants(ctx, s)
 		if err != nil {
 			return s, err
@@ -161,7 +164,7 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 				// Merchant search IDs scope the transaction feed. POP IDs identify
 				// QR endpoints; their equivalence to feed store_id is not proven.
 				s.MerchantID, s.StoreID, s.Stage = choice.ID, "", "ready"
-				s.Merchants, s.Stores, s.OTPToken = nil, nil, ""
+				s.Merchants, s.OTPToken = nil, ""
 				return s, nil
 			}
 		}
@@ -171,7 +174,7 @@ func (h HTTP) stepGoPay(ctx context.Context, s Session, action string, in Input)
 	}
 }
 
-func (b *browser) goPayMerchants(ctx context.Context, s Session) ([]Choice, error) {
+func (b *transport) goPayMerchants(ctx context.Context, s Session) ([]Choice, error) {
 	choices := []Choice{}
 	seen := map[string]bool{}
 	expectedTotal := -1

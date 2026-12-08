@@ -27,6 +27,9 @@ func (s *Service) ReadMerchants(ctx context.Context, userID, id, after string) (
 		} else if m.Connection.Status == "credentials_rejected" {
 			m.ConfigurationReady = false
 			m.UnreadyReason = "credentials_rejected"
+		} else if m.Connection.Provider != "gopay" {
+			m.ConfigurationReady = false
+			m.UnreadyReason = "unsupported_provider"
 		}
 		items = append(items, m)
 	}

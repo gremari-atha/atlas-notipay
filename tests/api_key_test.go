@@ -140,6 +140,7 @@ func bearerCall(t *testing.T, base, token, path string, status int) map[string]a
 func TestAPIKeysCannotBypassAccountGuardsOrCredentialBoundaries(t *testing.T) {
 	f := newIdentityFixture(t)
 	owner := newIdentityClient(t, f.server.URL)
+	owner.fixture = f
 	owner.call("POST", "/api/v1/auth/register", `{"email":"guard-keys@example.test","password":"correct horse battery staple"}`, 201)
 	owner.call("POST", apiKeysPath, `{"name":"Early"}`, 403)
 	owner.call("POST", "/api/v1/auth/verify", jsonInput(map[string]any{"token": f.token()}), 200)

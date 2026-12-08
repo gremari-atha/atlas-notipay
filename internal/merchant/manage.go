@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"strings"
 
 	"atlas-notipay/internal/identity"
 	"github.com/jackc/pgx/v5"
@@ -61,15 +60,10 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, userID string, input In
 	m := Merchant{ID: rand.Text(), Name: input.Name, Code: input.Code, QRISPayload: input.QRISPayload, OutletFilter: input.OutletFilter, UniqueCodeMin: *input.UniqueCodeMin, UniqueCodeMax: *input.UniqueCodeMax, WhatsApp: input.WhatsApp, WebhookURL: input.WebhookURL, WebhookSecret: "********", ConfigurationReady: true}
 	var err error
 	connection := input.ConnectionID
-	if connection == "" {
-		connection = rand.Text()
-		_, err = tx.Exec(ctx, `INSERT INTO provider_connections(id,user_id,provider,token_encrypted) VALUES($1,$2,$3,$4)`, connection, userID, input.Provider, s.seal(input.ProviderToken, "provider_token/"+userID+"/"+connection))
-	} else {
-		var owned string
-		err = tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' AND provider=$3 FOR UPDATE`, connection, userID, input.Provider).Scan(&owned)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return m, NotFound()
-		}
+	var owned string
+	err = tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' AND provider='gopay' FOR UPDATE`, connection, userID).Scan(&owned)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, NotFound()
 	}
 	if err != nil {
 		return m, err
@@ -214,69 +208,6 @@ func (s *Service) Archive(ctx context.Context, user identity.User, id string) (M
 	items, err := s.ReadMerchants(ctx, user.ID, id, "")
 	if err != nil {
 		return m, err
-	}
-	return items[0], nil
-}
-
-type TokenInput struct {
-	ProviderToken        string `json:"provider_token"`
-	SameAccountConfirmed bool   `json:"same_account_confirmed"`
-}
-
-// A confirmation records the caller's intent, not proof of provider identity.
-// The provider contract has no authoritative account readback (ADR 0001).
-// Neither credentials nor consumed evidence get a new connection namespace.
-func (s *Service) RotateToken(ctx context.Context, user identity.User, id string, input TokenInput) (Connection, error) {
-	var c Connection
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return c, err
-	}
-	defer tx.Rollback(context.Background())
-	if err = lockOwner(ctx, tx, user); err != nil {
-		return c, err
-	}
-	var owned, providerName string
-	err = tx.QueryRow(ctx, `SELECT id,provider FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' FOR UPDATE`, id, user.ID).Scan(&owned, &providerName)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return c, NotFound()
-	}
-	if err != nil {
-		return c, err
-	}
-	input.ProviderToken = strings.TrimSpace(input.ProviderToken)
-	if providerName != "shopeepay" {
-		return c, &identity.Error{Status: 400, Code: "validation_error", Message: "Gunakan alur sesi GoPay untuk menghubungkan ulang."}
-	}
-	fields := map[string]string{}
-	if !input.SameAccountConfirmed {
-		fields["same_account_confirmed"] = "Token harus berasal dari akun provider yang sama; akun berbeda memerlukan koneksi baru."
-	}
-	if input.ProviderToken == "" || len(input.ProviderToken) > 8192 || hasControl(input.ProviderToken) {
-		fields["provider_token"] = "Isi token maksimal 8.192 byte tanpa karakter kontrol."
-	}
-	if len(fields) > 0 {
-		return c, &identity.Error{Status: 400, Code: "validation_error", Message: "Periksa token dan konfirmasi akun provider yang sama.", Fields: fields}
-	}
-	if s.secrets == nil {
-		return c, secretsUnavailable()
-	}
-	_, err = tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$3,credential_version=credential_version+1,status='untested',auth_state='legacy',provider_account_id='',provider_merchant_id='',provider_store_id='',refresh_lease_until=NULL,refresh_pending_validation=false WHERE id=$1 AND user_id=$2 AND provider='shopeepay'`, id, user.ID, s.seal(input.ProviderToken, "provider_token/"+user.ID+"/"+id))
-	if err != nil {
-		return c, err
-	}
-	// Connection -> job is the same lock order as worker apply. Fencing both
-	// version and generation prevents a pre-rotation HTTP result from committing.
-	_, err = tx.Exec(ctx, `UPDATE connection_jobs SET due_at=now(),lease_until=NULL,generation=generation+1,attempts=0 WHERE connection_id=$1`, id)
-	if err != nil {
-		return c, err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return c, err
-	}
-	items, err := s.ReadConnections(ctx, user.ID, id, "")
-	if err != nil {
-		return c, err
 	}
 	return items[0], nil
 }

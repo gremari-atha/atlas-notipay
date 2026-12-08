@@ -1,5 +1,8 @@
 # Penghubung perangkat ShopeePay milik pengguna
 
+> **Arsip, 2026-12-08:** provider dan ekstensi telah dihapus (ADR 0004).
+> Langkah pemasangan/perintah di bawah tidak berlaku. Gunakan [sesi GoPay](provider-sessions.md).
+
 **Uji terbatas, bukan klaim siap produksi.** Persetujuan pemilik mengizinkan tahap
 perangkat memakai browser nyata, tanpa browser automation (ADR 0003). Penerimaan
 login penuh dan refresh **belum terbukti live**. OTP kemudian dilaporkan diterima
