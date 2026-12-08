@@ -16,6 +16,8 @@ import type { Payment } from "@/lib/payment"
 import { formatDateTime, inputWIB } from "@/lib/date-format"
 import type { Merchant } from "@/lib/merchant"
 import { calendarBounds, periodBounds } from "@/lib/payment-period"
+import { ChevronLeft, ChevronRight, Info, RotateCcw, Search } from "lucide-react"
+import { LoadingState } from "@/components/loading-state"
 
 type PaymentPage = { items: Payment[]; next_cursor: string }
 const labels: Record<string, string> = { kind: "Jenis transaksi", merchant_code: "Merchant", status: "Status", id: "ID transaksi", reference_id: "Reference ID", created_from: "Dibuat sejak", created_before: "Dibuat sebelum" }
@@ -105,7 +107,7 @@ export function PaymentHistory({ initialFilters = {}, onSearch }: { initialFilte
   }
   return <>
     <Card>
-      <CardHeader><CardTitle>Cari transaksi</CardTitle><CardDescription>Temukan pembayaran berdasarkan Merchant, status, dan waktu dibuat (WIB).</CardDescription></CardHeader>
+      <CardHeader><CardTitle><span className="flex items-center gap-2"><Search className="size-4 text-muted-foreground" aria-hidden="true" />Cari transaksi</span></CardTitle><CardDescription>Temukan pembayaran berdasarkan Merchant, status, dan waktu dibuat (WIB).</CardDescription></CardHeader>
       <CardContent><form ref={form} key={key} onSubmit={search}><FieldGroup>
         <FieldGroup className="sm:grid sm:grid-cols-3">
           <Field data-disabled={pending || merchantLoading}><FieldLabel htmlFor="history-merchant_code">Merchant</FieldLabel><NativeSelect className="max-w-full" id="history-merchant_code" name="merchant_code" defaultValue={filters.merchant_code ?? ""} disabled={pending || merchantLoading}><NativeSelectOption value="">Semua Merchant</NativeSelectOption>{filters.merchant_code && !merchants.some(item => item.code === filters.merchant_code) && <NativeSelectOption value={filters.merchant_code}>{filters.merchant_code} (filter tersimpan)</NativeSelectOption>}{merchants.map(item => <NativeSelectOption key={item.id} value={item.code}>{item.name} ({item.code}){item.archived ? " · Diarsipkan" : ""}</NativeSelectOption>)}</NativeSelect>{merchantLoading && <FieldDescription>Memuat pilihan Merchant…</FieldDescription>}</Field>
@@ -123,16 +125,15 @@ export function PaymentHistory({ initialFilters = {}, onSearch }: { initialFilte
           </FieldGroup>
           <FieldDescription>Reference ID dapat dipakai beberapa percobaan pembayaran; bukan pencarian sebagian teks.</FieldDescription>
         </DetailSection>
-        <div className="flex flex-wrap gap-3"><Button type="submit" disabled={pending || merchantLoading}>Cari transaksi</Button><Button type="button" variant="outline" disabled={pending} onClick={() => { form.current?.reset(); setPeriod("keep"); if (key === "{}") setRevision(value => value + 1); else onSearch({}) }}>Reset filter</Button></div>
+        <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending || merchantLoading}><Search data-icon="inline-start" aria-hidden="true" />Cari transaksi</Button><Button type="button" variant="outline" disabled={pending} onClick={() => { form.current?.reset(); setPeriod("keep"); if (key === "{}") setRevision(value => value + 1); else onSearch({}) }}><RotateCcw data-icon="inline-start" aria-hidden="true" />Reset filter</Button></div>
       </FieldGroup></form></CardContent>
     </Card>
-    <div aria-label="Filter aktif" className="flex flex-wrap gap-2">{Object.keys(filters).length === 0 ? <p className="text-sm text-muted-foreground">Tanpa filter aktif.</p> : Object.entries(filters).map(([key, value]) => <Badge key={key} variant="outline" className="max-w-full whitespace-normal break-all">{labels[key]}: {key === "status" ? statusNames.get(value) : key === "kind" ? kindNames.get(value) : key.startsWith("created_") ? formatDateTime(value) : key === "merchant_code" ? merchants.find(item => item.code === value)?.name ?? value : value}<Button size="sm" variant="ghost" disabled={pending} aria-label={`Hapus filter ${labels[key]}`} onClick={() => { const next = { ...filters }; delete next[key as keyof PaymentFilters]; onSearch(next) }}>×</Button></Badge>)}</div>
-    {pending && <p role="status">Memuat riwayat transaksi…</p>}
+    <div aria-label="Filter aktif" className="flex flex-wrap gap-2">{Object.keys(filters).length === 0 ? <p className="flex items-center gap-2 text-xs text-muted-foreground"><Info className="size-3.5" aria-hidden="true" />Tanpa filter aktif.</p> : Object.entries(filters).map(([key, value]) => <Badge key={key} variant="outline" className="max-w-full whitespace-normal break-all">{labels[key]}: {key === "status" ? statusNames.get(value) : key === "kind" ? kindNames.get(value) : key.startsWith("created_") ? formatDateTime(value) : key === "merchant_code" ? merchants.find(item => item.code === value)?.name ?? value : value}<Button size="sm" variant="ghost" disabled={pending} aria-label={`Hapus filter ${labels[key]}`} onClick={() => { const next = { ...filters }; delete next[key as keyof PaymentFilters]; onSearch(next) }}>×</Button></Badge>)}</div>
+    {pending && <LoadingState label="Memuat riwayat transaksi…" />}
     {error && <Alert variant="destructive"><AlertTitle>Riwayat belum dapat dimuat</AlertTitle><AlertDescription>{error}<Button variant="outline" onClick={() => setRevision(value => value + 1)}>Coba lagi</Button></AlertDescription></Alert>}
     {page && <section aria-label="Hasil pencarian" className="flex min-w-0 flex-col gap-4">
       {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{Object.keys(filters).length ? "Tidak ada transaksi sesuai filter" : "Belum ada transaksi"}</EmptyTitle><EmptyDescription>Riwayat Merchant arsip tetap dapat dicari.</EmptyDescription></EmptyHeader><EmptyContent>{Object.keys(filters).length ? <Button variant="outline" onClick={() => onSearch({})}>Hapus filter</Button> : <a href="/transaksi/baru" className="underline">Buat pembayaran pertama</a>}</EmptyContent></Empty> : <PaymentList table payments={page.items} returnTo={href} />}
-      <nav aria-label="Halaman riwayat" className="flex flex-wrap items-center gap-3"><Button variant="outline" disabled={cursors.length === 1} onClick={() => onSearch({ ...filters, cursors: cursors.slice(0, -1) })}>Halaman sebelumnya</Button><p>Halaman {cursors.length}</p><Button variant="outline" disabled={!page.next_cursor} onClick={() => onSearch({ ...filters, cursors: [...cursors, page.next_cursor] })}>Halaman berikutnya</Button></nav>
-      <p className="text-sm text-muted-foreground">{page.items.length} transaksi ditampilkan · maksimal 10 per halaman, terbaru dahulu.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{page.items.length} transaksi ditampilkan · maksimal 10 per halaman, terbaru dahulu.</p><nav aria-label="Halaman riwayat" className="flex flex-wrap items-center gap-2"><Button variant="outline" disabled={cursors.length === 1} onClick={() => onSearch({ ...filters, cursors: cursors.slice(0, -1) })}><ChevronLeft data-icon="inline-start" aria-hidden="true" />Halaman sebelumnya</Button><p className="rounded-md border bg-muted px-3 py-1.5 text-xs">Halaman {cursors.length}</p><Button variant="outline" disabled={!page.next_cursor} onClick={() => onSearch({ ...filters, cursors: [...cursors, page.next_cursor] })}>Halaman berikutnya<ChevronRight data-icon="inline-end" aria-hidden="true" /></Button></nav></div>
     </section>}
   </>
 }

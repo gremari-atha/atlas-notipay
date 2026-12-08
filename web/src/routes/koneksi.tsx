@@ -13,7 +13,7 @@ export const Route = createFileRoute("/koneksi")({
 })
 
 function ConnectionPage() {
-  return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
+  return <main id="main" className="page-section flex flex-col gap-6">
     <h1 className="section-heading">Koneksi provider</h1>
     <ConnectionManagement initialConnections={Route.useLoaderData().connections} />
   </main>

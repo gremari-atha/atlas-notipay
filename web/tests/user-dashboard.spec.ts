@@ -43,7 +43,8 @@ test("minimal user dashboard prioritizes five payments and centralizes Kredit hi
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       if (name === "transaksi") {
         const cell = page.getByRole("table", { name: "Daftar transaksi" }).locator("td").first()
-        await expect(cell).toHaveCSS("padding-top", width < 1280 ? "0px" : "12px")
+        const availableWidth = await page.locator(".record-table").first().evaluate(element => element.getBoundingClientRect().width)
+        await expect(cell).toHaveCSS("padding-top", availableWidth < 640 ? "0px" : "12px")
       }
       if (name === "kredit") {
         await expect(page.locator('[data-slot="tabs"]')).toHaveCSS("flex-direction", "column")

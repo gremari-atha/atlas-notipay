@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate, useLocation } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
+import { ArrowRight, Plus, RefreshCw, Store } from "lucide-react"
 import { AccountUnavailable } from "@/components/account"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -10,11 +11,12 @@ import { DashboardSummary } from "@/components/dashboard-summary"
 import { PaymentList } from "@/components/payment-list"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { LoadingState } from "@/components/loading-state"
 
 export const Route = createFileRoute("/dashboard")({
   beforeLoad: () => requireAccount("/dashboard"),
   loader: () => readDashboard(),
-  pendingComponent: () => <main id="main" className="page-section"><p role="status">Memuat ringkasan dashboard…</p></main>,
+  pendingComponent: () => <main id="main" className="page-section"><LoadingState label="Memuat ringkasan dashboard…" dashboard /></main>,
   headers: () => ({ "Cache-Control": "private, no-store" }),
   head: () => ({ meta: [{ title: "Dashboard — Atlas Notipay" }] }),
   errorComponent: AccountUnavailable,
@@ -46,7 +48,7 @@ function Dashboard() {
   }
   if (!data) return <main id="main" className="page-section flex max-w-3xl flex-col gap-6">
     <h1 className="section-heading">Dashboard</h1>
-    {pending && <p role="status">Memuat ringkasan dashboard…</p>}
+    {pending && <LoadingState label="Memuat ringkasan dashboard…" dashboard />}
     {error && <Alert variant="destructive"><AlertTitle>Ringkasan belum dapat dimuat</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
     <Button className="self-start" disabled={pending} onClick={() => void refresh()}>Coba muat dashboard lagi</Button>
   </main>
@@ -62,19 +64,21 @@ function DashboardContent({ data, onRefresh }: { data: DashboardData; onRefresh:
       }
     } catch { /* This optional guidance does not gate the dashboard. */ }
   }, [data.user.id])
-  return <main id="main" className="page-section flex min-w-0 flex-col gap-6">
+  return <main id="main" className="page-section flex min-w-0 max-w-none flex-col gap-6">
     <section id="ringkasan" className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex flex-col gap-2"><h1 className="section-heading">Dashboard</h1><p className="text-sm text-muted-foreground">Ringkasan pembayaran dan Merchant Anda.</p></div>
-      <div className="flex flex-wrap gap-3"><Button variant="outline" onClick={onRefresh}>Perbarui dashboard</Button><Link to="/transaksi/baru" className={buttonVariants()}>Buat pembayaran</Link></div>
+      <div><h1 className="section-heading">Dashboard</h1><p className="page-description">Ringkasan pembayaran dan Merchant Anda.</p></div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" size="icon" aria-label="Perbarui dashboard" onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button><Link to="/transaksi/baru" className={buttonVariants()}><Plus data-icon="inline-start" aria-hidden="true" />Buat pembayaran</Link></div>
     </section>
     {configured && <Alert><AlertTitle>Konfigurasi tersimpan</AlertTitle><AlertDescription>Penyimpanan belum menguji koneksi atau membuktikan kepemilikan QRIS. <Link to="/transaksi/baru" className="underline">Buat pembayaran terkontrol (opsional)</Link>. Anda tetap dapat memakai dashboard tanpa trial.</AlertDescription></Alert>}
     <DashboardSummary summary={data.summary} paymentsBlocked={data.user.payments_blocked} />
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
-    <section id="pembayaran" className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4" aria-labelledby="payments-heading">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="payments-heading" className="font-heading text-xl font-semibold">Pembayaran terbaru</h2><Link to="/transaksi" className="underline">Lihat semua</Link></div>
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]">
+    <Card id="pembayaran" role="region" aria-labelledby="payments-heading">
+      <CardHeader className="flex flex-row items-center justify-between gap-3"><CardTitle><h2 id="payments-heading">Pembayaran terbaru</h2></CardTitle><Link to="/transaksi" className={buttonVariants({ variant: "link" })}>Lihat semua<ArrowRight data-icon="inline-end" aria-hidden="true" /></Link></CardHeader>
+      <CardContent>
       {data.payments.length ? <PaymentList table compact payments={data.payments.slice(0, 5)} returnTo="/dashboard" /> : <Empty><EmptyHeader><EmptyTitle>Belum ada pembayaran pelanggan</EmptyTitle><EmptyDescription>Mulai dari tautan pembayaran pertama Anda.</EmptyDescription></EmptyHeader><EmptyContent><Link to="/transaksi/baru" className="underline">Buat pembayaran pertama</Link></EmptyContent></Empty>}
-    </section>
-    <Card><CardHeader><CardTitle><h2>Merchant Anda</h2></CardTitle><CardDescription>{data.summary.active_merchant_count.toLocaleString("id-ID")} Merchant aktif</CardDescription></CardHeader><CardContent className="flex flex-col gap-4">{data.merchants.slice(0, 3).map(merchant => <div key={merchant.id} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words text-sm">{merchant.name}</span><Badge variant="outline">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Siap" : "Perlu tindakan"}</Badge></div>)}{!data.merchants.length && <p className="text-sm text-muted-foreground">Belum ada Merchant pada ringkasan ini.</p>}</CardContent><CardFooter><Link to="/merchant" className={buttonVariants({ variant: "outline" })}>Kelola Merchant</Link></CardFooter></Card>
+      </CardContent>
+    </Card>
+    <Card><CardHeader><CardTitle><h2>Merchant Anda</h2></CardTitle><CardDescription>{data.summary.active_merchant_count.toLocaleString("id-ID")} Merchant aktif</CardDescription></CardHeader><CardContent className="flex flex-col gap-4">{data.merchants.slice(0, 3).map(merchant => <div key={merchant.id} className="flex items-center justify-between gap-3"><span className="flex min-w-0 items-center gap-2 text-sm"><Store className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="break-words">{merchant.name}</span></span><Badge variant={merchant.archived ? "outline" : merchant.configuration_ready ? "success" : "warning"}>{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Siap" : "Perlu tindakan"}</Badge></div>)}{!data.merchants.length && <p className="text-sm text-muted-foreground">Belum ada Merchant pada ringkasan ini.</p>}</CardContent><CardFooter><Link to="/merchant" className={buttonVariants({ variant: "outline" })}>Kelola Merchant<ArrowRight data-icon="inline-end" aria-hidden="true" /></Link></CardFooter></Card>
     </div>
   </main>
 }

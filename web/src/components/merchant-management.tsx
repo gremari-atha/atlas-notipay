@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router"
-import { EllipsisVertical } from "lucide-react"
+import { Clock3, EllipsisVertical, Info, KeyRound, RefreshCw, Store, Wallet } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -60,7 +60,7 @@ export function MerchantManagement({ initialMerchants, query = "", scope = "all"
         <DropdownMenuItem onClick={() => setSecretMerchant(merchant)}>Kelola secret webhook</DropdownMenuItem>
         <DropdownMenuItem disabled={merchant.archived} onClick={() => { setError(null); setArchiving(merchant.id) }}>Arsipkan Merchant</DropdownMenuItem>
       </DropdownMenuGroup></DropdownMenuContent></DropdownMenu></CardHeader>
-      <CardContent className="flex flex-col gap-3"><Badge variant="secondary" className="self-start">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : merchant.unready_reason === "unsupported_provider" ? "Provider tidak didukung" : "Kredensial ditolak"}</Badge><p className="text-sm text-muted-foreground">{providerLabel(merchant.connection.provider)} · {connectionStatus[merchant.connection.status]}</p>{(merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="text-sm underline">Perbaiki koneksi {merchant.code}</Link>}</CardContent>
+      <CardContent className="flex flex-col gap-3"><Badge variant={merchant.archived ? "outline" : merchant.configuration_ready ? "success" : "warning"} className="self-start">{merchant.archived ? "Diarsipkan" : merchant.configuration_ready ? "Konfigurasi siap" : merchant.unready_reason === "unsupported_provider" ? "Provider tidak didukung" : "Kredensial ditolak"}</Badge><p className="text-sm text-muted-foreground">{providerLabel(merchant.connection.provider)} · {connectionStatus[merchant.connection.status]}</p>{(merchant.connection.status === "credentials_rejected" || merchant.connection.credential_incident) && <Link to="/koneksi" hash={`connection-${merchant.connection.id}`} className="text-sm underline">Perbaiki koneksi {merchant.code}</Link>}</CardContent>
       <CardFooter><Button id={`merchant-detail-${merchant.id}`} variant="outline" className="w-full" aria-label={`Rincian Merchant ${merchant.code}`} onClick={event => { returnFocus.current = event.currentTarget; setSelected(merchant) }}>Detail Merchant</Button></CardFooter>
     </Card>)}</div>
     <Dialog open={!!selected} onOpenChange={open => { if (!open) setSelected(null) }}><DialogContent finalFocus={() => returnFocus.current}><DialogHeader><DialogTitle className="text-xl font-semibold">{selected?.name}</DialogTitle><DialogDescription>Detail Merchant · baca-saja</DialogDescription></DialogHeader>{selected && <>
@@ -186,16 +186,15 @@ function ConnectionEditor({ initial }: { initial: ProviderConnection }) {
   const [saved, setSaved] = useState(false)
   const prefix = `connection-${connection.id}`
   return <Card id={prefix}>
-    <CardHeader><CardTitle><h2 className="break-words">{providerLabel(connection.provider)} · {connection.merchant_codes?.join(", ") || "Belum digunakan"}</h2></CardTitle><CardDescription>Satu koneksi untuk satu akun provider, termasuk Merchant yang berbagi akses.</CardDescription></CardHeader>
+    <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><div className="stat-icon"><Wallet className="size-5" aria-hidden="true" /></div><CardTitle><h2 className="break-words">{providerLabel(connection.provider)} · {connection.merchant_codes?.join(", ") || "Belum digunakan"}</h2></CardTitle></div><Badge variant={connection.status === "healthy" ? "success" : connection.status === "credentials_rejected" ? "destructive" : connection.status === "temporary_failure" ? "warning" : "secondary"}>{connectionStatus[connection.status]}</Badge></div><CardDescription>Satu koneksi untuk satu akun provider, termasuk Merchant yang berbagi akses.</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-4">
-      <p>Dipakai oleh Merchant (termasuk arsip): <span className="break-words">{connection.merchant_codes?.join(", ") || "Belum digunakan"}</span></p>
-      <p className="text-sm">{connectionStatus[connection.status]} · pengecekan terakhir {formatDateTime(connection.last_checked_at)}</p>
-      <p>Status sesi: {connection.auth_state ?? "legacy"}</p>
+      <div className="flex items-start gap-3 rounded-lg border p-4"><Store className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="flex min-w-0 flex-col gap-2"><h3 className="text-sm font-semibold">Merchant Pengguna</h3><p className="text-xs text-muted-foreground">Dipakai oleh Merchant (termasuk arsip):</p><div className="flex flex-wrap gap-1.5">{connection.merchant_codes?.length ? connection.merchant_codes.map(code => <Badge key={code} variant="outline">{code}</Badge>) : <span className="text-xs text-muted-foreground">Belum digunakan</span>}</div></div></div>
+      <div className="flex items-start gap-3 rounded-lg border p-4"><Clock3 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><div className="flex min-w-0 flex-col gap-1.5"><h3 className="text-sm font-semibold">Status pengecekan</h3><p className="text-sm">{connectionStatus[connection.status]}</p><p className="text-xs text-muted-foreground">Pengecekan terakhir: {formatDateTime(connection.last_checked_at)}</p><p className="text-xs text-muted-foreground">Status sesi: {connection.auth_state ?? "legacy"}</p></div></div>
       {connection.credential_incident && <Alert><AlertTitle>Insiden kredensial masih terbuka</AlertTitle><AlertDescription>Hubungkan ulang akun provider yang sama bila diperlukan. Insiden baru pulih setelah akses transaksi berhasil digunakan.</AlertDescription></Alert>}
-      {connection.provider === "gopay" ? <ContextPanel title="Hubungkan ulang akun provider"><ProviderAuth prefix={`${prefix}-auth`} connectionID={connection.id} onConnected={() => { setConnection(previous => ({ ...previous, auth_state: "ready", status: "untested" })); setSaved(true) }} /></ContextPanel> : <p>Provider telah dihentikan. Koneksi ini hanya untuk riwayat; hubungkan GoPay sebagai koneksi baru.</p>}
+      {connection.provider === "gopay" ? <ContextPanel title="Hubungkan ulang akun provider" icon={RefreshCw}><ProviderAuth prefix={`${prefix}-auth`} connectionID={connection.id} onConnected={() => { setConnection(previous => ({ ...previous, auth_state: "ready", status: "untested" })); setSaved(true) }} /></ContextPanel> : <p>Provider telah dihentikan. Koneksi ini hanya untuk riwayat; hubungkan GoPay sebagai koneksi baru.</p>}
       {saved && <p role="status">Sesi GoPay tersimpan; belum membuktikan pemulihan koneksi. Pantau hasil pengecekan transaksi aktif.</p>}
-      <ContextPanel title="Detail koneksi" keepMounted={false}><ProviderConnectionDetail connection={connection} /></ContextPanel>
-      <ContextPanel title="Identitas kredensial"><p>Token tersamar: {connection.token}</p><p className="break-all">ID koneksi persisten: {connection.id}</p></ContextPanel>
+      <div className="flex flex-wrap gap-2"><ContextPanel title="Detail koneksi" icon={Info} keepMounted={false}><ProviderConnectionDetail connection={connection} /></ContextPanel>
+      <ContextPanel title="Identitas kredensial" icon={KeyRound}><p>Token tersamar: {connection.token}</p><p className="break-all">ID koneksi persisten: {connection.id}</p></ContextPanel></div>
     </CardContent>
   </Card>
 }

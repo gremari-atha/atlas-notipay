@@ -1,10 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { formatDateTime } from "@/lib/date-format"
 import { AdminUnavailable } from "@/components/admin"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { readAdmin } from "@/lib/admin"
 import { restrictionLabels } from "@/lib/account-restriction"
 import { PlatformOverview } from "@/components/admin-operations"
+import { ArrowRight, Search } from "lucide-react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 
 export const Route = createFileRoute("/admin")({
   loader: async () => {
@@ -23,19 +26,19 @@ const date = (value: string) => formatDateTime(value, true)
 
 function Dashboard() {
   const dashboard = Route.useLoaderData()
-  return <main id="main" className="page-section flex flex-col gap-6">
+  return <main id="main" className="page-section flex max-w-none flex-col gap-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="flex flex-col gap-3"><p className="eyebrow">RUANG ADMIN</p><h1 className="section-heading">Dashboard Admin</h1><p>Pantau platform dan tindak lanjuti masalah yang perlu perhatian.</p></div>
-      <Button render={<a href="/admin/pengguna" />}>Temukan Pengguna</Button>
+      <div><h1 className="section-heading">Dashboard Admin</h1><p className="page-description">Pantau platform dan tindak lanjuti masalah yang perlu perhatian.</p></div>
+      <Button render={<a href="/admin/pengguna" />}><Search data-icon="inline-start" aria-hidden="true" />Temukan Pengguna</Button>
     </div>
     <PlatformOverview summary={dashboard.summary} />
-    <section aria-labelledby="audit-heading" className="flex flex-col gap-4 rounded-xl border bg-card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="audit-heading" className="font-heading text-xl font-semibold">Aktivitas terbaru</h2><a href="/admin/audit" className="underline">Lihat semua audit</a></div>
-      {dashboard.audit.length === 0 ? <p>Belum ada aktivitas Admin.</p> : <ol className="flex flex-col gap-3">
-        {dashboard.audit.slice(0, 3).map(event => <li key={event.id} className="flex flex-wrap justify-between gap-2 text-sm">
-          <p>{actions[event.action] ?? restrictionLabels[event.action.replace(/^account_/, "") as keyof typeof restrictionLabels] ?? event.action} · {event.result === "success" ? "Berhasil" : event.result === "unchanged" ? "Tanpa perubahan" : "Gagal"}</p><time dateTime={event.occurred_at} className="text-muted-foreground">{date(event.occurred_at)}</time>
+    <Card role="region" aria-labelledby="audit-heading">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3"><CardTitle><h2 id="audit-heading">Aktivitas terbaru</h2></CardTitle><a href="/admin/audit" className={buttonVariants({ variant: "link" })}>Lihat semua audit<ArrowRight data-icon="inline-end" aria-hidden="true" /></a></CardHeader>
+      <CardContent>{dashboard.audit.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada aktivitas Admin.</p> : <ol className="flex flex-col divide-y">
+        {dashboard.audit.slice(0, 3).map(event => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm first:pt-0 last:pb-0">
+          <div className="flex flex-wrap items-center gap-2"><p>{actions[event.action] ?? restrictionLabels[event.action.replace(/^account_/, "") as keyof typeof restrictionLabels] ?? event.action}</p><Badge variant={event.result === "success" ? "success" : event.result === "unchanged" ? "secondary" : "destructive"}>{event.result === "success" ? "Berhasil" : event.result === "unchanged" ? "Tanpa perubahan" : "Gagal"}</Badge></div><time dateTime={event.occurred_at} className="text-xs text-muted-foreground">{date(event.occurred_at)}</time>
         </li>)}
-      </ol>}
-    </section>
+      </ol>}</CardContent>
+    </Card>
   </main>
 }

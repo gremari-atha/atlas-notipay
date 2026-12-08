@@ -31,6 +31,54 @@ test("Pengguna keeps the same task navigation, account controls and active desti
   await expect(page.getByRole("button", { name: "Keluar", exact: true })).toHaveCount(1)
 })
 
+test("Atlas workspace has a full-height collapsible sidebar and compact shared component tokens", async ({ page }) => {
+  await userSession(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/dashboard")
+  const sidebar = page.locator("#workspace-sidebar")
+  await expect(sidebar).toBeVisible()
+  await expect(sidebar).toHaveCSS("height", "900px")
+  expect((await sidebar.boundingBox())!.y).toBe(0)
+  const nav = page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true })
+  await expect(nav.locator("a svg")).toHaveCount(9)
+  const content = page.getByRole("main")
+  const before = (await content.boundingBox())!.width
+  await page.getByRole("button", { name: "Tutup sidebar", exact: true }).click()
+  await expect(sidebar).toBeHidden()
+  expect((await content.boundingBox())!.width).toBeGreaterThan(before)
+  await page.getByRole("button", { name: "Buka sidebar", exact: true }).click()
+  await expect(sidebar).toBeVisible()
+  await expect(nav.getByRole("link", { name: "Ringkasan", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(page.getByRole("link", { name: "Buat pembayaran", exact: true })).toHaveCSS("border-radius", "6.4px")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(sidebar).toBeHidden()
+  await expect(page.getByRole("button", { name: "Buka menu", exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("workspace dashboards and reference pages fit desktop and mobile in both themes", async ({ page }, info) => {
+  test.setTimeout(120000)
+  for (const role of ["user", "admin"]) {
+    await page.context().clearCookies()
+    if (role === "user") await userSession(page)
+    else await page.context().addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: process.env.TEST_ORIGIN! }])
+    for (const path of role === "user" ? ["/dashboard", "/koneksi", "/transaksi"] : ["/admin", "/admin/pengguna"]) {
+      await page.goto(path)
+      for (const width of [390, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        for (const theme of ["terang", "gelap"]) {
+          await page.getByRole("button", { name: `Tema ${theme}`, exact: true }).click()
+          await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
+          await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} ${width} ${theme}`).toBe(true)
+          expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations, `${path} ${width} ${theme}`).toEqual([])
+          await page.screenshot({ path: info.outputPath(`${path.replaceAll("/", "-")}-${width}-${theme}.png`), fullPage: true })
+        }
+      }
+    }
+  }
+})
+
 test("Admin navigation is separate from Pengguna and old deep links keep their destination", async ({ page }) => {
   await page.context().addCookies([{ name: "atlas_admin_session", value: process.env.TEST_GRANT_ADMIN_SESSION!, url: process.env.TEST_ORIGIN! }])
   await page.goto("/")

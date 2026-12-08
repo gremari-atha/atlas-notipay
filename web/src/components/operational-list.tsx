@@ -8,6 +8,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useLocation, useNavigate } from "@tanstack/react-router"
 import { RecordTable } from "@/components/record-table"
 import { DetailSection } from "@/components/detail-section"
+import { LoadingState } from "@/components/loading-state"
+import { RefreshCw, Search } from "lucide-react"
 
 type Filter = { name: string; label: string; options?: Record<string, string> }
 type Page<T> = { items: T[]; next_cursor: string }
@@ -89,10 +91,10 @@ export function OperationalList<T>({ endpoint, initial = "", label, fields = [],
         {field.options ? <NativeSelect id={`${label}-${field.name}`} name={field.name} defaultValue={new URLSearchParams(initial).get(field.name) ?? ""} disabled={pending}><NativeSelectOption value="">Semua</NativeSelectOption>{new URLSearchParams(initial).get(field.name) && !field.options[new URLSearchParams(initial).get(field.name)!] && <NativeSelectOption value={new URLSearchParams(initial).get(field.name)!}>{new URLSearchParams(initial).get(field.name)} (kode tersimpan)</NativeSelectOption>}{Object.entries(field.options).map(([value, text]) => <NativeSelectOption key={value} value={value}>{text}</NativeSelectOption>)}</NativeSelect> : <Input id={`${label}-${field.name}`} name={field.name} maxLength={254} defaultValue={new URLSearchParams(initial).get(field.name) ?? ""} disabled={pending} />}
       </Field>)}
       {endpoint === "/api/v1/admin/audit" && <DetailSection title="Filter audit lanjutan"><Field><FieldLabel htmlFor="audit-exact-code">Tindakan (kode tepat)</FieldLabel><Input id="audit-exact-code" name="action_code" maxLength={128} disabled={pending} /><p className="text-sm text-muted-foreground">Opsional; jika diisi menggantikan pilihan tindakan di atas.</p></Field></DetailSection>}
-      <Button type="submit" disabled={pending}>Terapkan filter {label.toLowerCase()}</Button>
+      <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="submit" disabled={pending}><Search data-icon="inline-start" aria-hidden="true" />Terapkan filter {label.toLowerCase()}</Button><Button type="button" variant="outline" disabled={pending} onClick={() => setReload(value => value + 1)}><RefreshCw data-icon="inline-start" aria-hidden="true" />Muat ulang {label.toLowerCase()}</Button></div>
     </FieldGroup></form>}
-    <Button variant="outline" className="self-start" disabled={pending} onClick={() => setReload(value => value + 1)}>Muat ulang {label.toLowerCase()}</Button>
-    {pending && <p role="status">Memuat {label.toLowerCase()}…</p>}
+    {fields.length === 0 && <Button variant="outline" className="self-start" disabled={pending} onClick={() => setReload(value => value + 1)}><RefreshCw data-icon="inline-start" aria-hidden="true" />Muat ulang {label.toLowerCase()}</Button>}
+    {pending && <LoadingState label={`Memuat ${label.toLowerCase()}…`} />}
     {error && <Alert variant="destructive"><AlertTitle>Data belum dapat dimuat</AlertTitle><AlertDescription>{error} Ini bukan hasil kosong.</AlertDescription></Alert>}
     {page && <>
        {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle><EmptyDescription>Ubah filter atau muat ulang untuk memeriksa data terbaru.</EmptyDescription></EmptyHeader></Empty> : (() => {

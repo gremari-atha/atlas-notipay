@@ -54,7 +54,7 @@ export function NotificationBell() {
   const { active, count } = useContext(NotificationContext)
   if (!active) return null
   return <Link to="/notifikasi" className={buttonVariants({ variant: "outline" })} aria-label={count === null ? "Notifikasi: jumlah belum tersedia" : `Notifikasi: ${count} belum dibaca`}>
-    <Bell data-icon="inline-start" aria-hidden="true" />Notifikasi <Badge variant="secondary">{count ?? "…"}</Badge>
+    <Bell data-icon="inline-start" aria-hidden="true" /><span className="hidden sm:inline">Notifikasi</span>{" "}<Badge variant="secondary">{count ?? "…"}</Badge>
   </Link>
 }
 

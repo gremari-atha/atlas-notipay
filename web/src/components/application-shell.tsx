@@ -1,6 +1,6 @@
 import { Link, useLocation, useRouter } from "@tanstack/react-router"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Menu } from "lucide-react"
+import { Activity, Bell, Coins, FileClock, Gift, History, House, KeyRound, Link2, Menu, PanelLeft, Receipt, Settings2, ShieldCheck, Store, UserRound, Users, Webhook } from "lucide-react"
 import { AccountUnavailable, LogoutButton } from "@/components/account"
 import { AdminLogout } from "@/components/admin"
 import { NotificationBell, NotificationProvider } from "@/components/notification"
@@ -8,6 +8,8 @@ import { AccountCTA, useNavigationSession } from "@/components/session-navigatio
 import { ThemePicker } from "@/components/theme-picker"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
@@ -15,16 +17,24 @@ import { adminNavigation, userNavigation, isAdminPath, isUserPath, isMarketingPa
 import { paymentReturnTo } from "@/lib/payment-search"
 import { adminReturnTo } from "@/lib/admin-operations"
 
-export function Brand() {
-  return <Link to="/" aria-label="Atlas Notipay — beranda" className="flex items-center gap-3 font-heading font-semibold"><img src="/logo.svg" alt="" className="size-9" width="36" height="36" />Atlas Notipay</Link>
+export function Brand({ compact = false }: { compact?: boolean }) {
+  return <Link to="/" aria-label="Atlas Notipay — beranda" className={cn("flex items-center gap-2.5 font-heading font-semibold", compact && "text-sm")}><img src="/logo.svg" alt="" className={compact ? "size-7" : "size-9"} width="36" height="36" />Atlas Notipay</Link>
 }
+
+const navigationIcons = new Map([
+  ["/dashboard", House], ["/transaksi", Receipt], ["/merchant", Store], ["/kredit", Coins], ["/koneksi", Link2], ["/api-key", KeyRound], ["/webhook-gagal", Webhook], ["/notifikasi", Bell], ["/akun", UserRound],
+  ["/admin", House], ["/admin/transaksi", Receipt], ["/admin/operasional", Activity], ["/admin/audit", FileClock], ["/admin/pengguna", Users], ["/admin/merchant-atlas", Store], ["/admin/kredit", Gift], ["/admin/kredit-massal", Users], ["/admin/penyesuaian-kredit", History], ["/admin/pengaturan", Settings2],
+])
 
 function WorkspaceNavigation({ admin = false }: { admin?: boolean }) {
   const pathname = useLocation({ select: location => location.pathname })
   const active = (href: string) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`))
-  return <nav aria-label={admin ? "Navigasi Admin" : "Navigasi Pengguna"} className="flex flex-col gap-6">{(admin ? adminNavigation : userNavigation).map(group => <SidebarGroup key={group.label}>
+  return <nav aria-label={admin ? "Navigasi Admin" : "Navigasi Pengguna"} className="flex flex-col gap-1">{(admin ? adminNavigation : userNavigation).map(group => <SidebarGroup key={group.label}>
     <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-    <SidebarGroupContent><SidebarMenu>{group.items.map(([href, label]) => <SidebarMenuItem key={href}><SidebarMenuButton isActive={active(href)} render={<Link to={href} activeOptions={{ exact: href === "/admin" || href === "/dashboard", includeSearch: false }} aria-current={active(href) ? "page" : undefined} />}>{label}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent>
+    <SidebarGroupContent><SidebarMenu>{group.items.map(([href, label]) => {
+      const Icon = navigationIcons.get(href) ?? House
+      return <SidebarMenuItem key={href}><SidebarMenuButton isActive={active(href)} render={<Link to={href} activeOptions={{ exact: href === "/admin" || href === "/dashboard", includeSearch: false }} aria-current={active(href) ? "page" : undefined} />}><Icon aria-hidden="true" /><span>{label}</span></SidebarMenuButton></SidebarMenuItem>
+    })}</SidebarMenu></SidebarGroupContent>
   </SidebarGroup>)}</nav>
 }
 
@@ -74,8 +84,9 @@ function MobileMenu({ children }: { children: ReactNode }) {
 
 function WorkspaceAccount({ admin }: { admin: boolean }) {
   const { session } = useNavigationSession()
-  return <SidebarFooter className="mt-auto items-start border-t pt-5">
-    {!admin && session.status === "authenticated" && <><p className="max-w-full break-all text-sm text-muted-foreground">{session.user.email}</p><p className="text-sm">{session.user.login_method === "google" ? "Google" : "Email dan password"}</p></>}
+  return <SidebarFooter className="mt-auto [&_button]:w-full">
+    {!admin && session.status === "authenticated" && <div className="flex min-w-0 items-center gap-2.5"><div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><UserRound className="size-4" aria-hidden="true" /></div><div className="min-w-0"><p className="truncate text-xs font-medium" title={session.user.email}>{session.user.email}</p><p className="mt-0.5 text-[11px] text-muted-foreground">{session.user.login_method === "google" ? "Google" : "Email dan password"}</p></div></div>}
+    {admin && <div className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4" aria-hidden="true" />Administrasi platform</div>}
     {!admin && session.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Memeriksa sesi…</p>}
     {admin ? <AdminLogout /> : <LogoutButton />}
   </SidebarFooter>
@@ -83,6 +94,7 @@ function WorkspaceAccount({ admin }: { admin: boolean }) {
 
 function WorkspaceShell({ children, admin = false }: { children: ReactNode; admin?: boolean }) {
   const router = useRouter()
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   useEffect(() => {
     if (!admin) return
     const refresh = () => { if (document.visibilityState === "visible") void router.invalidate() }
@@ -90,14 +102,14 @@ function WorkspaceShell({ children, admin = false }: { children: ReactNode; admi
     document.addEventListener("visibilitychange", refresh)
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh) }
   }, [admin, router])
-  const navigation = <><SidebarHeader><p className="eyebrow">{admin ? "RUANG ADMIN" : "RUANG PENGGUNA"}</p></SidebarHeader><SidebarContent><WorkspaceNavigation admin={admin} /></SidebarContent><WorkspaceAccount admin={admin} /></>
-  return <>
-    <header className="app-header"><div className="flex flex-wrap items-center gap-3"><MobileMenu>{navigation}</MobileMenu><Brand /></div><div className="flex flex-wrap items-center gap-3">{!admin && <NotificationBell />}<ThemePicker /></div></header>
-    <div className="app-workspace">
-      <Sidebar className="app-sidebar hidden lg:flex">{navigation}</Sidebar>
-      <div className="app-content"><WorkspaceBreadcrumb admin={admin} />{children}</div>
+  const navigation = <><SidebarHeader><Brand compact /></SidebarHeader><SidebarContent><WorkspaceNavigation admin={admin} /></SidebarContent><WorkspaceAccount admin={admin} /></>
+  return <div className="app-workspace" data-sidebar-open={sidebarOpen}>
+      <Sidebar id="workspace-sidebar" className={cn("app-sidebar hidden", sidebarOpen && "lg:flex")}>{navigation}</Sidebar>
+      <div className="app-content">
+        <header className="app-header"><div className="flex min-w-0 items-center gap-3"><MobileMenu>{navigation}</MobileMenu><Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={sidebarOpen ? "Tutup sidebar" : "Buka sidebar"} aria-expanded={sidebarOpen} aria-controls="workspace-sidebar" onClick={() => setSidebarOpen(value => !value)}><PanelLeft aria-hidden="true" /></Button><Separator orientation="vertical" className="hidden h-4 lg:block" /><span className="hidden text-xs font-medium text-muted-foreground sm:inline">{admin ? "Ruang Admin" : "Ruang Pengguna"}</span>{admin && <Badge variant="outline" className="hidden sm:inline-flex"><ShieldCheck aria-hidden="true" />Admin</Badge>}</div><div className="flex shrink-0 items-center gap-2">{!admin && <NotificationBell />}<ThemePicker /></div></header>
+        <div className="app-page"><WorkspaceBreadcrumb admin={admin} />{children}</div>
+      </div>
     </div>
-  </>
 }
 
 function WorkspaceBreadcrumb({ admin }: { admin: boolean }) {
@@ -108,8 +120,8 @@ function WorkspaceBreadcrumb({ admin }: { admin: boolean }) {
   const label = (admin ? adminNavigation : userNavigation).flatMap(group => group.items).find(([href]) => href === pathname)?.[1]
   const transactionDetail = pathname.startsWith(admin ? "/admin/transaksi/" : "/transaksi/")
   const merchantEditor = !admin && pathname.startsWith("/merchant/")
-  if (merchantEditor) return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to="/dashboard" />}>Dashboard</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbLink render={<Link to="/merchant" />}>Merchant</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage>{pathname === "/merchant/baru" ? "Tambah Merchant" : "Edit Merchant"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
-  return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to={home} />}>{admin ? "Dashboard Admin" : "Dashboard"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />{transactionDetail && (admin || returnTo !== "/dashboard") && <><BreadcrumbItem><BreadcrumbLink render={<a href={returnTo} />}>{!admin && returnTo.startsWith("/kredit") ? "Kredit" : "Transaksi"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}<BreadcrumbItem><BreadcrumbPage>{transactionDetail ? pathname === "/transaksi/baru" ? "Buat pembayaran" : "Detail pembayaran" : label ?? "Halaman"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
+  if (merchantEditor) return <Breadcrumb aria-label="Jalur halaman" className="px-4 pt-5 sm:px-6"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to="/dashboard" />}>Dashboard</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbLink render={<Link to="/merchant" />}>Merchant</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage>{pathname === "/merchant/baru" ? "Tambah Merchant" : "Edit Merchant"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
+  return <Breadcrumb aria-label="Jalur halaman" className="px-4 pt-5 sm:px-6"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to={home} />}>{admin ? "Dashboard Admin" : "Dashboard"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />{transactionDetail && (admin || returnTo !== "/dashboard") && <><BreadcrumbItem><BreadcrumbLink render={<a href={returnTo} />}>{!admin && returnTo.startsWith("/kredit") ? "Kredit" : "Transaksi"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}<BreadcrumbItem><BreadcrumbPage>{transactionDetail ? pathname === "/transaksi/baru" ? "Buat pembayaran" : "Detail pembayaran" : label ?? "Halaman"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
 }
 
 function MarketingNavigation() { return <nav aria-label="Navigasi utama" className="flex flex-col gap-3 text-sm lg:flex-row lg:items-center"><a href="/#cara-kerja" className="app-nav-link">Cara kerja</a><a href="/#kredit" className="app-nav-link">Tarif & Kredit</a><AccountCTA /></nav> }

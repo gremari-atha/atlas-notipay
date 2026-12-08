@@ -73,9 +73,22 @@ test("Admin recovers one restriction after a lost response and reload without du
 })
 
 test("Account restriction controls are accessible and fit a mobile viewport", async ({ page, request, browser }, info) => {
+  test.setTimeout(90000)
   const { origin, context, user, email } = await restrictionUser(browser, request)
   try {
     await inspectUser(page, origin, email)
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const theme of ["terang", "gelap"]) {
+        await page.getByRole("button", { name: `Tema ${theme}`, exact: true }).click()
+        await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze()).violations).toEqual([])
+        await expect(page.getByLabel("Alasan internal", { exact: true })).toBeVisible()
+        await page.screenshot({ path: info.outputPath(`detail-pengguna-${width}-${theme}.png`), fullPage: true })
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
     const id = (await (await user.request.get(`${origin}/api/v1/auth/me`)).json()).data.id
     await expect(page.getByText(`ID: ${id}`, { exact: false })).not.toBeVisible()
     await page.getByRole("button", { name: "Identitas Pengguna", exact: true }).click()

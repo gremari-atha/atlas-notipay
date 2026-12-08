@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router"
+import { CircleCheck, Clock3, Coins } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { MetricCard } from "@/components/metric-card"
 import { ContextPanel } from "@/components/context-panel"
 import type { DashboardSummary as Summary } from "@/lib/merchant"
 
@@ -15,9 +16,9 @@ export function DashboardSummary({ summary, paymentsBlocked = false }: { summary
     {summary.problem_connection_count > 0 && <Alert><AlertTitle>Koneksi perlu perhatian</AlertTitle><AlertDescription><p><span data-testid="summary-problems">{number(summary.problem_connection_count)}</span> koneksi mengalami gangguan atau insiden kredensial belum pulih.</p><Link to="/koneksi" className="underline">Periksa masalah koneksi</Link></AlertDescription></Alert>}
     {summary.active_merchant_count === 0 && <Alert><AlertTitle>Tidak ada Merchant aktif</AlertTitle><AlertDescription><Link to="/merchant" className="underline">Tambah atau periksa Merchant</Link></AlertDescription></Alert>}
     <div className="grid min-w-0 gap-4 sm:grid-cols-3">
-      <Card><CardHeader><CardTitle>Pembayaran aktif</CardTitle><CardDescription>Menunggu dan pengecekan tambahan</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums" data-testid="summary-active">{number(summary.active_count)}</strong></CardContent><CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "active" }} className="text-sm underline">Lihat transaksi aktif</Link></CardFooter></Card>
-      <Card><CardHeader><CardTitle>Pembayaran berhasil</CardTitle><CardDescription>Seluruh waktu</CardDescription></CardHeader><CardContent><strong className="text-3xl tabular-nums" data-testid="summary-success">{number(summary.success_count)}</strong></CardContent><CardFooter><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className="text-sm underline">Lihat transaksi sukses</Link></CardFooter></Card>
-      <Card><CardHeader><CardTitle>Saldo Kredit</CardTitle><CardDescription>Saldo layanan, bukan dana pencairan</CardDescription></CardHeader><CardContent><strong data-testid="credit-balance" className="break-words text-3xl tabular-nums">{number(summary.balance_exact)} Kredit</strong></CardContent><CardFooter><Link to="/kredit" className={buttonVariants({ variant: "ghost" })}>Beli Kredit</Link><Link to="/kredit" hash="riwayat" className="text-sm underline">Lihat riwayat Kredit</Link></CardFooter></Card>
+      <MetricCard title="Pembayaran aktif" description="Menunggu dan pengecekan tambahan" value={number(summary.active_count)} icon={Clock3} testID="summary-active"><Link to="/transaksi" search={{ kind: "payment", status: "active" }} className={buttonVariants({ variant: "link" })}>Lihat transaksi aktif</Link></MetricCard>
+      <MetricCard title="Pembayaran berhasil" description="Seluruh waktu" value={number(summary.success_count)} icon={CircleCheck} testID="summary-success"><Link to="/transaksi" search={{ kind: "payment", status: "success" }} className={buttonVariants({ variant: "link" })}>Lihat transaksi sukses</Link></MetricCard>
+      <MetricCard title="Saldo Kredit" description="Saldo layanan, bukan dana pencairan" value={`${number(summary.balance_exact)} Kredit`} icon={Coins} testID="credit-balance"><Link to="/kredit" className={buttonVariants({ variant: "outline" })}>Beli Kredit</Link><Link to="/kredit" hash="riwayat" className={buttonVariants({ variant: "link" })}>Lihat riwayat Kredit</Link></MetricCard>
     </div>
     <ContextPanel title="Tentang angka ringkasan">
       <dl><dt>Nominal pokok berhasil</dt><dd data-testid="summary-success-amount">Rp{number(summary.success_amount_exact)}</dd></dl>

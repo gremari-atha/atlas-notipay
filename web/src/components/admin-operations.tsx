@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { OperationalList } from "@/components/operational-list"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { adminRequest } from "@/lib/admin-request"
 import { exactNumber, operationTime, transactionLink, userLink, type ConnectionDiagnostic, type Job, type PlatformSummary, type RunInspection, type TransactionInspection, type TransactionResult } from "@/lib/admin-operations"
@@ -15,15 +15,18 @@ import { connectionStatus } from "@/components/provider-connection"
 import { auditLabel, auditLabels, auditResult } from "@/lib/audit-labels"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useNavigate } from "@tanstack/react-router"
+import { ArrowRight, Coins, Link2, Receipt, Users, Webhook } from "lucide-react"
+import { MetricCard } from "@/components/metric-card"
+import { PaymentStatus } from "@/components/payment-status"
 
 export function PlatformOverview({ summary: s }: { summary: PlatformSummary }) {
   return <section aria-labelledby="platform-summary" className="flex flex-col gap-4">
     <h2 id="platform-summary" className="font-heading text-xl font-semibold">Ringkasan platform</h2>
     <p className="text-sm text-muted-foreground">Seluruh waktu · nominal hanya dari transaksi sukses.</p>
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <Card><CardHeader><CardTitle>Pengguna</CardTitle><CardDescription>Akun terdaftar</CardDescription></CardHeader><CardContent><p className="font-heading text-3xl font-semibold">{s.user_count.toLocaleString("id-ID")}</p></CardContent><CardFooter><a href="/admin/pengguna" className="underline">Periksa pengguna dan riwayat</a></CardFooter></Card>
-      <Card><CardHeader><CardTitle>Pembayaran pelanggan</CardTitle><CardDescription>{s.payment_count} transaksi · {s.successful_payment_count} sukses</CardDescription></CardHeader><CardContent className="flex flex-col gap-2"><p className="font-heading text-3xl font-semibold">{s.active_payment_count.toLocaleString("id-ID")} aktif</p><p>Pokok sukses Rp{exactNumber(s.payment_principal_exact)}</p></CardContent><CardFooter><a href="/admin/transaksi?kind=payment" className="underline">Telusuri pembayaran pelanggan</a></CardFooter></Card>
-      <Card><CardHeader><CardTitle>Pembelian Kredit</CardTitle><CardDescription>{s.purchase_count} permintaan pembelian</CardDescription></CardHeader><CardContent><p>Pokok sukses</p><p className="font-heading text-3xl font-semibold">Rp{exactNumber(s.purchase_principal_exact)}</p></CardContent><CardFooter><a href="/admin/transaksi?kind=credit_purchase" className="underline">Telusuri pembelian Kredit</a></CardFooter></Card>
+      <MetricCard title="Pengguna" description="Akun terdaftar" value={s.user_count.toLocaleString("id-ID")} icon={Users}><a href="/admin/pengguna" className={buttonVariants({ variant: "link" })}>Periksa pengguna dan riwayat</a></MetricCard>
+      <MetricCard title="Pembayaran pelanggan" description={`${s.payment_count} transaksi · ${s.successful_payment_count} sukses`} value={`${s.active_payment_count.toLocaleString("id-ID")} aktif`} icon={Receipt}><p className="w-full text-xs text-muted-foreground">Pokok sukses Rp{exactNumber(s.payment_principal_exact)}</p><a href="/admin/transaksi?kind=payment" className={buttonVariants({ variant: "link" })}>Telusuri pembayaran pelanggan</a></MetricCard>
+      <MetricCard title="Pembelian Kredit" description={`${s.purchase_count} permintaan · nominal pokok sukses`} value={`Rp${exactNumber(s.purchase_principal_exact)}`} icon={Coins}><a href="/admin/transaksi?kind=credit_purchase" className={buttonVariants({ variant: "link" })}>Telusuri pembelian Kredit</a></MetricCard>
     </div>
     <AdminAttention summary={s} />
     <AdminDisclosure title="Rincian nominal dan aktivitas Kredit"><dl className="grid gap-4 text-sm sm:grid-cols-2">
@@ -35,11 +38,12 @@ export function PlatformOverview({ summary: s }: { summary: PlatformSummary }) {
 }
 
 export function AdminAttention({ summary: s }: { summary: PlatformSummary }) {
-  return <Card><CardHeader><CardTitle>Perlu perhatian</CardTitle><CardDescription>{s.problem_connection_count + s.failed_webhook_count + s.failed_batch_recipient_count === 0 ? "Tidak ada masalah tercatat pada ringkasan ini." : "Buka masalah untuk memeriksa sumber dan tindak lanjutnya."}</CardDescription></CardHeader><CardContent><ul className="flex flex-col gap-3 text-sm">
-    <li className="flex flex-wrap justify-between gap-2"><p>Koneksi perlu perhatian: {s.problem_connection_count}</p><a href="/admin/operasional?connection_status=problem" className="underline">Periksa koneksi bermasalah</a></li>
-    <li className="flex flex-wrap justify-between gap-2"><p>Run webhook gagal final: {s.failed_webhook_count}</p><a href="/admin/operasional?webhook_status=failed" className="underline">Selidiki webhook gagal</a></li>
-    <li className="flex flex-wrap justify-between gap-2"><p>Penerima batch gagal: {s.failed_batch_recipient_count}</p><a href="/admin/operasional?batch_status=failed" className="underline">Periksa batch pemberian</a></li>
-  </ul></CardContent></Card>
+  const items = [
+    { title: "Koneksi perlu perhatian", count: s.problem_connection_count, icon: Link2, href: "/admin/operasional?connection_status=problem", action: "Periksa koneksi bermasalah" },
+    { title: "Run webhook gagal final", count: s.failed_webhook_count, icon: Webhook, href: "/admin/operasional?webhook_status=failed", action: "Selidiki webhook gagal" },
+    { title: "Penerima batch gagal", count: s.failed_batch_recipient_count, icon: Users, href: "/admin/operasional?batch_status=failed", action: "Periksa batch pemberian" },
+  ]
+  return <Card><CardHeader><CardTitle>Perlu perhatian</CardTitle><CardDescription>{items.every(item => item.count === 0) ? "Tidak ada masalah tercatat pada ringkasan ini." : "Buka masalah untuk memeriksa sumber dan tindak lanjutnya."}</CardDescription></CardHeader><CardContent><ul className="grid gap-3 lg:grid-cols-3">{items.map(({ title, count, icon: Icon, href, action }) => <li key={title} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4"><div className="flex items-center justify-between gap-3"><Icon className="size-4 text-muted-foreground" aria-hidden="true" /><Badge variant={count > 0 ? "warning" : "secondary"}>{count}</Badge></div><p className="text-sm font-medium">{title}: {count}</p><a href={href} className={buttonVariants({ variant: "link", className: "mt-auto h-auto justify-start whitespace-normal px-0 text-left" })}>{action}<ArrowRight data-icon="inline-end" aria-hidden="true" /></a></li>)}</ul></CardContent></Card>
 }
 
 export function AdminTransactions({ initial }: { initial: string }) {
@@ -48,7 +52,7 @@ export function AdminTransactions({ initial }: { initial: string }) {
     { name: "kind", label: "Jenis transaksi", options: { payment: "Pembayaran pelanggan", credit_purchase: "Pembelian Kredit" } },
     { name: "status", label: "Status transaksi", options: { active: "Aktif", ...statusLabel } },
     { name: "user_id", label: "ID Pengguna" }, { name: "connection_id", label: "ID koneksi" },
-  ]}>{(item, _index, query) => [<div><p className="font-medium">{item.payment.merchant_name}</p><p>{item.payment.kind === "credit_purchase" ? "Pembelian Kredit" : item.payment.reference_id || `Pembayaran ${item.payment.id.slice(-8)}`}</p></div>, item.email, operationTime(item.payment.created_at), <strong className="block text-right tabular-nums">{rupiah(item.payment.total)}</strong>, <Badge variant="outline">{statusLabel[item.payment.status]}</Badge>, <a href={transactionLink(item.payment.id, `/admin/transaksi?${query}`)} className="underline">Selidiki transaksi</a>]}</OperationalList>
+  ]}>{(item, _index, query) => [<div><p className="font-medium">{item.payment.merchant_name}</p><p className="text-xs text-muted-foreground">{item.payment.kind === "credit_purchase" ? "Pembelian Kredit" : item.payment.reference_id || `Pembayaran ${item.payment.id.slice(-8)}`}</p></div>, item.email, operationTime(item.payment.created_at), <strong className="block text-right tabular-nums">{rupiah(item.payment.total)}</strong>, <PaymentStatus status={item.payment.status} />, <a href={transactionLink(item.payment.id, `/admin/transaksi?${query}`)} className={buttonVariants({ variant: "link", className: "px-0" })}>Selidiki transaksi</a>]}</OperationalList>
 }
 
 export function WebhookRuns({ initial = "", owner = false }: { initial?: string; owner?: boolean }) {
@@ -74,7 +78,7 @@ export function AdminInspection({ id, returnTo = "/admin/transaksi" }: { id: str
   return <>
     <a href={returnTo} className="underline">Kembali ke hasil transaksi</a>
     <Card><CardHeader><CardTitle><h2>Ringkasan transaksi</h2></CardTitle><CardDescription>{p.kind === "credit_purchase" ? "Pembelian Kredit" : "Pembayaran pelanggan"} · {operationTime(p.created_at)}</CardDescription></CardHeader><CardContent className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><Badge variant="outline">{statusLabel[p.status]}</Badge><strong className="font-heading text-2xl">{rupiah(p.total)}</strong></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><PaymentStatus status={p.status} /><strong className="stat-value">{rupiah(p.total)}</strong></div>
       <p className="break-all">{detail.email}</p><p>{p.merchant_name}</p>
       <p>Nominal pokok {rupiah(p.amount)} + Kode unik {p.unique_code}</p><p>Biaya layanan {p.fee} Kredit · tarif tersimpan {p.rate_percent}%</p>
       <p>Batas pembayaran {operationTime(p.expires_at)}</p>
