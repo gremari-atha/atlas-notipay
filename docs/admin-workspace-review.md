@@ -1,5 +1,36 @@
 # Dashboard Admin — tiket 32
 
+## Pembaruan UX — 4 Desember 2026
+
+Bagian berikut melanjutkan tiket 32 tanpa mengganti bukti historisnya. Hasil
+runtime/visual baru dirangkum pada [catatan UX](ux-dashboard.md).
+
+- Transaksi, Pengguna, Audit, Koneksi, Run webhook, pekerjaan dan daftar batch
+  memakai tabel desktop/item mobile berlabel. Nominal rata kanan; identitas
+  panjang membungkus. Snapshot/diagnostik tetap tersedia di rincian.
+- Filter/cursor daftar investigasi disimpan dalam URL. Operasional menggunakan
+  prefix `connection_`, `webhook_`, `job_`, `batch_` agar kelompok independen.
+  Back/reload menyinkronkan kontrol. Filter baru menghapus cursor. Halaman yang
+  dibuka langsung dari cursor disebut halaman lanjutan; tidak ada total/nomor
+  global yang ditebak. Daftar batch masih semua batch, bukan filter gagal palsu.
+- Audit menampilkan label Indonesia dan pilihan tindakan; kode tepat tersedia
+  di **Filter audit lanjutan**, kode asli/hasil/alasan di **Kode dan alasan audit**.
+  Tindakan baru yang belum dikenal memiliki fallback eksplisit.
+- Form pemberian memisahkan jumlah/alasan internal dari pesan inbox opsional,
+  menampilkan ringkasan sasaran, serta tautan Pengguna dari hasil tersimpan.
+  Rantai Transaksi → Pengguna → pemberian nyata → Pengguna → hasil tetap utuh.
+- Batch memperlihatkan lingkup dan jumlah per penerima sebelum mulai; jumlah
+  semua-terverifikasi tidak diklaim final sebelum snapshot selesai. Progres tetap
+  primer, hasil per penerima dan riwayat dibuka saat diperlukan.
+- Penyesuaian dikelompokkan menjadi penerima/delta, dasar koreksi dan pemeriksaan
+  pembayaran. Pembelian asal tetap final; posting baru bukan refund/edit ledger.
+- Blokir transaksi dan pembekuan menjelaskan dampak berbeda. Dialog konfirmasi
+  menyebut email sasaran; batal tidak bermutasi dan mengembalikan fokus. Membuka
+  pembekuan tidak memulihkan sesi lama.
+- Merchant Atlas dan pengaturan global dikelompokkan menurut tugas. Aturan akun
+  sama, kunci transaksi aktif, konflik versi dan pemulihan key tidak diubah.
+  Status pekerjaan bukan heartbeat; simpan token bukan pemeriksaan provider live.
+
 ## Audit informasi dan tindakan
 
 | Halaman | Informasi primer | Tindakan utama | Rincian sekunder |

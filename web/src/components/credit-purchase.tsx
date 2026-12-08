@@ -7,9 +7,14 @@ import { Input } from "@/components/ui/input"
 import { createPurchase, type PurchasePage } from "@/lib/credit-purchase"
 import { AuthError } from "@/lib/session"
 import { rupiah, statusLabel } from "@/components/payment"
-import { DetailSection } from "@/components/detail-section"
+import { ContextPanel } from "@/components/context-panel"
+import { formatDateTime } from "@/lib/date-format"
+import { TabsContent } from "@/components/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { RecordTable } from "@/components/record-table"
 
 const draftKey = "atlas-credit-purchase-intent"
+const amountKey = "atlas-credit-purchase-draft"
 
 export function CreditPurchases({ owner, initial }: { owner: string; initial: PurchasePage }) {
   const [amount, setAmount] = useState("")
@@ -25,10 +30,17 @@ export function CreditPurchases({ owner, initial }: { owner: string; initial: Pu
       const draft = JSON.parse(sessionStorage.getItem(draftKey) ?? "null") as { owner: string; key: string; amount: number } | null
       if (draft?.owner === owner && typeof draft.key === "string" && Number.isSafeInteger(draft.amount)) {
         key.current = draft.key; setAmount(String(draft.amount)); setUncertain(true)
+      } else {
+        const saved = JSON.parse(sessionStorage.getItem(amountKey) ?? "null") as { owner: string; amount: string } | null
+        if (saved?.owner === owner && typeof saved.amount === "string") setAmount(saved.amount)
       }
     } catch { /* An in-memory key still makes a retry safe if storage is denied. */ }
     setRestored(true)
   }, [owner])
+  useEffect(() => {
+    if (!restored || uncertain) return
+    try { sessionStorage.setItem(amountKey, JSON.stringify({ owner, amount })) } catch { /* In-memory draft survives tab changes. */ }
+  }, [owner, amount, restored, uncertain])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting.current || !restored) return
@@ -40,10 +52,10 @@ export function CreditPurchases({ owner, initial }: { owner: string; initial: Pu
     try { sessionStorage.setItem(draftKey, JSON.stringify({ owner, key: key.current, amount: Number(amount) })) } catch { /* Keep in-memory intent. */ }
     try {
       const payment = await createPurchase(key.current, Number(amount))
-      try { sessionStorage.removeItem(draftKey) } catch { /* Persisted server intent remains idempotent. */ }
+      try { sessionStorage.removeItem(draftKey); sessionStorage.removeItem(amountKey) } catch { /* Persisted server intent remains idempotent. */ }
       window.location.assign(`/transaksi/${payment.id}`)
     } catch (caught) {
-      const error = caught instanceof AuthError ? caught : new AuthError("network_error", "Respons belum dipastikan. Coba lagi dengan key yang sama.")
+      const error = caught instanceof AuthError ? caught : new AuthError("network_error", "Respons belum dipastikan. Coba periksa kembali pembelian yang sama.")
       setError(error)
       const ambiguous = ["network_error", "database_unavailable", "idempotency_conflict"].includes(error.code)
       setUncertain(ambiguous)
@@ -52,12 +64,13 @@ export function CreditPurchases({ owner, initial }: { owner: string; initial: Pu
     }
   }
   return <>
-    <Card id="isi">
+    <TabsContent value="isi" keepMounted className="data-[hidden]:hidden"><Card id="isi">
       <CardHeader><CardTitle>Beli Kredit</CardTitle><CardDescription>Bayar melalui QRIS Merchant Atlas.</CardDescription></CardHeader>
       <CardContent><form onSubmit={submit} noValidate><FieldGroup>
         {!initial.available && <Alert><AlertTitle>Pembelian Kredit belum tersedia</AlertTitle><AlertDescription><p>Hubungi Atlas atau coba lagi nanti.</p><Button type="button" variant="outline" onClick={() => window.location.reload()}>Muat ulang pembelian</Button></AlertDescription></Alert>}
         {error && <Alert variant="destructive"><AlertTitle>Pembelian belum dipastikan</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
         {uncertain && <p role="status">Hasil belum pasti. Coba lagi untuk membuka pembelian yang sama; nominal tidak diubah.</p>}
+        <Field data-disabled={pending || uncertain}><FieldLabel>Nominal cepat</FieldLabel><ToggleGroup aria-label="Nominal cepat" value={[amount]} onValueChange={values => { if (values[0]) setAmount(values[0]) }} disabled={pending || uncertain} className="flex-wrap">{[10000, 25000, 50000, 100000].map(value => <ToggleGroupItem key={value} value={String(value)}>{rupiah(value)}</ToggleGroupItem>)}</ToggleGroup></Field>
         <Field data-disabled={pending || uncertain} data-invalid={!!error?.fields.amount}>
           <FieldLabel htmlFor="purchase-amount">Nominal pokok (Rp)</FieldLabel>
           <Input id="purchase-amount" inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} disabled={pending || uncertain} aria-invalid={!!error?.fields.amount} aria-describedby="purchase-amount-help" />
@@ -67,8 +80,8 @@ export function CreditPurchases({ owner, initial }: { owner: string; initial: Pu
         <Button type="submit" disabled={!restored || pending || (!initial.available && !uncertain)}>{pending ? "Memproses…" : "Buat pembelian Kredit"}</Button>
         {initial.whatsapp && <a className="underline" href={`https://wa.me/${initial.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Atlas via WhatsApp</a>}
       </FieldGroup></form></CardContent>
-    </Card>
-    <PurchaseHistory initial={initial} />
+    </Card></TabsContent>
+    <TabsContent value="pembelian" keepMounted className="data-[hidden]:hidden"><PurchaseHistory initial={initial} /></TabsContent>
   </>
 }
 
@@ -76,14 +89,13 @@ function PurchaseHistory({ initial }: { initial: PurchasePage }) {
   const [history, setHistory] = useState(initial.history)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
-  return <section aria-labelledby="purchase-history-heading" className="flex flex-col gap-4">
+  return <section id="pembelian" aria-labelledby="purchase-history-heading" className="flex flex-col gap-4">
     <h2 id="purchase-history-heading" className="font-heading text-xl font-semibold">Riwayat pembelian Kredit</h2>
-    {history.items.length === 0 ? <p>Belum ada pembelian Kredit.</p> : <ul data-testid="purchase-history" className="flex flex-col gap-3">
-      {history.items.map(payment => <li key={payment.id}><Card>
-        <CardHeader><CardTitle>{payment.amount.toLocaleString("id-ID")} Kredit</CardTitle><CardDescription>{statusLabel[payment.status]} · {new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</CardDescription></CardHeader>
-        <CardContent className="flex flex-col gap-3"><p>Total pembayaran: {rupiah(payment.total)}</p>{payment.credit_adjustment && <p>Diselesaikan melalui Penyesuaian Kredit</p>}<a href={`/transaksi/${payment.id}?returnTo=${encodeURIComponent("/kredit")}`} aria-label={`Detail pembelian ${payment.id}`} className="underline">Lihat pembelian</a></CardContent>
-      </Card></li>)}
-    </ul>}
+    {history.items.length === 0 ? <p>Belum ada pembelian Kredit.</p> : <div data-testid="purchase-history"><RecordTable label="Riwayat pembelian Kredit" columns={["Jumlah Kredit", "Total pembayaran", "Dibuat", "Status", "Aksi"]} rows={history.items.map(payment => ({ id: payment.id, cells: [
+      `${payment.amount.toLocaleString("id-ID")} Kredit`, <strong className="block text-right tabular-nums">{rupiah(payment.total)}</strong>, <time dateTime={payment.created_at}>{formatDateTime(payment.created_at)}</time>,
+      <div>{statusLabel[payment.status]}{payment.credit_adjustment && <p>Diselesaikan melalui Penyesuaian Kredit</p>}</div>,
+      <a href={`/transaksi/${payment.id}?returnTo=${encodeURIComponent("/kredit#pembelian")}`} aria-label={`Detail pembelian ${payment.id}`} className="underline">Lihat pembelian</a>,
+    ] }))} /></div>}
     {error && <Alert variant="destructive"><AlertTitle>Riwayat belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
     {history.next_cursor && <Button variant="outline" disabled={pending} onClick={async () => {
       setPending(true); setError("")
@@ -95,6 +107,6 @@ function PurchaseHistory({ initial }: { initial: PurchasePage }) {
       } catch { setError("Riwayat belum dapat dimuat. Coba lagi; hasil terakhir dipertahankan.") }
       finally { setPending(false) }
     }}>{pending ? "Memuat…" : "Muat pembelian berikutnya"}</Button>}
-    <DetailSection title="Bantuan pembelian Kredit"><p>Jika sudah membayar tetapi pembelian tidak terkonfirmasi, simpan bukti dan hubungi Atlas sebelum membayar ulang. Koreksi dicatat sebagai Penyesuaian Kredit terpisah.</p></DetailSection>
+    <ContextPanel title="Bantuan pembelian Kredit"><p>Jika sudah membayar tetapi pembelian tidak terkonfirmasi, simpan bukti dan hubungi Atlas sebelum membayar ulang. Koreksi dicatat sebagai Penyesuaian Kredit terpisah.</p></ContextPanel>
   </section>
 }

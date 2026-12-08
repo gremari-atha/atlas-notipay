@@ -125,6 +125,9 @@ func bearerCall(t *testing.T, base, token, path string, status int) map[string]a
 	if res.StatusCode != status {
 		t.Fatalf("GET %s: want %d got %d", r.URL.Path, status, res.StatusCode)
 	}
+	if strings.HasPrefix(path, "/api/v1/transactions") {
+		result = fixtureIntegrationProjection(t, result)
+	}
 	if status >= 400 {
 		failure := result["error"].(map[string]any)
 		if failure["code"] == "" || failure["message"] == "" || failure["request_id"] != res.Header.Get("X-Request-ID") {

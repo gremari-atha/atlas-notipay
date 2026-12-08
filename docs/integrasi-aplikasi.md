@@ -5,6 +5,10 @@ terkonfirmasi: membuat transaksi, menampilkan QRIS, menerima hasil, dan memenuhi
 pesanan. Contoh menggunakan HTTP sehingga dapat diterapkan pada bahasa atau
 framework apa pun.
 
+Kontrak transaksi `/api/v1` pra-rilis memakai kosakata QRIS ala Midtrans, tetapi
+**bukan** kompatibilitas SDK/Snap atau signature Midtrans. Autentikasi tetap
+Bearer Atlas; webhook memakai HMAC Atlas. Endpoint dashboard tidak ikut berubah.
+
 Diasumsikan Anda sudah memiliki **API key aktif**, **kode Merchant yang siap
 menerima pembayaran**, dan Kredit yang cukup. Untuk webhook, URL penerima dan
 secret Merchant juga sudah tersedia. API key dan secret webhook adalah dua
@@ -57,7 +61,7 @@ Sebelum memanggil Atlas, simpan satu percobaan pembayaran di database aplikasi:
 | Nomor percobaan | `1`; satu pesanan dapat mempunyai beberapa percobaan. |
 | Idempotency key | `toko-order-123-attempt-1`; tetap sama untuk retry percobaan ini. |
 | Body permintaan | Simpan agar retry tidak berubah mengikuti perubahan harga/keranjang. |
-| ID transaksi Atlas | Isi dari `data.id` setelah respons diterima. |
+| ID transaksi Atlas | Isi dari `transaction_id` setelah respons diterima. |
 | Nominal, total, status, versi, tenggat | Isi dari respons Atlas untuk pemeriksaan dan tampilan. |
 
 ### Contoh: checkout di halaman Atlas
@@ -70,6 +74,7 @@ curl --request POST "$ATLAS_BASE_URL/api/v1/transactions" \
   --header 'Content-Type: application/json' \
   --header 'Idempotency-Key: toko-order-123-attempt-1' \
   --data '{
+    "order_id": "ORDER-123-attempt-1",
     "merchant_code": "toko-saya",
     "amount": 25000,
     "mode": "payment_page",
@@ -82,6 +87,7 @@ curl --request POST "$ATLAS_BASE_URL/api/v1/transactions" \
 
 | Field | Ketentuan |
 | --- | --- |
+| `order_id` | Wajib, 1–50 karakter ASCII huruf/angka atau `-_.~`, unik per akun/per percobaan. Key berbeda dengan order sama ditolak `409 order_id_conflict`. |
 | `merchant_code` | Wajib. Kode Merchant milik akun API key, maksimal 64 karakter: huruf, angka, `_`, `-`. |
 | `amount` | Wajib. Nominal pokok dalam rupiah bulat, Rp1–Rp10.000.000. Total termasuk kode unik juga harus ≤ Rp10.000.000. |
 | `mode` | Wajib. `payment_page` atau `qris_payload`. |
@@ -99,18 +105,29 @@ ilustrasi:
 
 ```json
 {
-  "data": {
-    "id": "TRANSACTION_ID",
+  "status_code": "201",
+  "status_message": "QRIS transaction is created",
+  "transaction_id": "TRANSACTION_ID",
+  "order_id": "ORDER-123-attempt-1",
+  "merchant_id": "ATLAS_MERCHANT_ID",
+  "gross_amount": "25123.00",
+  "currency": "IDR",
+  "payment_type": "qris",
+  "transaction_status": "pending",
+  "transaction_time": "2026-12-05 17:00:00",
+  "expiry_time": "2026-12-05 17:15:00",
+  "redirect_url": "https://notipay.example.com/pay/PUBLIC_TOKEN",
+  "qr_string": "PAYLOAD_QRIS",
+  "actions": [],
+  "atlas": {
     "kind": "payment",
     "merchant_code": "toko-saya",
     "mode": "payment_page",
     "reference_id": "ORDER-123",
-    "amount": 25000,
+    "principal_amount": 25000,
     "unique_code": 123,
-    "total": 25123,
     "rate_percent": "0.500000",
-    "fee": 125,
-    "payment_url": "https://notipay.example.com/pay/PUBLIC_TOKEN",
+    "service_fee": 125,
     "status": "pending",
     "status_version": 1,
     "created_at": "2026-11-16T10:00:00Z",
@@ -120,13 +137,16 @@ ilustrasi:
 }
 ```
 
-- `amount` adalah harga pesanan; **`total` adalah jumlah yang harus dibayar**.
+- `amount` permintaan/`atlas.principal_amount` adalah harga pesanan;
+  **`gross_amount` adalah total termasuk Kode unik yang harus dibayar**.
   Atlas mengalokasikan kode unik. Jangan menghitung atau menggantinya sendiri.
-- `fee` adalah biaya layanan dalam Kredit, terpisah dari kode unik. Kredit
+- `atlas.service_fee` adalah biaya layanan dalam Kredit, terpisah dari kode unik. Kredit
   diperiksa saat pembuatan dan dipotong ketika pembayaran sukses.
-- Simpan `data.id` sebagai identitas transaksi; token pada `payment_url` bukan ID
+- Simpan `transaction_id` sebagai identitas transaksi; token pada `redirect_url` bukan ID
   untuk endpoint detail transaksi.
-- Nilai uang berupa integer rupiah. Waktu menggunakan RFC 3339 UTC.
+- `gross_amount` string desimal tepat dua pecahan; jangan gunakan floating point.
+  Uang pada `atlas` integer rupiah. Waktu inti WIB tanpa offset, waktu `atlas`
+  RFC 3339 UTC. `status_code` adalah hasil operasi, bukan bukti pembayaran.
 
 ### Retry tanpa membuat transaksi ganda
 
@@ -141,13 +161,14 @@ gagal dibuat. Key yang sama dengan body berbeda menghasilkan
 
 Retry mengembalikan transaksi semula dengan status terbaru dan tenggat semula;
 tidak memperpanjang waktu pembayaran. Untuk percobaan baru setelah hasil akhir
-`expired`, gunakan key baru. `reference_id` boleh tetap ID pesanan yang sama.
+`expire`, gunakan key dan `order_id` percobaan baru. `reference_id` boleh tetap
+ID pesanan bisnis yang sama. Jangan mengarang order ID untuk snapshot historis.
 
 ## 3. Tampilkan pembayaran
 
 ### Pilihan A — Halaman pembayaran Atlas
 
-Setelah menyimpan respons, backend mengembalikan `payment_url` kepada frontend,
+Setelah menyimpan respons, backend mengembalikan `redirect_url` kepada frontend,
 lalu frontend mengarahkan pembayar ke URL tersebut. Gunakan URL dari respons apa
 adanya. Atlas menangani gambar QRIS, total, countdown, dan pembaruan status.
 
@@ -175,6 +196,7 @@ untuk percobaan tersebut. Jangan mengganti body pada key yang sudah dipakai mode
 
 ```json
 {
+  "order_id": "ORDER-123-attempt-1",
   "merchant_code": "toko-saya",
   "amount": 25000,
   "mode": "qris_payload",
@@ -183,12 +205,12 @@ untuk percobaan tersebut. Jangan mengganti body pada key yang sudah dipakai mode
 }
 ```
 
-Respons menyertakan `data.qris_payload`, yaitu **teks QRIS, bukan URL gambar**.
+Respons menyertakan `qr_string`, yaitu **teks QRIS, bukan URL gambar**.
 Encode teks tersebut apa adanya memakai pembuat QR di aplikasi Anda; jangan
 mengubah nominal atau isi payload. Tampilkan QR berkontras tinggi dengan ruang
-putih di sekelilingnya, nama Merchant, `total`, status, dan sisa waktu.
+putih di sekelilingnya, nama Merchant, `gross_amount`, status, dan sisa waktu.
 
-Tampilkan QR **hanya jika status `pending` dan waktu belum mencapai `expires_at`**.
+Tampilkan QR **hanya jika `atlas.status=pending` dan waktu belum mencapai `atlas.expires_at`**.
 Sembunyikan tepat pada tenggat, termasuk ketika request status gagal atau respons
 terakhir masih `pending`. API privat menyimpan payload historis setelah expired;
 payload yang masih ada bukan izin untuk tetap menampilkannya.
@@ -206,16 +228,17 @@ curl "$ATLAS_BASE_URL/api/v1/transactions/TRANSACTION_ID" \
   --header "Authorization: Bearer $ATLAS_API_KEY"
 ```
 
-Respons berbentuk `{"data": {...}}` dengan snapshot transaksi dan status terbaru.
+Respons transaksi datar, seperti create, dengan `status_code="200"` dan status terbaru.
+Pencarian tepat juga tersedia pada `GET /api/v1/orders/ORDER-123-attempt-1/status`.
 Pembacaan ini tidak memicu pengecekan langsung ke provider; Atlas melakukan
 pengecekan pembayaran di background.
 
-| Status | Perlakuan di aplikasi |
+| `transaction_status` / `atlas.status` | Perlakuan di aplikasi |
 | --- | --- |
-| `pending` | Menunggu pembayaran. Tampilkan QR hanya sebelum `expires_at`. |
-| `verifying` | Waktu membayar sudah habis; Atlas menyelesaikan pengecekan pembayaran tepat waktu. Sembunyikan QR dan tunggu hasil. |
-| `success` | Final. Pembayaran terkonfirmasi; pesanan boleh dipenuhi setelah validasi hubungan dan nominal. |
-| `expired` | Final. Pembayaran tidak terkonfirmasi dalam jendela Atlas; jangan memenuhi pesanan otomatis. |
+| pending / pending | Menunggu pembayaran. Tampilkan QR hanya sebelum `atlas.expires_at`. |
+| pending / verifying | Waktu membayar habis. Sembunyikan QR dan tunggu hasil. |
+| settlement / success | Final. Pesanan boleh dipenuhi setelah validasi hubungan dan nominal. |
+| expire / expired | Final tidak terkonfirmasi, jangan memenuhi pesanan otomatis. |
 
 Status dapat langsung berubah dari `pending` ke `success`. Jangan mensyaratkan
 event `verifying` lebih dulu. Jendela pengecekan saat ini dua menit setelah
@@ -227,7 +250,8 @@ provider setelah tenggat; laporan pembayaran terlambat memerlukan penanganan
 terpisah dan tidak mengubah status final transaksi Atlas.
 
 Sebelum melunasi pesanan, cocokkan data terverifikasi dengan catatan backend:
-`id`, `kind=payment`, `merchant_code`, `reference_id`, `amount`, dan `total`
+`transaction_id`, `order_id`, `atlas.kind=payment`, `atlas.merchant_code`,
+`atlas.reference_id`, `atlas.principal_amount`, dan `gross_amount`
 percobaan tersebut. Pastikan pesanan memang milik pelanggan yang mengaksesnya.
 ID transaksi valid saja belum membuktikan pembayaran untuk pesanan yang sedang
 dibuka.
@@ -246,16 +270,18 @@ dan `payment.expired`. Contoh body berikut **dipersingkat**:
 {
   "id": "EVENT_ID",
   "type": "payment.success",
-  "contract_version": 1,
+  "contract_version": 2,
   "occurred_at": "2026-11-16T10:02:00Z",
-  "payment": {
-    "id": "TRANSACTION_ID",
+  "transaction_id": "TRANSACTION_ID",
+  "order_id": "ORDER-123-attempt-1",
+  "transaction_status": "settlement",
+  "gross_amount": "25123.00",
+  "atlas": {
     "kind": "payment",
     "merchant_code": "toko-saya",
     "reference_id": "ORDER-123",
-    "amount": 25000,
+    "principal_amount": 25000,
     "unique_code": 123,
-    "total": 25123,
     "status": "success",
     "status_version": 2
   }
@@ -264,6 +290,9 @@ dan `payment.expired`. Contoh body berikut **dipersingkat**:
 
 Body sebenarnya memuat snapshot privat pembayaran, termasuk metadata jika ada.
 Jangan meneruskan seluruh event ke browser.
+Replay event sebelum perubahan tetap memakai skema 1/envelope `payment`, byte
+asli tidak ditulis ulang. Bila memproses histori tersebut, dukung skema 1 dan 2
+secara eksplisit; lihat [panduan webhook](webhooks.md).
 
 ### Verifikasi signature sebelum memproses event
 
@@ -289,8 +318,8 @@ tolak jika digest berbeda, gunakan perbandingan constant-time
 
 event = JSON_PARSE(raw_body_bytes)
 pastikan event.id == header X-Atlas-Event-Id
-pastikan event.contract_version == 1
-pastikan event.type sesuai payment.status dan kontrak yang didukung
+pastikan event.contract_version == 2 untuk event baru
+pastikan event.type sesuai atlas.status dan kontrak yang didukung
 ```
 
 `||` berarti penggabungan byte. Secret dipakai sebagai teks UTF-8, **tidak**
@@ -310,7 +339,7 @@ Pengiriman bisa berulang dan tidak dijamin berurutan. Setelah signature valid:
 2. Cocokkan pembayaran dengan pesanan seperti pada bagian 4. Webhook dapat tiba
    sebelum respons pembuatan berhasil disimpan. Simpan event yang belum terhubung
    untuk direkonsiliasi; jangan menghilangkannya dengan menganggapnya selesai.
-3. Terapkan perubahan hanya jika `payment.status_version` lebih besar daripada
+3. Terapkan perubahan hanya jika `atlas.status_version` lebih besar daripada
    versi yang tersimpan. Event `pending` terlambat tidak boleh menimpa `success`.
 4. Untuk `success`, tandai pesanan lunas dan catat pekerjaan pemenuhan secara
    atomik. Deduplikasi juga **pada tingkat pesanan**, karena dua percobaan berbeda
@@ -347,7 +376,8 @@ curl --get "$ATLAS_BASE_URL/api/v1/transactions" \
   --data-urlencode 'limit=25'
 ```
 
-Responsnya `{"data":{"items":[...],"next_cursor":"..."}}`. Referensi dicocokkan
+Responsnya `{"status_code":"200","status_message":"…","items":[...],"next_cursor":"..."}`.
+Item memakai representasi datar yang sama. Referensi dicocokkan
 persis dan peka huruf besar/kecil; beberapa percobaan dapat dikembalikan. Untuk
 halaman berikutnya, kirim `cursor` berisi `next_cursor` tanpa diubah dengan filter
 yang sama, sampai cursor kosong. Jangan menganggap item terbaru selalu satu-satunya
@@ -357,17 +387,17 @@ Error API berbentuk:
 
 ```json
 {
-  "error": {
-    "code": "insufficient_credit",
-    "message": "Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini.",
-    "request_id": "REQUEST_ID"
-  }
+  "status_code": "409",
+  "status_message": "Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini.",
+  "error_messages": ["Saldo Kredit tidak cukup untuk biaya layanan pembayaran ini."],
+  "request_id": "REQUEST_ID",
+  "atlas": {"error_code": "insufficient_credit", "fields": null}
 }
 ```
 
 | HTTP / kode | Tindakan aplikasi |
 | --- | --- |
-| `400 validation_error` | Perbaiki input; `error.fields` dapat berisi rincian field. |
+| `400 validation_error` | Perbaiki input; `atlas.fields` dapat berisi rincian field. |
 | `401 unauthenticated` | Periksa API key backend; jangan meminta pembayar login ke Atlas. |
 | `403 account_frozen`, `email_unverified`, `onboarding_incomplete`, `payments_blocked` | Tampilkan pembayaran belum tersedia; masalah akses/kesiapan akun perlu diselesaikan pengelola integrasi. |
 | `404 not_found` | Periksa ID/kode dan kepemilikan. ID asing dan tidak ditemukan menghasilkan respons yang sama. |
@@ -375,6 +405,7 @@ Error API berbentuk:
 | `409 merchant_not_ready` | Merchant belum dapat digunakan; beri tahu pengelola integrasi. |
 | `409 amount_unavailable` | Total yang dapat dialokasikan tidak tersedia; coba lagi kemudian tanpa mengubah harga pesanan secara diam-diam. |
 | `409 idempotency_conflict` | Key sudah dipakai untuk body berbeda; periksa percobaan tersimpan sebelum membuat percobaan baru. |
+| `409 order_id_conflict` | Order percobaan sudah digunakan; retry dengan key/body semula, bukan membuat pembayaran kedua. |
 | `503 database_unavailable` / gangguan jaringan | Retry dengan jeda; untuk pembuatan, pertahankan key dan body. Jangan menyimpulkan pembayaran gagal atau sukses. |
 
 Catat `request_id` untuk penelusuran masalah. Untuk kebutuhan backend tambahan,

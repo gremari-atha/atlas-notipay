@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { formatDateTime } from "@/lib/date-format"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -8,7 +9,9 @@ import { Input } from "@/components/ui/input"
 import { CreditGrantFields } from "@/components/credit-grant-fields"
 import { grantRequest, type Grant, type GrantInput, type UserDetail, type UserPage } from "@/lib/admin-credit-grant"
 import { AuthError } from "@/lib/session"
-import { adminReturnTo } from "@/lib/admin-operations"
+import { adminReturnTo, userLink } from "@/lib/admin-operations"
+import { AdminDisclosure } from "@/components/admin-disclosure"
+import { RecordTable } from "@/components/record-table"
 
 const storageKey = "atlas-admin-credit-grant-intent"
 type Draft = { key: string; input: GrantInput; email: string; resultID?: string }
@@ -132,26 +135,23 @@ export function AdminCreditGrants({ initialUserID = "", returnTo = "" }: { initi
     {pending && <p role="status">Memuat atau memproses tindakan…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Tindakan belum dipastikan</AlertTitle><AlertDescription>{error.message}{error.code === "admin_unauthorized" && <a href="/admin/masuk" className="underline">Masuk Admin kembali, lalu buka Pemberian Kredit untuk memulihkan.</a>}</AlertDescription></Alert>}
     {page && !detail && !draft && <section aria-label="Hasil pencarian" className="flex flex-col gap-4">
-      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Pengguna tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau gunakan ID Pengguna yang tepat.</EmptyDescription></EmptyHeader></Empty> : <ul className="flex flex-col gap-3">{page.items.map(user => <li key={user.id}><Card>
-        <CardHeader><CardTitle><span className="break-all">{user.email}</span></CardTitle></CardHeader>
-        <CardContent><p>{number(user.balance_exact)} Kredit · {user.email_verified ? "Terverifikasi" : "Belum verifikasi"}</p></CardContent>
-        <CardFooter><Button variant="outline" aria-label={`Pilih ${user.email}`} disabled={locked} onClick={() => void select(user.id)}>Pilih Pengguna</Button></CardFooter>
-      </Card></li>)}</ul>}
+      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Pengguna tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau gunakan ID Pengguna yang tepat.</EmptyDescription></EmptyHeader></Empty> : <RecordTable label="Pilih penerima Kredit" columns={["Pengguna", "Saldo Kredit", "Verifikasi", "Aksi"]} rows={page.items.map(user => ({ id: user.id, cells: [user.email, `${number(user.balance_exact)} Kredit`, user.email_verified ? "Terverifikasi" : "Belum verifikasi", <Button variant="outline" aria-label={`Pilih ${user.email}`} disabled={locked} onClick={() => void select(user.id)}>Pilih Pengguna</Button>] }))} />}
       {page.next_cursor && <Button variant="outline" disabled={locked} onClick={() => void search(page.next_cursor)}>Muat Pengguna berikutnya</Button>}
     </section>}
     {(detail || draft) && <Card>
       <CardHeader><CardTitle>Penerima: <span className="break-all">{draft?.email ?? detail!.user.email}</span></CardTitle><CardDescription>Pemberian Admin menambah Kredit layanan penerima.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-5">
         {detail && <>
-          <details><summary className="cursor-pointer underline">Identitas penerima</summary><p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p></details>
+          <AdminDisclosure title="Identitas penerima"><p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p></AdminDisclosure>
           <p>Saldo saat diperiksa: <strong data-testid="recipient-balance">{number(detail.credits.balance_exact)} Kredit</strong></p>
           <p>{detail.user.email_verified ? "Email terverifikasi" : "Email belum terverifikasi"} · {detail.user.onboarding_complete ? "Onboarding selesai" : "Onboarding belum selesai"} · {detail.user.payments_blocked ? "Transaksi diblokir" : "Transaksi tidak diblokir"} · {detail.user.access_frozen ? "Akses dibekukan" : "Akses aktif"}</p>
-          <details><summary>Riwayat Kredit (hingga 100 terbaru)</summary><ul data-testid="recipient-history" className="flex flex-col gap-2">{detail.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {number(entry.delta)} Kredit · saldo sesudah {number(entry.balance_after_exact)} · {new Date(entry.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</li>)}</ul></details>
+          <AdminDisclosure title="Riwayat Kredit (hingga 100 terbaru)"><ul data-testid="recipient-history" className="flex flex-col gap-2">{detail.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {number(entry.delta)} Kredit · saldo sesudah {number(entry.balance_after_exact)} · {formatDateTime(entry.created_at)}</li>)}</ul></AdminDisclosure>
         </>}
         {draft && !result && <p role="status">Intent dipertahankan. Ulangi dengan input dan key yang sama; jangan membuat operasi baru sebelum hasil dipastikan.</p>}
-        <form id="credit-grant-form" onSubmit={submit} noValidate autoComplete="off"><CreditGrantFields prefix="grant" values={values} onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))} locked={locked} error={error} /></form>
+        {!result && <p>Ringkasan tindakan: +{values.amount || "0"} Kredit kepada <span className="break-all">{draft?.email ?? detail!.user.email}</span>. {values.title || values.body ? "Dengan pesan inbox; judul dan isi wajib diisi bersama." : "Tanpa pesan inbox."} Alasan internal tidak dikirim.</p>}
+        {!result && <form id="credit-grant-form" onSubmit={submit} noValidate autoComplete="off"><CreditGrantFields prefix="grant" values={values} onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))} locked={locked} error={error} /></form>}
       </CardContent>
-      <CardFooter className="flex flex-wrap gap-3"><Button type="submit" form="credit-grant-form" disabled={!restored || pending || !!result}>Berikan Kredit</Button><Button variant="outline" disabled={locked} onClick={() => { setDetail(null); setValues(emptyValues) }}>Ganti penerima</Button></CardFooter>
+      {!result && <CardFooter className="flex flex-wrap gap-3"><Button type="submit" form="credit-grant-form" disabled={!restored || pending}>Berikan Kredit</Button><Button variant="outline" disabled={locked} onClick={() => { setDetail(null); setValues(emptyValues) }}>Ganti penerima</Button></CardFooter>}
     </Card>}
     {result && <Card data-testid="grant-result" role="status">
       <CardHeader><CardTitle>Pemberian berhasil</CardTitle><CardDescription>Hasil tersimpan, termasuk setelah retry. Saldo ini adalah saldo sesudah posting, bukan janji saldo terkini.</CardDescription></CardHeader>
@@ -162,7 +162,7 @@ export function AdminCreditGrants({ initialUserID = "", returnTo = "" }: { initi
         <p>Alasan internal: {result.reason}</p>
         {result.title ? <><p>Pesan dikirim ke inbox setelah saldo bertambah.</p><p className="break-words">{result.title}</p><p className="whitespace-pre-wrap break-words">{result.body}</p></> : <p>Tanpa pesan; tidak ada notifikasi pemberian.</p>}
       </CardContent>
-      <CardFooter><Button variant="outline" onClick={() => void newGrant()}>Pemberian baru</Button></CardFooter>
+      <CardFooter className="flex flex-wrap gap-3"><Button variant="outline" onClick={() => void newGrant()}>Pemberian baru</Button><a href={returnTo ? adminReturnTo(returnTo) : userLink(result.user_id)} className="underline">Periksa Pengguna setelah pemberian</a></CardFooter>
     </Card>}
   </>
 }

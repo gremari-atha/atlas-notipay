@@ -75,6 +75,9 @@ func transition(ctx context.Context, tx pgx.Tx, p *Payment, status string, at ti
 		return err
 	}
 	p.Status, p.StatusVersion = status, p.StatusVersion+1
+	if status == "success" {
+		p.SettledAt = &at
+	}
 	if _, err := tx.Exec(ctx, `UPDATE payments SET status=$2,status_version=$3 WHERE id=$1`, p.ID, p.Status, p.StatusVersion); err != nil {
 		return err
 	}

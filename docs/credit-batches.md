@@ -1,5 +1,15 @@
 # Pemberian Kredit massal (tiket 21)
 
+## Tampilan UX Desember 2026
+
+Sebelum **Mulai batch**, UI menyebut lingkup penerima dan jumlah per penerima.
+Untuk semua akun terverifikasi, jumlah final menunggu snapshot selesai, bukan
+perkiraan dari hasil pencarian. Jumlah/alasan internal terpisah dari pesan inbox.
+Progres tetap primer; hasil per penerima dan riwayat batch tersedia dalam dialog
+tabel responsif. Memilih batch tersimpan menutup dialog dan membuka progresnya.
+Kontrak snapshot/worker/key berikut tidak berubah. Bukti terkini:
+[catatan UX](dashboard-merchant-contextual.md).
+
 Admin → **Pemberian Kredit massal** (`/admin/kredit-massal`) mencari dan
 menambahkan beberapa Pengguna, atau memilih **Semua terverifikasi**. Jumlah,
 alasan internal wajib, serta pasangan judul/isi opsional mengikuti

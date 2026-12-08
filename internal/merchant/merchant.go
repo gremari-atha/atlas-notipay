@@ -12,12 +12,14 @@ import (
 
 	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/provider"
+	"atlas-notipay/internal/providersession"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Service struct {
-	pool    *pgxpool.Pool
-	secrets cipher.AEAD
+	pool     *pgxpool.Pool
+	secrets  cipher.AEAD
+	authHTTP providersession.HTTP
 }
 
 // An absent key disables secret writes, never falls back to plaintext. Existing
@@ -85,6 +87,9 @@ type Connection struct {
 	DiagnosticExpiresAt  *time.Time           `json:"diagnostic_expires_at"`
 	MerchantCodes        []string             `json:"merchant_codes,omitempty"`
 	CredentialIncident   *CredentialIncident  `json:"credential_incident"`
+	AuthState            string               `json:"auth_state,omitempty"`
+	SourceMerchantID     string               `json:"source_merchant_id,omitempty"`
+	SourceStoreID        string               `json:"source_store_id,omitempty"`
 }
 
 type CredentialIncident struct {
@@ -112,9 +117,6 @@ type Merchant struct {
 
 func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, input Input) (Merchant, error) {
 	var m Merchant
-	if input.ConnectionID != "" {
-		return m, &identity.Error{Status: 400, Code: "validation_error", Message: "Merchant pertama memerlukan koneksi baru.", Fields: map[string]string{"connection_id": "Selesaikan onboarding dengan token koneksi baru."}}
-	}
 	if err := identity.RequireVerified(user); err != nil {
 		return m, err
 	}

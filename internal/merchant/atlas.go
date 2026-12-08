@@ -32,6 +32,9 @@ func (s *Service) ReadAtlas(ctx context.Context) (*Merchant, error) {
 		return nil, err
 	}
 	m.ConfigurationReady = m.Connection.Status != "credentials_rejected"
+	if err = s.ConnectionAuth(ctx, &m.Connection); err != nil {
+		return nil, err
+	}
 	if !m.ConfigurationReady {
 		m.UnreadyReason = "credentials_rejected"
 	}
@@ -105,11 +108,21 @@ func (s *Service) SaveAtlas(ctx context.Context, tx pgx.Tx, input AtlasInput, at
 			}
 			return err
 		}
+		var actual string
+		if err := tx.QueryRow(ctx, `SELECT provider FROM provider_connections WHERE id=$1`, input.ConnectionID).Scan(&actual); err != nil {
+			return err
+		}
+		if actual != input.Provider {
+			return &identity.Error{Status: 400, Code: "validation_error", Message: "Provider tidak sesuai Koneksi provider yang dipilih."}
+		}
 		if input.ProviderToken != "" {
+			if input.Provider != "shopeepay" {
+				return &identity.Error{Status: 400, Code: "validation_error", Message: "Gunakan alur sesi GoPay untuk menghubungkan ulang."}
+			}
 			if !input.SameAccountConfirmed {
 				return &identity.Error{Status: 400, Code: "validation_error", Message: "Konfirmasikan token berasal dari akun provider yang sama.", Fields: map[string]string{"same_account_confirmed": "Akun berbeda memerlukan koneksi baru."}}
 			}
-			if _, err := tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$2,credential_version=credential_version+1,status='untested' WHERE id=$1`, input.ConnectionID, s.seal(input.ProviderToken, "provider_token//"+input.ConnectionID)); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$2,credential_version=credential_version+1,status='untested',auth_state='legacy',provider_account_id='',provider_merchant_id='',provider_store_id='',refresh_lease_until=NULL,refresh_pending_validation=false WHERE id=$1`, input.ConnectionID, s.seal(input.ProviderToken, "provider_token//"+input.ConnectionID)); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE connection_jobs SET due_at=$2,lease_until=NULL,generation=generation+1,attempts=0 WHERE connection_id=$1`, input.ConnectionID, at); err != nil {

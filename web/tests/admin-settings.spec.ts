@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { captureUX } from "./ux-evidence"
 
 test.use({ trace: "off" })
 
 test("Admin edits precise global settings and the public tariff refreshes without changing old forms", async ({ page, browser }, info) => {
+  test.setTimeout(120000)
   test.skip(!process.env.TEST_GRANT_ADMIN_SESSION, "Requires disposable Admin session")
   const origin = process.env.TEST_ORIGIN!
   const visitorContext = await browser.newContext()
@@ -55,6 +57,7 @@ test("Admin edits precise global settings and the public tariff refreshes withou
     await page.setViewportSize({ width: 390, height: 844 })
     expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])
     await page.screenshot({ path: info.outputPath("admin-settings-mobile.png"), fullPage: true })
+    await captureUX(page, "pengaturan")
     await page.getByLabel("Tarif biaya layanan (%)", { exact: true }).fill("0")
     await page.getByLabel("Alasan perubahan", { exact: true }).fill("Tarif nol")
     // A committed change with a lost response is resolved by reloading, never
@@ -73,9 +76,11 @@ test("Admin edits precise global settings and the public tariff refreshes withou
     await visitor.reload()
     await expect(visitor.getByTestId("current-tariff")).toHaveText("0%")
     await page.goto("/admin/audit")
+    await page.getByRole("button", { name: "Filter audit lanjutan", exact: true }).click()
     await page.getByLabel("Tindakan (kode tepat)", { exact: true }).fill("global_settings_updated")
     await page.getByRole("button", { name: "Terapkan filter daftar audit", exact: true }).click()
-    await expect(page.getByRole("region", { name: "Daftar audit", exact: true })).toContainText("Tarif nol")
+    await page.getByRole("button", { name: "Kode dan alasan audit", exact: true }).first().click()
+    await expect(page.getByRole("dialog")).toContainText("Tarif nol")
   } finally {
     const current = (await (await page.request.get("/api/v1/admin/settings")).json()).data
     const restored = await page.request.put("/api/v1/admin/settings", { headers: { Origin: origin }, data: { rate_percent: original.rate_percent, payment_expiry_seconds: original.payment_expiry_seconds, version: current.version, reason: "Pulihkan konfigurasi fixture browser" } })

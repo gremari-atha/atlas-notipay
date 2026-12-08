@@ -298,6 +298,9 @@ func TestEmailFailureIsRecoverableAndBonusRollsBackWithVerification(t *testing.T
 }
 
 type identityFixture struct {
+	merchants       *merchant.Service
+	accounts        *identity.Service
+	admin           *admin.Service
 	t               *testing.T
 	h               *harness
 	clock           atomic.Int64
@@ -348,11 +351,13 @@ func (f *identityFixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.merchants = merchants
 	administrator, err := admin.New(f.pool, admin.Config{Token: adminTestToken, EncryptionKey: fixtureEncryptionKey, Origin: "http://atlas.example.test", Now: func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }})
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	f.server = httptest.NewServer(httpapi.Handler(f.pool, "api", "", accounts, merchants, administrator, payment.New(f.pool, "http://atlas.example.test", func() time.Time { return time.Unix(0, f.clock.Load()).UTC() })))
+	f.accounts, f.admin = accounts, administrator
 }
 
 func (f *identityFixture) restart() {
@@ -417,6 +422,9 @@ func (c *identityClient) call(method, path, body string, status int) map[string]
 	}
 	if res.StatusCode != status {
 		c.t.Fatalf("%s %s: want %d got %d: %v", method, path, status, res.StatusCode, result)
+	}
+	if strings.HasPrefix(path, "/api/v1/transactions") {
+		result = fixtureIntegrationProjection(c.t, result)
 	}
 	return result
 }

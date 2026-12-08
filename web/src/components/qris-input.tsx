@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { decodeQRISImage } from "@/lib/qris-image"
+import { ContextPanel } from "@/components/context-panel"
 
 export function QRISInput({ initialValue = "", disabled = false, fieldError, onBlockedChange }: {
   initialValue?: string; disabled?: boolean; fieldError?: string; onBlockedChange: (blocked: boolean) => void
@@ -51,7 +52,7 @@ export function QRISInput({ initialValue = "", disabled = false, fieldError, onB
     <Field data-disabled={disabled} data-invalid={!!imageError}>
       <FieldLabel htmlFor={`${id}-image`}>Gambar QRIS</FieldLabel>
       <Input ref={fileInput} id={`${id}-image`} type="file" accept="image/png,image/jpeg" disabled={disabled} aria-invalid={!!imageError} aria-describedby={`${id}-image-help${imageError ? ` ${id}-image-error` : ""}`} onChange={event => void selectImage(event.target.files?.[0])} />
-      <FieldDescription id={`${id}-image-help`}>PNG/JPEG statis, maksimal 5 MiB, 8.192 piksel per sisi dan 16 megapiksel. Gambar didekode lokal, tidak dikirim atau disimpan. Pilih gambar baru atau gunakan teks untuk membatalkan.</FieldDescription>
+      <FieldDescription id={`${id}-image-help`}>PNG/JPEG, maksimal 5 MiB. Gambar diproses lokal, tidak diunggah.</FieldDescription>
       {loading && <p role="status">Membaca gambar QRIS…</p>}
       {imageError && <FieldError id={`${id}-image-error`}>{imageError}</FieldError>}
     </Field>
@@ -79,8 +80,9 @@ export function QRISInput({ initialValue = "", disabled = false, fieldError, onB
       <Textarea id={`${id}-payload`} name="qris_payload" required rows={4} maxLength={4096} spellCheck={false} disabled={disabled} value={payload} aria-invalid={!!fieldError} aria-describedby={`${id}-payload-help${fieldError ? ` ${id}-payload-error` : ""}`} onChange={event => {
         useText(); setPayload(event.target.value)
       }} />
-      <FieldDescription id={`${id}-payload-help`}>Periksa hasil dekode atau tempel teks asli lengkap termasuk CRC. Hanya QRIS statis Indonesia dalam IDR; validasi TLV/CRC dilakukan server saat menyimpan. Mengedit teks membatalkan dekode gambar.</FieldDescription>
+      <FieldDescription id={`${id}-payload-help`}>Tempel teks asli lengkap termasuk CRC. QRIS divalidasi server saat menyimpan.</FieldDescription>
       {fieldError && <FieldError id={`${id}-payload-error`}>{fieldError}</FieldError>}
     </Field>
+    <ContextPanel title="Bantuan QRIS"><p>Gunakan QRIS statis Indonesia dalam IDR. Gambar PNG/JPEG maksimal 5 MiB, 8.192 piksel per sisi dan 16 megapiksel. Gambar didekode lokal, tidak dikirim atau disimpan.</p><p>Pilih gambar baru atau gunakan teks untuk membatalkan pembacaan. Mengedit teks juga membatalkan dekode gambar. Bila beberapa QR ditemukan, pilih dan konfirmasi satu kandidat.</p><p>Periksa seluruh payload termasuk CRC. Validasi TLV/CRC dilakukan server saat menyimpan; hasil dekode bukan verifikasi kepemilikan QRIS.</p></ContextPanel>
   </FieldGroup>
 }

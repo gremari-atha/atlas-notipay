@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { captureUX } from "./ux-evidence"
 
 test.use({ trace: "off" })
 
 // Run after the individual journeys: the all-verified action intentionally
 // changes every existing account, including shared fixtures from other files.
 test("Admin selects several recipients, recovers lost submission, and inspects persistent bulk results", async ({ page, browser, request }, info) => {
-  test.setTimeout(60000)
+  test.setTimeout(120000)
   test.skip(!process.env.TEST_GRANT_ADMIN_SESSION, "Requires disposable Admin stack")
   const origin = process.env.TEST_ORIGIN!
   const contexts = await Promise.all([browser.newContext(), browser.newContext()])
@@ -27,6 +28,7 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await expect(page.getByText("Belum ada batch", { exact: true })).not.toBeVisible()
     await page.getByRole("button", { name: "Riwayat batch tersimpan", exact: true }).click()
     if (process.env.TEST_STAGE === "initial") await expect(page.getByText("Belum ada batch", { exact: true })).toBeVisible()
+    await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
     for (const email of emails) {
       await page.getByLabel("Cari Pengguna", { exact: true }).fill(email)
       await page.getByRole("button", { name: "Cari", exact: true }).click()
@@ -35,8 +37,7 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await expect(page.getByTestId("batch-selected")).toContainText("2 penerima")
     await page.getByLabel("Jumlah Kredit", { exact: true }).fill("200")
     await page.getByLabel("Alasan internal", { exact: true }).fill("Alasan batch privat")
-    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).not.toBeVisible()
-    await page.getByRole("button", { name: "Pesan untuk penerima (opsional)", exact: true }).click()
+    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).toBeVisible()
     await page.getByLabel("Judul pesan (opsional)", { exact: true }).fill("Bonus <img src=x>")
     await page.getByRole("button", { name: "Mulai batch", exact: true }).click()
     await expect(page.getByRole("alert").filter({ hasText: "Tindakan belum dipastikan" })).toContainText("judul dan isi")
@@ -74,6 +75,7 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await page.setViewportSize({ width: 390, height: 844 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: info.outputPath("bulk-grant-mobile.png"), fullPage: true })
+    await captureUX(page, "batch-hasil")
 
     // Same form supports an unbounded verified audience and no message.
     await page.getByRole("button", { name: "Batch baru", exact: true }).click()
@@ -85,11 +87,14 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     // A database-boundary fixture pauses a later snapshot chunk. User ID order
     // differs from verification sequence, so cursors must not be retained yet.
     await expect(page.getByRole("button", { name: "Penerima berikutnya", exact: true })).toBeDisabled()
+    await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
     await expect(page.getByTestId("batch-progress")).toContainText("Batch selesai", { timeout: 30000 })
     await expect(page.getByTestId("batch-progress")).toContainText("Tanpa pesan")
-    await expect(page.getByTestId("batch-results").locator("li")).toHaveCount(50)
+    await page.getByRole("button", { name: "Hasil per penerima", exact: true }).click()
+    await expect(page.getByTestId("batch-results").locator("tbody tr")).toHaveCount(50)
     await page.getByRole("button", { name: "Penerima berikutnya", exact: true }).click()
-    await expect.poll(() => page.getByTestId("batch-results").locator("li").count()).toBeGreaterThan(50)
+    await expect.poll(() => page.getByTestId("batch-results").locator("tbody tr").count()).toBeGreaterThan(50)
+    await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
     const allID = await page.getByTestId("batch-id").innerText()
     await page.getByRole("button", { name: "Batch baru", exact: true }).click()
     await page.getByRole("button", { name: "Riwayat batch tersimpan", exact: true }).click()
@@ -106,7 +111,8 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     }
     await page.getByRole("button", { name: "Batch baru", exact: true }).click()
     const history = page.getByRole("region", { name: "Riwayat batch", exact: true })
-    await expect(history.locator("li")).toHaveCount(50)
+    await page.getByRole("button", { name: "Riwayat batch tersimpan", exact: true }).click()
+    await expect(history.locator("tbody tr")).toHaveCount(50)
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     let historyRequests = 0
@@ -119,9 +125,9 @@ test("Admin selects several recipients, recovers lost submission, and inspects p
     await expect(next).toBeDisabled()
     await expect(history.getByText("Memuat riwayat batch…", { exact: true })).toBeVisible()
     release()
-    await expect.poll(() => history.locator("li").count()).toBeGreaterThan(50)
+    await expect.poll(() => history.locator("tbody tr").count()).toBeGreaterThan(50)
     expect(historyRequests).toBe(1)
-    const labels = await history.locator("li button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))
+    const labels = await history.locator("tbody button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label")))
     expect(new Set(labels).size).toBe(labels.length)
   } finally { await Promise.all(contexts.map(context => context.close())) }
 })

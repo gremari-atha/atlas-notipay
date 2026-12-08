@@ -39,11 +39,13 @@ import { Route as AdminPengaturanRouteImport } from './routes/admin_.pengaturan'
 import { Route as AdminPenggunaRouteImport } from './routes/admin_.pengguna'
 import { Route as AdminPenyesuaianKreditRouteImport } from './routes/admin_.penyesuaian-kredit'
 import { Route as AdminTransaksiRouteImport } from './routes/admin_.transaksi'
+import { Route as MerchantBaruRouteImport } from './routes/merchant_.baru'
 import { Route as PayTokenRouteImport } from './routes/pay.$token'
 import { Route as TransaksiIndexRouteImport } from './routes/transaksi.index'
 import { Route as TransaksiIdRouteImport } from './routes/transaksi.$id'
 import { Route as TransaksiBaruRouteImport } from './routes/transaksi.baru'
 import { Route as AdminTransaksiIdRouteImport } from './routes/admin_.transaksi_.$id'
+import { Route as MerchantIdEditRouteImport } from './routes/merchant_.$id.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -195,6 +197,11 @@ const AdminTransaksiRoute = AdminTransaksiRouteImport.update({
   path: '/admin/transaksi',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MerchantBaruRoute = MerchantBaruRouteImport.update({
+  id: '/merchant_/baru',
+  path: '/merchant/baru',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PayTokenRoute = PayTokenRouteImport.update({
   id: '/pay/$token',
   path: '/pay/$token',
@@ -218,6 +225,11 @@ const TransaksiBaruRoute = TransaksiBaruRouteImport.update({
 const AdminTransaksiIdRoute = AdminTransaksiIdRouteImport.update({
   id: '/admin_/transaksi_/$id',
   path: '/admin/transaksi/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MerchantIdEditRoute = MerchantIdEditRouteImport.update({
+  id: '/merchant_/$id/edit',
+  path: '/merchant/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -252,11 +264,13 @@ export interface FileRoutesByFullPath {
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/admin/transaksi': typeof AdminTransaksiRoute
+  '/merchant/baru': typeof MerchantBaruRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi/': typeof TransaksiIndexRoute
   '/admin/transaksi/$id': typeof AdminTransaksiIdRoute
+  '/merchant/$id/edit': typeof MerchantIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -289,11 +303,13 @@ export interface FileRoutesByTo {
   '/admin/pengguna': typeof AdminPenggunaRoute
   '/admin/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/admin/transaksi': typeof AdminTransaksiRoute
+  '/merchant/baru': typeof MerchantBaruRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi': typeof TransaksiIndexRoute
   '/admin/transaksi/$id': typeof AdminTransaksiIdRoute
+  '/merchant/$id/edit': typeof MerchantIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -327,11 +343,13 @@ export interface FileRoutesById {
   '/admin_/pengguna': typeof AdminPenggunaRoute
   '/admin_/penyesuaian-kredit': typeof AdminPenyesuaianKreditRoute
   '/admin_/transaksi': typeof AdminTransaksiRoute
+  '/merchant_/baru': typeof MerchantBaruRoute
   '/pay/$token': typeof PayTokenRoute
   '/transaksi/$id': typeof TransaksiIdRoute
   '/transaksi/baru': typeof TransaksiBaruRoute
   '/transaksi/': typeof TransaksiIndexRoute
   '/admin_/transaksi_/$id': typeof AdminTransaksiIdRoute
+  '/merchant_/$id/edit': typeof MerchantIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -366,11 +384,13 @@ export interface FileRouteTypes {
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
     | '/admin/transaksi'
+    | '/merchant/baru'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi/'
     | '/admin/transaksi/$id'
+    | '/merchant/$id/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -403,11 +423,13 @@ export interface FileRouteTypes {
     | '/admin/pengguna'
     | '/admin/penyesuaian-kredit'
     | '/admin/transaksi'
+    | '/merchant/baru'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi'
     | '/admin/transaksi/$id'
+    | '/merchant/$id/edit'
   id:
     | '__root__'
     | '/'
@@ -440,11 +462,13 @@ export interface FileRouteTypes {
     | '/admin_/pengguna'
     | '/admin_/penyesuaian-kredit'
     | '/admin_/transaksi'
+    | '/merchant_/baru'
     | '/pay/$token'
     | '/transaksi/$id'
     | '/transaksi/baru'
     | '/transaksi/'
     | '/admin_/transaksi_/$id'
+    | '/merchant_/$id/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -478,11 +502,13 @@ export interface RootRouteChildren {
   AdminPenggunaRoute: typeof AdminPenggunaRoute
   AdminPenyesuaianKreditRoute: typeof AdminPenyesuaianKreditRoute
   AdminTransaksiRoute: typeof AdminTransaksiRoute
+  MerchantBaruRoute: typeof MerchantBaruRoute
   PayTokenRoute: typeof PayTokenRoute
   TransaksiIdRoute: typeof TransaksiIdRoute
   TransaksiBaruRoute: typeof TransaksiBaruRoute
   TransaksiIndexRoute: typeof TransaksiIndexRoute
   AdminTransaksiIdRoute: typeof AdminTransaksiIdRoute
+  MerchantIdEditRoute: typeof MerchantIdEditRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -697,6 +723,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTransaksiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/merchant_/baru': {
+      id: '/merchant_/baru'
+      path: '/merchant/baru'
+      fullPath: '/merchant/baru'
+      preLoaderRoute: typeof MerchantBaruRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pay/$token': {
       id: '/pay/$token'
       path: '/pay/$token'
@@ -730,6 +763,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/transaksi/$id'
       fullPath: '/admin/transaksi/$id'
       preLoaderRoute: typeof AdminTransaksiIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/merchant_/$id/edit': {
+      id: '/merchant_/$id/edit'
+      path: '/merchant/$id/edit'
+      fullPath: '/merchant/$id/edit'
+      preLoaderRoute: typeof MerchantIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -766,11 +806,13 @@ const rootRouteChildren: RootRouteChildren = {
   AdminPenggunaRoute: AdminPenggunaRoute,
   AdminPenyesuaianKreditRoute: AdminPenyesuaianKreditRoute,
   AdminTransaksiRoute: AdminTransaksiRoute,
+  MerchantBaruRoute: MerchantBaruRoute,
   PayTokenRoute: PayTokenRoute,
   TransaksiIdRoute: TransaksiIdRoute,
   TransaksiBaruRoute: TransaksiBaruRoute,
   TransaksiIndexRoute: TransaksiIndexRoute,
   AdminTransaksiIdRoute: AdminTransaksiIdRoute,
+  MerchantIdEditRoute: MerchantIdEditRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

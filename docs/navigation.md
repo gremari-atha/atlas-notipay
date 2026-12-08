@@ -9,7 +9,7 @@
   dengan identitas Atlas, tema, dan akses Akun untuk Pengguna yang sudah masuk.
   Akun tetap dapat dibuka sebelum onboarding selesai.
 - Dashboard Pengguna: sidebar Aktivitas (Ringkasan, Transaksi, Merchant, Kredit),
-  Integrasi (Koneksi provider, API key, Webhook), dan Akun (Notifikasi, Akun).
+  Integrasi (Koneksi provider, API key, Kegagalan webhook), dan Akun (Notifikasi, Akun).
   Identitas/metode login dan logout selalu di lokasi yang sama.
   Aksi Buat pembayaran berada di Ringkasan dan Transaksi, menuju URL lama
   `/transaksi/baru`.
@@ -27,6 +27,27 @@ filter pencarian tidak menghilangkan penanda aktif. Breadcrumb disediakan shell.
 URL lama dan query filter dipertahankan. Mulai tiket 31, anchor lama
 `/dashboard#merchant` dan `#kredit` mengarah ke pusat Merchant dan Kredit;
 ledger tidak lagi disalin di Ringkasan.
+
+### Pembaruan UX — 4 Desember 2026
+
+- `/kredit` dan `/kredit#isi`: Beli Kredit; `#pembelian`: Riwayat pembelian;
+  `#riwayat`: Mutasi Kredit. Hash lama dari Ringkasan tetap diteruskan. Tab tidak
+  membuang draf nominal atau intent pembelian yang belum pasti, termasuk reload
+  pada akun yang sama. Hash tidak dikenal memakai tab Beli Kredit.
+- `/webhook-gagal` tetap URL lama, kini berjudul **Kegagalan webhook**. Halaman ini
+  berisi pengiriman gagal final, bukan semua aktivitas integrasi atau gagal bayar.
+  Detail pembayaran dapat kembali ke daftar kegagalan dengan filter sumber.
+- Filter/cursor Transaksi Pengguna dan daftar investigasi Admin tersimpan di URL;
+  Back/reload mengembalikan kontrol sesuai hasil. Operasional Admin memakai prefix
+  per kelompok. Tujuan kembali hanya path internal yang diizinkan.
+- Merchant memakai `/merchant/baru` dan `/merchant/:id/edit`, bukan editor inline.
+  Batal/simpan menjaga pencarian dan mengembalikan fokus ke detail kartu. Detail
+  baca-saja memakai dialog; arsip/secret melalui menu kartu. API key baru tetap di area secret
+  khusus meskipun form pembuatan ditutup; meninggalkan/reload memberi peringatan
+  sebelum pengakuan penyimpanan. Secret tidak dipersistenkan di browser.
+
+Catatan implementasi/bukti terkini: [dashboard kontekstual](dashboard-merchant-contextual.md). Bagian
+pengujian tiket 30 di bawah merupakan hasil historis, bukan hasil run UX ini.
 
 ## Sesi bukan flag browser
 

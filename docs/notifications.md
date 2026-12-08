@@ -1,5 +1,16 @@
 # Inbox dan insiden koneksi
 
+## Tampilan UX Desember 2026
+
+Inbox menampilkan judul/waktu WIB/status baca/tautan sumber. Isi panjang mendapat
+pratinjau 180 karakter dan **Baca pesan lengkap** melalui dialog dengan fokus keyboard;
+teks lengkap tidak dibuang. Tandai dibaca hanya mengubah pesan, bukan memulihkan
+insiden. **Kegagalan webhook** tetap di `/webhook-gagal`, menjelaskan pengiriman
+gagal final dan tautan transaksi dengan tujuan kembali internal. Perbaikan
+konfigurasi/replay tidak menghapus kegagalan historis. Marker retensi, objek
+arsip/tidak tersedia, polling dan otorisasi di bawah tetap. Bukti:
+[catatan UX](dashboard-merchant-contextual.md).
+
 ## Permukaan pengguna dan HTTP
 
 Lonceng header ada di halaman dashboard pengguna, termasuk pengelolaan dan

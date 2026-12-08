@@ -18,13 +18,13 @@ test("Pengguna keeps the same task navigation, account controls and active desti
   const nav = page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true })
   await expect(nav.getByRole("link", { name: "Ringkasan", exact: true })).toHaveAttribute("aria-current", "page")
   await nav.getByRole("link", { name: "Merchant", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Merchant", exact: true })).toBeVisible()
   await expect(nav.getByRole("link", { name: "Merchant", exact: true })).toHaveAttribute("aria-current", "page")
   await expect(page.getByRole("button", { name: "Keluar", exact: true })).toHaveCount(1)
   await expect(page.getByRole("contentinfo")).toHaveCount(0)
   await expect(page.getByRole("link", { name: "Cara kerja", exact: true })).toHaveCount(0)
   await nav.getByRole("link", { name: "Kredit", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Pembelian Kredit", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Kredit", exact: true })).toBeVisible()
   await expect(nav.getByRole("link", { name: "Kredit", exact: true })).toHaveAttribute("aria-current", "page")
   await nav.getByRole("link", { name: "Akun", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Akun Anda", exact: true })).toBeVisible()
@@ -52,7 +52,7 @@ test("Admin navigation is separate from Pengguna and old deep links keep their d
   await page.goto("/admin/pengaturan")
   await expect(page).toHaveURL(/\/admin\/masuk$/)
   await page.goto("/dashboard#kredit")
-  await expect(page.getByRole("heading", { name: "Riwayat Kredit", exact: true })).toBeInViewport()
+  await expect(page.getByRole("heading", { name: "Mutasi Kredit", exact: true })).toBeInViewport()
   await page.goto("/transaksi/baru")
   await expect(page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Transaksi", exact: true })).toHaveAttribute("aria-current", "page")
 })
@@ -60,7 +60,7 @@ test("Admin navigation is separate from Pengguna and old deep links keep their d
 test("a protected Pengguna page stops showing data after a failed session check and redirects after expiry", async ({ page }) => {
   await userSession(page)
   await page.goto("/merchant")
-  await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Merchant", exact: true })).toBeVisible()
   // A rendered SSR heading alone does not mean visibility/focus listeners have
   // hydrated. The live bell confirms the client session lifecycle is running.
   await expect(page.getByRole("link", { name: /Notifikasi: \d+ belum dibaca/ })).toBeVisible()
@@ -68,11 +68,11 @@ test("a protected Pengguna page stops showing data after a failed session check 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")))
   await expect(page.getByRole("heading", { name: "Akses akun belum tersedia", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Keluar", exact: true })).toHaveCount(1)
-  await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toHaveCount(0)
-  await expect(page).toHaveURL(/\/merchant$/)
+  await expect(page.getByRole("heading", { name: "Merchant", exact: true })).toHaveCount(0)
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/merchant")
   await page.unroute("**/api/v1/auth/me")
   await page.getByRole("link", { name: "Coba muat ulang", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Merchant", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Tema gelap", exact: true }).click()
   await expect(page.locator("html")).toHaveClass("dark")
   await page.context().clearCookies()
@@ -81,7 +81,7 @@ test("a protected Pengguna page stops showing data after a failed session check 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")))
   await expiredCheck
   await expect(page).toHaveURL(/\/masuk$/)
-  await expect(page.getByRole("heading", { name: "Kelola Merchant", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Merchant", exact: true })).toHaveCount(0)
 })
 
 test("visual evidence compares page contexts and navigation on mobile and desktop", async ({ page, request }, info) => {
@@ -127,7 +127,7 @@ test("visual evidence compares page contexts and navigation on mobile and deskto
       } else if (path === "merchant") await page.goto("/merchant")
       else {
         await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Kredit", exact: true }).click()
-        await expect(page.getByRole("heading", { name: "Pembelian Kredit", exact: true })).toBeVisible()
+        await expect(page.getByRole("heading", { name: "Kredit", exact: true })).toBeVisible()
       }
       await capture(`user-${path}-${width}`)
     }

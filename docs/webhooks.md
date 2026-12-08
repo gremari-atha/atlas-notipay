@@ -33,10 +33,16 @@ Merchant diubah, atau status transaksi sudah lebih baru. Envelope:
 {
   "id": "EVENT_ID",
   "type": "payment.success",
-  "contract_version": 1,
+  "contract_version": 2,
   "occurred_at": "2030-01-01T00:01:00Z",
-  "payment": {
-    "id": "TRANSACTION_ID",
+  "transaction_id": "TRANSACTION_ID",
+  "order_id": "ORDER-123-attempt-1",
+  "status_code": "200",
+  "transaction_status": "settlement",
+  "gross_amount": "25123.00",
+  "currency": "IDR",
+  "payment_type": "qris",
+  "atlas": {
     "status": "success",
     "status_version": 2,
     "reference_id": "order-123",
@@ -45,8 +51,10 @@ Merchant diubah, atau status transaksi sudah lebih baru. Envelope:
 }
 ```
 
-Contoh dipersingkat: `payment` juga memuat snapshot privat transaksi, nominal,
-tarif/biaya, Merchant, mode/link/payload, serta waktu pembayaran. Jangan
+Contoh dipersingkat: field transaksi datar memakai [representasi API](payment-api.md),
+sedangkan `atlas` memuat snapshot privat transaksi, nominal,
+tarif/biaya, Merchant, mode dan waktu pembayaran; link/QR berada pada field datar
+representasi transaksi. Jangan
 meneruskan seluruh event ke browser publik. `status_version` dimulai dari 1 dan
 bertambah setiap transisi aktual, bukan setiap pengiriman. Sukses langsung dari
 pending dapat berstatus version 2; tidak harus melalui verifying.
@@ -81,7 +89,7 @@ export function verifyAtlas(rawBody, headers, secret, now = Date.now()) {
   const received = Buffer.from(signature.slice(3), "hex")
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) throw new Error("signature")
   const event = JSON.parse(rawBody.toString("utf8"))
-  if (event.id !== headers["x-atlas-event-id"] || event.contract_version !== 1) throw new Error("event contract")
+  if (event.id !== headers["x-atlas-event-id"] || ![1, 2].includes(event.contract_version)) throw new Error("event contract")
   return event
 }
 ```
@@ -97,7 +105,8 @@ Sesudah signature valid:
    dengan unique constraint dan simpan efek bisnis. Request duplikat tetap
    di-acknowledge `2xx`, tanpa memproses efek dua kali.
 3. Per transaksi pembayaran, terapkan pembaruan status hanya bila
-   `status_version` lebih besar dari versi yang sudah diproses. Event lama yang
+   `atlas.status_version` (skema 2) atau `payment.status_version` (skema 1)
+   lebih besar dari versi yang sudah diproses. Event lama yang
    datang setelah sukses tidak boleh mengembalikan transaksi menjadi pending.
 4. Balas `2xx` setelah event/efek tersimpan secara durable; proses berat boleh
    memakai antrean persisten penerima sendiri. Jangan menganggap query callback
@@ -108,6 +117,13 @@ signature secret lama; koordinasikan rotasi dengan penerima, dan bila perlu
 terima secret sebelumnya secara terbatas selama transisi.
 
 ## Retry, restart, dan riwayat
+
+Event baru memakai `contract_version=2`; event lokal lama skema 1 tidak ditulis
+ulang. Replay mengirim byte historis persis, termasuk envelope `payment` skema 1.
+Penerima yang menyimpan event lama harus mendukung keduanya secara eksplisit.
+Tidak ada toggle format untuk event baru. Signature tetap Atlas HMAC, bukan
+`signature_key` atau verifier notifikasi Midtrans. `status_code="200"` pada event
+bukan bukti lunas; periksa `transaction_status="settlement"` dan hubungan pesanan.
 
 - URL tersedia saat event dicatat: satu run otomatis, upaya awal segera, tenggat
   absolut **satu jam sejak waktu kejadian event**. Tanpa URL: event tetap ada,

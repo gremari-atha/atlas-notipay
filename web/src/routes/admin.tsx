@@ -1,4 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
+import { formatDateTime } from "@/lib/date-format"
 import { AdminUnavailable } from "@/components/admin"
 import { Button } from "@/components/ui/button"
 import { readAdmin } from "@/lib/admin"
@@ -18,7 +19,7 @@ export const Route = createFileRoute("/admin")({
 })
 
 const actions: Record<string, string> = { global_settings_updated: "Pengaturan global diubah", admin_totp_initialized: "Inisialisasi TOTP", admin_totp_reset: "Pemulihan TOTP", atlas_merchant_configured: "Konfigurasi Merchant Atlas", admin_credit_granted: "Pemberian Kredit Admin", admin_credit_adjusted: "Penyesuaian Kredit", admin_credit_batch_created: "Batch Pemberian Kredit dibuat", admin_credit_batch_recipient_granted: "Penerima batch diberi Kredit" }
-const date = (value: string) => new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB"
+const date = (value: string) => formatDateTime(value, true)
 
 function Dashboard() {
   const dashboard = Route.useLoaderData()
@@ -28,7 +29,7 @@ function Dashboard() {
       <Button render={<a href="/admin/pengguna" />}>Temukan Pengguna</Button>
     </div>
     <PlatformOverview summary={dashboard.summary} />
-    <section aria-labelledby="audit-heading" className="flex flex-col gap-4">
+    <section aria-labelledby="audit-heading" className="flex flex-col gap-4 rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="audit-heading" className="font-heading text-xl font-semibold">Aktivitas terbaru</h2><a href="/admin/audit" className="underline">Lihat semua audit</a></div>
       {dashboard.audit.length === 0 ? <p>Belum ada aktivitas Admin.</p> : <ol className="flex flex-col gap-3">
         {dashboard.audit.slice(0, 3).map(event => <li key={event.id} className="flex flex-wrap justify-between gap-2 text-sm">

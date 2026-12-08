@@ -1,5 +1,14 @@
 # Blokir transaksi dan pembekuan akses akun
 
+Pada UX Desember 2026, hasil pencarian memakai tabel desktop/item berlabel mobile.
+Query/ID/cursor tetap dalam URL. Hasil pencarian tidak ditumpuk dengan detail
+akun terpilih; kembali dan browser Back memulihkan area pencarian. Detail memperlihatkan perbedaan dampak kedua
+pembatasan; dialog konfirmasi menyebut sasaran dan dampak sebelum mutasi. Batal
+tidak mengirim perubahan dan mengembalikan fokus. Retry hasil belum pasti tetap
+memakai operasi yang sama, bukan meminta konfirmasi untuk tindakan baru.
+Identitas dan riwayat dibuka dalam dialog baca-saja. Lihat
+[catatan UX](dashboard-merchant-contextual.md) untuk verifikasi terkini.
+
 Admin → **Pengguna dan pembatasan akun** (`/admin/pengguna`) mencari email/ID,
 memeriksa saldo/riwayat, lalu memilih tindakan dengan alasan internal wajib.
 Blokir dan freeze adalah state terpisah; membuka salah satunya tidak membuka yang lain.

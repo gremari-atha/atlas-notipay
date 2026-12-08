@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto"
+import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+
+test.use({ trace: "off" })
 
 test("inbox and bell share read state, repair links, real recovery and visible-tab polling", async ({ page, request }) => {
   test.setTimeout(90000)
@@ -40,6 +43,32 @@ test("inbox and bell share read state, repair links, real recovery and visible-t
   await expect(page.getByRole("heading", { name: "Kredensial provider ditolak", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Tandai dibaca", exact: true }).click()
   await expect(page.getByRole("link", { name: "Notifikasi: 0 belum dibaca", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Semua", exact: true }).click()
+  const longBody = "Pesan sintetis panjang untuk dibaca lengkap. ".repeat(12)
+  await page.route(`**${base}?**`, async route => {
+    const response = await route.fetch()
+    const body = await response.json()
+    if (body.data.items[0]) body.data.items[0].body = longBody
+    await route.fulfill({ response, json: body })
+  })
+  await page.getByRole("button", { name: "Muat ulang inbox", exact: true }).click()
+  const full = page.getByRole("button", { name: "Baca pesan lengkap", exact: true })
+  await expect(full).toBeVisible()
+  await full.focus(); await page.keyboard.press("Enter")
+  await page.clock.runFor(1000)
+  await expect(page.getByText(longBody, { exact: true })).toBeVisible()
+  if (process.env.UX_EVIDENCE_ROOT) {
+    const directory = `${process.env.UX_EVIDENCE_ROOT}/inbox`
+    mkdirSync(directory, { recursive: true })
+    for (const width of [360, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: `${directory}/pesan-${width}.png`, fullPage: true })
+    }
+  }
+  await page.unroute(`**${base}?**`)
+  await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
   await page.getByRole("button", { name: "Belum dibaca", exact: true }).click()
   await expect(page.getByText("Tidak ada notifikasi belum dibaca", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Semua", exact: true }).click()

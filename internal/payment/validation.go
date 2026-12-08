@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -17,13 +18,31 @@ import (
 // Validate the integration-only contract before entering the shared creation
 // operation. Dashboard callers may omit mode and callback for hosted checkout.
 func (s *Service) CreateIntegration(ctx context.Context, user identity.User, key string, input Input) (Payment, bool, error) {
+	if !validOrderID.MatchString(input.OrderID) {
+		// A pre-change locally bound intent may be recovered verbatim, never
+		// assigned a fabricated order ID or allowed to create a new payment.
+		var historical bool
+		if input.OrderID == "" {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM payment_intents WHERE user_id=$1 AND operation='create_payment' AND key=$2)`, user.ID, key).Scan(&historical); err != nil {
+				return Payment{}, false, err
+			}
+		}
+		if !historical {
+			return Payment{}, false, failure(400, "validation_error", "order_id wajib 1–50 huruf/angka ASCII, minus, underscore, titik atau tilde.")
+		}
+	}
 	if input.Mode == "" || (input.Mode == "payment_page" && input.CallbackURL == "") {
 		return Payment{}, false, failure(400, "validation_error", "Mode wajib diisi; payment_page memerlukan callback_url.")
 	}
 	return s.Create(ctx, user, key, input)
 }
 
+var validOrderID = regexp.MustCompile(`^[A-Za-z0-9_.~-]{1,50}$`)
+
 func (input *Input) validateAndNormalize() error {
+	if input.OrderID != "" && !validOrderID.MatchString(input.OrderID) {
+		return failure(400, "validation_error", "order_id tidak valid.")
+	}
 	if input.Mode != "payment_page" && input.Mode != "qris_payload" {
 		return failure(400, "validation_error", "Mode harus payment_page atau qris_payload.")
 	}

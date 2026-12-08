@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notipay — HTTP API
-  version: 0.26.0
+  version: 0.27.0
   description: |
     Public settings, email/password and Google identity, persistent user sessions, credit bonus
     and first-Merchant onboarding with locally validated QRIS. Independent Admin
@@ -11,7 +11,11 @@ info:
     and reject Sec-Fetch-Site cross-site. No CORS is enabled. JSON bodies are bounded
     to 16 KiB (160 KiB for bulk grant submission) and reject unknown fields. Account IDs never select a different owner.
     Dashboard payment creation, public QRIS and persistent deadline processing are available.
-    The worker uses the direct ShopeePay portal HTTP adapter under ADR 0001.
+    The worker dispatches direct ShopeePay and source-derived GoPay HTTP adapters.
+    New HTTP authentication/refresh and GoPay Merchant compatibility are offline-tested,
+    not live-certified. See ADR 0002 and docs/provider-sessions.md.
+    Pre-release transaction/order endpoints use flat Midtrans-style QRIS responses,
+    not SDK/Snap/notification compatibility; dashboard/public projections are unchanged.
     The owner reported limited live Atlas-converted QRIS payments and matching on 2026-11-16;
     see docs/shopeepay-testing.md for scope and limitations. HTTP fixtures and capacity
     profiles are not live provider verification or general production certification.
@@ -598,7 +602,7 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 100 }
                 code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
                 qris_payload: { type: string, description: Complete locally valid static Indonesian IDR QRIS including CRC. }
-                provider: { const: shopeepay }
+                provider: { type: string, enum: [shopeepay, gopay] }
                 provider_token: { type: string, writeOnly: true, description: Required for a new connection; optional on update to retain the token. }
                 connection_id: { type: string, description: Platform-owned only. Omit to retain current connection. }
                 new_connection: { type: boolean, default: false }
@@ -811,12 +815,12 @@ paths:
         - { $ref: '#/components/parameters/HistoryCursor' }
         - { $ref: '#/components/parameters/HistoryLimit' }
       responses:
-        '200': { $ref: '#/components/responses/PaymentPage' }
-        '400': { $ref: '#/components/responses/AccountError' }
-        '401': { $ref: '#/components/responses/AccountError' }
-        '403': { $ref: '#/components/responses/AccountError' }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
-        '503': { $ref: '#/components/responses/AccountError' }
+        '200': { $ref: '#/components/responses/IntegrationPaymentPage' }
+        '400': { $ref: '#/components/responses/IntegrationError' }
+        '401': { $ref: '#/components/responses/IntegrationError' }
+        '403': { $ref: '#/components/responses/IntegrationError' }
+        '405': { $ref: '#/components/responses/IntegrationError' }
+        '503': { $ref: '#/components/responses/IntegrationError' }
     post:
       operationId: createIntegrationPayment
       summary: Create hosted checkout or a QRIS payload through the shared payment domain
@@ -837,6 +841,8 @@ paths:
         checks, never authentication/revocation/ownership/freeze. Bindings last as long
         as the payment. After response loss/503 retry the same key, not a new key.
         See docs/payment-api.md for retry and callback security guidance.
+        Required order_id is owner-unique. Another key with the same order_id is
+        409 order_id_conflict. The response is a flat QRIS representation, not data.
       security: [{ integrationKey: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
@@ -845,15 +851,15 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/IntegrationPaymentInput' }
       responses:
-        '201': { $ref: '#/components/responses/Payment' }
-        '200': { $ref: '#/components/responses/Payment' }
-        '400': { $ref: '#/components/responses/AccountError' }
-        '401': { $ref: '#/components/responses/AccountError' }
-        '403': { $ref: '#/components/responses/AccountError' }
-        '404': { $ref: '#/components/responses/AccountError' }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
-        '409': { $ref: '#/components/responses/AccountError' }
-        '503': { $ref: '#/components/responses/AccountError' }
+        '201': { $ref: '#/components/responses/IntegrationPayment' }
+        '200': { $ref: '#/components/responses/IntegrationPayment' }
+        '400': { $ref: '#/components/responses/IntegrationError' }
+        '401': { $ref: '#/components/responses/IntegrationError' }
+        '403': { $ref: '#/components/responses/IntegrationError' }
+        '404': { $ref: '#/components/responses/IntegrationError' }
+        '405': { $ref: '#/components/responses/IntegrationError' }
+        '409': { $ref: '#/components/responses/IntegrationError' }
+        '503': { $ref: '#/components/responses/IntegrationError' }
   /api/v1/transactions/{id}:
     get:
       operationId: readIntegrationPayment
@@ -866,11 +872,125 @@ paths:
       security: [{ integrationKey: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses:
-        '200': { $ref: '#/components/responses/Payment' }
+        '200': { $ref: '#/components/responses/IntegrationPayment' }
+        '401': { $ref: '#/components/responses/IntegrationError' }
+        '403': { $ref: '#/components/responses/IntegrationError' }
+        '404': { $ref: '#/components/responses/IntegrationError' }
+        '405': { $ref: '#/components/responses/IntegrationError' }
+        '503': { $ref: '#/components/responses/IntegrationError' }
+  /api/v1/orders/{order_id}/status:
+    get:
+      operationId: readIntegrationOrder
+      summary: Read the same owned transaction by exact unique order ID without provider access
+      security: [{ integrationKey: [] }]
+      parameters:
+        - { name: order_id, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_.~-]{1,50}$' } }
+      responses:
+        '200': { $ref: '#/components/responses/IntegrationPayment' }
+        '401': { $ref: '#/components/responses/IntegrationError' }
+        '403': { $ref: '#/components/responses/IntegrationError' }
+        '404': { $ref: '#/components/responses/IntegrationError' }
+        '405': { $ref: '#/components/responses/IntegrationError' }
+        '503': { $ref: '#/components/responses/IntegrationError' }
+  /api/v1/provider-auth:
+    post:
+      summary: Start HTTP provider authentication before or after first-Merchant onboarding
+      description: Verified, unfrozen user only. Exact Origin required. Both providers support phone then OTP; GoPay then requires explicit discovered merchant/outlet selection. One new start per actor/minute; same key reads its prior attempt without resending OTP. No passwords/OTP persist. Existing GoPay session import remains an advanced backend path, not a login prerequisite. See provider-sessions.md.
+      security: [{ userSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderAuthInput' }
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '400': { $ref: '#/components/responses/AccountError' }
         '401': { $ref: '#/components/responses/AccountError' }
         '403': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/provider-auth/{id}:
+    get:
+      summary: Read a sanitized local authentication attempt without provider HTTP
+      security: [{ userSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/provider-auth/{id}/{action}:
+    post:
+      summary: Verify OTP or explicitly select merchant/store for an owned attempt
+      description: Exact Origin required. Fifteen-minute TTL, at most ten steps, 90-second persisted lease/generation; busy/expired steps fail closed. Never replay OTP automatically.
+      security: [{ userSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant, select_store] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderAuthInput' }
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '409': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/provider-auth:
+    post:
+      summary: Start platform provider authentication using only an Admin session
+      description: Same request, limits and state machine as user provider-auth; platform-owned connections only. Exact Admin Origin required.
+      security: [{ adminSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderAuthInput' }
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '400': { $ref: '#/components/responses/AccountError' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/provider-auth/{id}:
+    get:
+      summary: Read local platform authentication status with an Admin session
+      security: [{ adminSession: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/provider-auth/{id}/{action}:
+    post:
+      summary: Continue platform provider authentication with an Admin session and trusted Origin
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [verify, select_merchant, select_store] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderAuthInput' }
+      responses:
+        '200': { $ref: '#/components/responses/ProviderAuth' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '403': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '429': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/merchants:
     get:
@@ -1834,7 +1954,7 @@ paths:
                         id: { type: string }
                         status_version: { type: integer }
                         occurred_at: { type: string, format: date-time }
-                        body: { type: string, description: Immutable JSON with id/type/contract_version/occurred_at/payment. }
+                        body: { type: string, description: 'Immutable JSON; new schema 2 has flat integration fields plus id/type/contract_version/occurred_at/atlas. Historical schema 1 payment envelope is replayed byte-identically.' }
                         delivery_runs: { type: integer }
                         webhook_configured: { type: boolean, description: Current Merchant has a URL and stored secret; not proof of receiver reachability. }
                         runs:
@@ -2307,8 +2427,9 @@ components:
     IntegrationPaymentInput:
       type: object
       additionalProperties: false
-      required: [merchant_code, amount, mode]
+      required: [order_id, merchant_code, amount, mode]
       properties:
+        order_id: { type: string, pattern: '^[A-Za-z0-9_.~-]{1,50}$', description: Unique per owner and payment attempt; part of canonical intent. }
         merchant_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
         amount: { type: integer, minimum: 1, maximum: 10000000, description: Principal in integer IDR; total including unique code cannot exceed channel limit. }
         mode: { type: string, enum: [payment_page, qris_payload] }
@@ -2319,6 +2440,129 @@ components:
       allOf:
         - if: { properties: { mode: { const: payment_page } } }
           then: { required: [callback_url], properties: { callback_url: { minLength: 1 } } }
+    IntegrationPayment:
+      type: object
+      required: [status_code, status_message, transaction_id, gross_amount, currency, payment_type, transaction_status, transaction_time, expiry_time, qr_string, actions, redirect_url, atlas]
+      properties:
+        status_code: { type: string, enum: ['200', '201'], description: Operation result, never payment finality. }
+        status_message: { type: string }
+        transaction_id: { type: string }
+        order_id: { type: string, description: Omitted on historical payments without an order ID. }
+        merchant_id: { type: string, description: Atlas Merchant ID, not a provider MID. }
+        gross_amount: { type: string, pattern: '^[0-9]+\.00$', description: Exact integer IDR total including unique code, formatted with two decimal places. }
+        currency: { const: IDR }
+        payment_type: { const: qris }
+        transaction_status: { type: string, enum: [pending, settlement, expire] }
+        transaction_time: { type: string, description: 'YYYY-MM-DD HH:mm:ss WIB (UTC+07:00).' }
+        expiry_time: { type: string, description: 'YYYY-MM-DD HH:mm:ss WIB; not provider QR revocation.' }
+        settlement_time: { type: string, description: 'WIB durable Atlas success event time; only when known, not provider payout time.' }
+        qr_string: { type: string, description: Historical snapshot, never permission to pay after expiry. }
+        actions:
+          type: array
+          items:
+            type: object
+            required: [name, method, url]
+            properties:
+              name: { const: generate-qr-code }
+              method: { const: GET }
+              url: { type: string, format: uri }
+        redirect_url: { type: string, format: uri, description: Atlas payment page, not Snap. }
+        atlas:
+          type: object
+          required: [kind, status, status_version, merchant_code, mode, principal_amount, unique_code, service_fee, rate_percent, reference_id, created_at, expires_at, checking_ends_at]
+          properties:
+            kind: { type: string, enum: [payment, credit_purchase] }
+            status: { type: string, enum: [pending, verifying, success, expired] }
+            status_version: { type: integer, minimum: 1 }
+            merchant_code: { type: string }
+            merchant_name: { type: string }
+            provider: { type: string, enum: [shopeepay, gopay] }
+            mode: { type: string, enum: [payment_page, qris_payload] }
+            principal_amount: { type: integer, format: int64 }
+            unique_code: { type: integer, format: int64 }
+            service_fee: { type: integer, format: int64, description: Kredit service charge, not additional payer amount. }
+            rate_percent: { type: string }
+            reference_id: { type: string }
+            metadata: { type: object, additionalProperties: true }
+            created_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            checking_ends_at: { type: string, format: date-time }
+            server_now: { type: string, format: date-time }
+            settings_version: { type: integer, format: int64 }
+            payment_expiry_seconds: { type: integer }
+            provider_evidence: { $ref: '#/components/schemas/ProviderEvidence' }
+    IntegrationError:
+      type: object
+      required: [status_code, status_message, error_messages, request_id, atlas]
+      properties:
+        status_code: { type: string, description: Decimal HTTP status. }
+        status_message: { type: string }
+        error_messages: { type: array, items: { type: string } }
+        request_id: { type: string }
+        atlas:
+          type: object
+          required: [error_code, fields]
+          properties:
+            error_code: { type: string }
+            fields: { type: [object, 'null'], additionalProperties: { type: string } }
+    ProviderAuthInput:
+      type: object
+      additionalProperties: false
+      properties:
+        device_id: { type: string, maxLength: 128, writeOnly: true, description: Optional account device identifier for GoPay; otherwise generated independently per connection. }
+        provider: { type: string, enum: [shopeepay, gopay] }
+        phone: { type: string, maxLength: 32, description: Primary phone/OTP login for ShopeePay or GoPay; GoPay accepts 08, 628, +628 or subscriber 8 format. Do not combine with session-import tokens. }
+        password: { type: string, writeOnly: true, maxLength: 1024, description: Temporary only; never stored. }
+        otp: { type: string, writeOnly: true, pattern: '^[0-9]{4,10}$' }
+        channel: { type: integer }
+        device_report: { type: string, maxLength: 262144, writeOnly: true, description: ASCII owner-browser report; never stored. Supply with device_report_at and device_user_agent. Start auth JSON bound is 384 KiB; OTP and scope steps remain 16 KiB. No shared fingerprints. Live acceptance unverified. }
+        device_report_at: { type: integer, format: int64, writeOnly: true, description: Owner-browser capture epoch milliseconds; report must be less than two minutes old. Caller metadata is not server attestation. }
+        device_user_agent: { type: string, maxLength: 512, writeOnly: true, description: Actual owner-browser User-Agent paired with the device report; retained within the encrypted provider session for HTTP continuation. }
+        access_token: { type: string, writeOnly: true, maxLength: 8192, description: Advanced GoPay session import only; not needed for phone/OTP login. }
+        refresh_token: { type: string, writeOnly: true, maxLength: 8192, description: Advanced GoPay import only; OTP login obtains this automatically. }
+        merchant_id: { type: string, description: Explicit discovered merchant choice for select_merchant; GoPay merchant IDs scope feed outlets, not QR POP IDs. }
+        store_id: { type: string }
+        connection_id: { type: string, description: Same-owner existing connection for reconnect. }
+        same_account_confirmed: { type: boolean }
+    ProviderAuth:
+      type: object
+      required: [id, provider, state, failure, expires_at, merchants, stores]
+      properties:
+        id: { type: string }
+        provider: { type: string, enum: [shopeepay, gopay] }
+        state: { type: string, enum: [starting, ready, awaiting_challenge, verifying_challenge, selecting_merchant, selecting_store, complete, failed, expired] }
+        failure: { type: string, description: Safe allowlisted auth classification; no raw provider message. }
+        failure_detail:
+          type: object
+          additionalProperties: false
+          description: Safe terminal Shopee OTP-stage diagnostic only; absent for historical attempts and ambiguous crash recovery. Does not imply verification succeeded. No messages, URLs, cookies or tokens.
+          required: [stage, cause]
+          properties:
+            stage: { type: string, enum: [verify_otp, authenticate_otp, account_identity, account_sso, merchant_discovery] }
+            cause: { type: string, enum: [temporary_failure, invalid_response, provider_rejected, unsafe_redirect, reauth_required, captcha_required, no_merchant] }
+            provider_code: { type: string, enum: ['10001', '10002', '48401004', '48401102', '48500102', '200020', '2010000'] }
+            http_status: { type: integer, minimum: 100, maximum: 599 }
+            redirect:
+              type: object
+              additionalProperties: false
+              description: Fixed labels for a rejected redirect; never a Location URL or raw host/path/query/fragment. Unknown destinations are labeled other. Diagnostic only; does not change redirect policy.
+              required: [reason, host, route, hop]
+              properties:
+                reason: { type: string, enum: [invalid_location, missing_location, disallowed_origin, disallowed_route, fragment, method, hop_limit] }
+                host: { type: string, enum: [partner, account, partner_api, pay, risk, gobiz, other, unknown] }
+                route: { type: string, enum: [root, login, account_login, partner_auth, account_auth, account_tob_auth, passport_login, passport_token, other, unknown] }
+                hop: { type: integer, minimum: 1, maximum: 8 }
+        connection_id: { type: string }
+        expires_at: { type: string, format: date-time }
+        merchants: { type: [array, 'null'], items: { $ref: '#/components/schemas/ProviderChoice' } }
+        stores: { type: [array, 'null'], items: { $ref: '#/components/schemas/ProviderChoice' } }
+    ProviderChoice:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        staff_id: { type: string }
     APIKey:
       type: object
       required: [id, name, prefix, created_at, revoked_at]
@@ -2527,13 +2771,14 @@ components:
     FirstMerchantInput:
       type: object
       additionalProperties: false
-      required: [name, code, qris_payload, provider, provider_token, whatsapp]
+      required: [name, code, qris_payload, provider, whatsapp]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
         qris_payload: { type: string, description: 'Complete static Indonesian IDR QRIS with valid original CRC, at most 4096 UTF-8 bytes.' }
-        provider: { const: shopeepay }
-        provider_token: { type: string, writeOnly: true, minLength: 1, description: At most 8192 UTF-8 bytes; no control characters. }
+        provider: { type: string, enum: [shopeepay, gopay] }
+        connection_id: { type: string, description: Existing authenticated owned connection, including one created before onboarding. Required for GoPay; omit provider_token. }
+        provider_token: { type: string, writeOnly: true, description: Legacy Shopee-only alternative to connection_id; at most 8192 UTF-8 bytes without controls. }
         outlet_filter: { type: string, maxLength: 255, default: '' }
         unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
         unique_code_max: { type: integer, format: int64, minimum: 0, default: 999, description: Must be greater than or equal to minimum. }
@@ -2547,7 +2792,7 @@ components:
         name: { $ref: '#/components/schemas/FirstMerchantInput/properties/name' }
         code: { $ref: '#/components/schemas/FirstMerchantInput/properties/code' }
         qris_payload: { $ref: '#/components/schemas/FirstMerchantInput/properties/qris_payload' }
-        provider: { const: shopeepay }
+        provider: { type: string, enum: [shopeepay, gopay] }
         provider_token: { $ref: '#/components/schemas/FirstMerchantInput/properties/provider_token' }
         connection_id: { type: string, description: Existing owned connection; omit token when using it. Empty means create a new connection with a token. }
         outlet_filter: { $ref: '#/components/schemas/FirstMerchantInput/properties/outlet_filter' }
@@ -2573,7 +2818,10 @@ components:
       required: [id, provider, status, token, last_checked_at, last_failure, credential_incident]
       properties:
         id: { type: string }
-        provider: { const: shopeepay }
+        provider: { type: string, enum: [shopeepay, gopay] }
+        auth_state: { type: string, enum: [legacy, ready, refreshing, reauth_required, temporary_failure], description: Session condition, independent of feed health. }
+        source_merchant_id: { type: string }
+        source_store_id: { type: string }
         status: { type: string, enum: [untested, healthy, temporary_failure, credentials_rejected] }
         token: { const: '********', description: Always masked; not a reusable credential. }
         merchant_codes: { type: array, items: { type: string }, description: Present in the connection list/detail; includes archived Merchant codes sharing this connection. }
@@ -2672,6 +2920,37 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    IntegrationPayment:
+      description: Flat pre-release QRIS integration representation, no data envelope
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/IntegrationPayment' }
+    IntegrationPaymentPage:
+      description: Flat bounded collection with integration representations
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status_code, status_message, items, next_cursor]
+            properties:
+              status_code: { const: '200' }
+              status_message: { type: string }
+              items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/IntegrationPayment' } }
+              next_cursor: { type: string }
+    IntegrationError:
+      description: Flat transaction/order error including auth, method, validation and storage failures
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/IntegrationError' }
+    ProviderAuth:
+      description: Local sanitized attempt state, no credential material
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/ProviderAuth' }
     OperationalWebhookPage:
       description: Latest 20 runs and next_cursor (empty at end), including event/payment/Merchant/user source IDs. Only safe attempt destinations, HTTP status and classified outcomes; no response bodies, signatures or secrets.
       content:

@@ -36,6 +36,7 @@ func New(pool *pgxpool.Pool, origin string, now func() time.Time) *Service {
 }
 
 type Input struct {
+	OrderID      string          `json:"order_id,omitempty"`
 	MerchantCode string          `json:"merchant_code"`
 	Amount       int64           `json:"amount"`
 	Description  string          `json:"description"`
@@ -47,6 +48,10 @@ type Input struct {
 
 type Payment struct {
 	ID                   string               `json:"id"`
+	OrderID              string               `json:"order_id,omitempty"`
+	MerchantID           string               `json:"merchant_id,omitempty"`
+	Provider             string               `json:"provider,omitempty"`
+	SettledAt            *time.Time           `json:"settled_at,omitempty"`
 	Kind                 string               `json:"kind"`
 	MerchantCode         string               `json:"merchant_code"`
 	MerchantName         string               `json:"merchant_name"`
@@ -114,6 +119,18 @@ func (s *Service) Read(ctx context.Context, userID, id string) (Payment, error) 
 	p, err := scan(s.pool.QueryRow(ctx, `SELECT snapshot,status,status_version FROM payment_details WHERE id=$1 AND user_id=$2`, id, userID))
 	p.ServerNow = s.now().UTC()
 	return p, err
+}
+
+func (s *Service) ReadOrder(ctx context.Context, userID, orderID string) (Payment, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `SELECT id FROM payments WHERE user_id=$1 AND snapshot->>'order_id'=$2`, userID, orderID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, notFound()
+	}
+	if err != nil {
+		return Payment{}, err
+	}
+	return s.Read(ctx, userID, id)
 }
 
 func (s *Service) Create(ctx context.Context, user identity.User, key string, input Input) (Payment, bool, error) {
@@ -191,6 +208,15 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 		}
 		return p, false, err
 	}
+	if input.OrderID != "" {
+		var used bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM payments WHERE user_id=$1 AND snapshot->>'order_id'=$2)`, user.ID, input.OrderID).Scan(&used); err != nil {
+			return p, false, err
+		}
+		if used {
+			return p, false, failure(409, "order_id_conflict", "order_id sudah digunakan; gunakan Idempotency-Key semula untuk retry.")
+		}
+	}
 	user.EmailVerified, user.OnboardingComplete, user.PaymentsBlocked = verified, onboarded, blocked
 	if err := identity.RequireDashboard(user, kind != "credit_purchase"); err != nil {
 		return p, false, err
@@ -218,6 +244,10 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 	if err != nil {
 		return p, false, err
 	}
+	if err = tx.QueryRow(ctx, `SELECT provider FROM provider_connections WHERE id=$1`, connectionID).Scan(&p.Provider); err != nil {
+		return p, false, err
+	}
+	p.MerchantID, p.OrderID = merchantID, input.OrderID
 	if archived || connectionStatus == "credentials_rejected" {
 		if kind == "credit_purchase" {
 			return p, false, purchaseUnavailable()
@@ -310,12 +340,12 @@ func recordEvent(ctx context.Context, tx pgx.Tx, p Payment, at time.Time, delive
 	id := rand.Text()
 	p.ServerNow = time.Time{}
 	body, err := json.Marshal(struct {
+		Representation
 		ID              string    `json:"id"`
 		Type            string    `json:"type"`
 		ContractVersion int       `json:"contract_version"`
 		OccurredAt      time.Time `json:"occurred_at"`
-		Payment         Payment   `json:"payment"`
-	}{id, "payment." + p.Status, 1, at, p})
+	}{Represent(p, eventCode(p.Status)), id, "payment." + p.Status, 2, at})
 	if err != nil {
 		return err
 	}
@@ -326,4 +356,14 @@ func recordEvent(ctx context.Context, tx pgx.Tx, p Payment, at time.Time, delive
 		_, err = tx.Exec(ctx, `INSERT INTO webhook_runs(id,event_id,created_at,deadline,next_attempt_at) VALUES($1,$2,$3,$4,$3)`, rand.Text(), id, at, at.Add(time.Hour))
 	}
 	return err
+}
+
+func eventCode(status string) int {
+	if status == "success" {
+		return 200
+	}
+	if status == "expired" {
+		return 202
+	}
+	return 201
 }

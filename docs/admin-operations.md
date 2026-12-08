@@ -1,5 +1,18 @@
 # Ringkasan dan diagnostik Admin
 
+## Tampilan UX Desember 2026
+
+Daftar investigasi memakai tabel desktop/item mobile. Filter/cursor efektif
+tersimpan dalam URL dan dipulihkan setelah Back/reload. Detail baca-saja membuka
+dialog, tidak memperbesar baris tabel. Operasional menampilkan satu tab area kerja,
+mempertahankan pilihannya dalam parameter `area`, dan memisahkan
+parameter per kelompok; mengganti filter kembali ke awal. Cursor tetap opaque,
+tanpa total hasil/sorting global baru. Audit menyediakan pilihan tindakan
+Indonesia dan input kode tepat lanjutan; kode asli/hasil/alasan tetap di rincian.
+Tautan dari daftar membuka sumber, sedangkan alur Transaksi → Pengguna →
+pemberian → kembali menjaga konteks. Lihat [catatan UX](dashboard-merchant-contextual.md) untuk
+verifikasi baru; kontrak backend dan hasil historis berikut tetap berlaku.
+
 `/admin` menampilkan agregasi seluruh waktu dari satu snapshot PostgreSQL, bukan
 jumlah dari preview terbatas. Pembayaran pelanggan dan pembelian Kredit dipisah:
 nominal pokok/total hanya menjumlahkan yang sukses; jumlah permintaan mencakup

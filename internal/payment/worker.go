@@ -2,9 +2,11 @@ package payment
 
 import (
 	"atlas-notipay/internal/credit"
+	"atlas-notipay/internal/identity"
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/notification"
 	"atlas-notipay/internal/provider"
+	"atlas-notipay/internal/providersession"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -31,6 +33,7 @@ func NewWorker(payments *Service, credentials *merchant.Service, adapter provide
 
 type claim struct {
 	connection, user, provider string
+	sourceMerchant, outlet     string
 	version                    int
 	generation                 int64
 	envelope                   []byte
@@ -99,7 +102,22 @@ func (w *Worker) pollOne(ctx context.Context) error {
 	result := provider.Result{Failure: provider.Temporary}
 	if err == nil {
 		work, cancel := context.WithTimeout(ctx, 20*time.Second)
-		result = provider.Search(work, w.adapter, provider.Request{Provider: c.provider, ConnectionID: c.connection, Credential: token, From: c.from.Add(-time.Second), Until: c.until.Add(time.Second)})
+		session, decodeErr := providersession.Decode(token, c.provider)
+		if decodeErr == nil {
+			c.sourceMerchant, c.outlet = session.MerchantID, session.StoreID
+			result = provider.Search(work, w.adapter, provider.Request{Provider: c.provider, ConnectionID: c.connection, Credential: session.AccessToken, SourceMerchantID: session.MerchantID, OutletID: session.StoreID, DeviceID: session.DeviceID, From: c.from.Add(-time.Second), Until: c.until.Add(time.Second)})
+			if result.Failure == provider.CredentialRejected && session.Version == 1 {
+				refreshErr := w.credentials.RefreshProvider(work, c.user, c.connection, c.version)
+				if refreshErr == nil {
+					cancel()
+					return nil
+				} // New version/generation owns the next poll.
+				var domain *identity.Error
+				if !errors.As(refreshErr, &domain) || domain.Code != "provider_reauth_required" {
+					result = provider.Result{Failure: provider.Temporary}
+				}
+			}
+		}
 		cancel()
 	}
 	return w.apply(ctx, c, result)
@@ -145,7 +163,7 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 	if err = notification.ConnectionResult(ctx, tx, c.user, c.connection, status, now); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4,last_success_at=CASE WHEN $2='healthy' THEN $3 ELSE last_success_at END,last_failure_at=CASE WHEN $4<>'' THEN $3 ELSE last_failure_at END WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE provider_connections SET status=$2,last_checked_at=$3,last_failure=$4,last_success_at=CASE WHEN $2='healthy' THEN $3 ELSE last_success_at END,last_failure_at=CASE WHEN $4<>'' THEN $3 ELSE last_failure_at END,refresh_pending_validation=CASE WHEN $2='healthy' THEN false ELSE refresh_pending_validation END WHERE id=$1`, c.connection, status, s.now().UTC(), string(result.Failure)); err != nil {
 		return err
 	}
 	if result.Diagnostic != nil {
@@ -177,6 +195,7 @@ func validRecord(r provider.Record, c claim, p Payment) bool {
 		return false
 	}
 	return r.Provider == c.provider && r.ConnectionID == c.connection && provider.ValidID(r.ID) && r.Currency == "IDR" && r.AmountBasis == "gross" && r.Amount == p.Total && r.Status == "success" && r.RawStatus != "" &&
+		(c.sourceMerchant == "" || r.SourceMerchantID == c.sourceMerchant) && (c.outlet == "" || r.OutletID == c.outlet) &&
 		!r.ReceivedAt.Before(p.CreatedAt) && r.ReceivedAt.Before(p.ExpiresAt) && r.TimeMeaning == "provider_received" && r.TimePrecision != "" && r.RawTime != "" &&
 		(p.OutletFilter == "" || r.OutletName == p.OutletFilter) && (r.Evidence.Kind == "synthetic" || r.Evidence.Kind == "authorized_capture" || r.Evidence.Kind == "provider_http") && r.Evidence.Reference != "" && len(r.Evidence.BodySHA256) == 64
 }

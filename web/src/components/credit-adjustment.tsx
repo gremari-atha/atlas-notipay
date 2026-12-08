@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { formatDateTime } from "@/lib/date-format"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { adjustmentRequest, type Adjustment, type AdjustmentInput, type PurchaseInspection, type PurchaseSearch } from "@/lib/credit-adjustment"
 import type { UserDetail } from "@/lib/admin-credit-grant"
 import { AuthError } from "@/lib/session"
 import { rupiah, statusLabel } from "@/components/payment"
 import { AdminDisclosure } from "@/components/admin-disclosure"
+import { RecordTable } from "@/components/record-table"
 
 const storageKey = "atlas-credit-adjustment-intent"
 type Draft = { key: string; input: AdjustmentInput; resultID?: string }
@@ -118,6 +120,7 @@ export function CreditAdjustments({ initialAdjustmentID = "" }: { initialAdjustm
       { name: "confirmation", label: "Konfirmasi pemeriksaan", help: "Ketik DIPERIKSA setelah memeriksa pembayaran. Referensi saja bukan bukti valid; tindakan ini mencatat pemeriksaan Admin." },
     ] : []),
   ] as { name: keyof typeof empty; label: string; help: string; disabled?: boolean }[]
+  const groups = [{ title: "Penerima dan perubahan saldo", fields: fields.slice(0, 2) }, { title: "Dasar koreksi", fields: fields.slice(2, 4) }, ...(inspection ? [{ title: "Pemeriksaan pembayaran", fields: fields.slice(4) }] : [])]
   return <>
     <Alert><AlertTitle>Koreksi melalui posting baru</AlertTitle><AlertDescription>Transaksi asal tetap expired dan riwayat Kredit lama tidak diedit. Periksa sumber sebelum mencatat koreksi; ini bukan refund.</AlertDescription></Alert>
     <Card>
@@ -126,16 +129,12 @@ export function CreditAdjustments({ initialAdjustmentID = "" }: { initialAdjustm
         <Field data-disabled={locked}><FieldLabel htmlFor="adjustment-search">Cari pembelian expired</FieldLabel><Input id="adjustment-search" value={query} onChange={event => setQuery(event.target.value)} disabled={locked} maxLength={254} /></Field>
         <Button type="submit" disabled={locked}>Cari pembelian</Button>
       </FieldGroup></form></CardContent>
-      <CardFooter><Button variant="outline" disabled={pending || (!!draft && !result)} onClick={reset}>Koreksi pencatatan umum / tindakan baru</Button></CardFooter>
+      <CardFooter><Button variant="outline" className="h-auto max-w-full whitespace-normal text-left" disabled={pending || (!!draft && !result)} onClick={reset}>Koreksi pencatatan umum / tindakan baru</Button></CardFooter>
     </Card>
     {pending && <p role="status">Memuat atau memproses penyesuaian…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Penyesuaian belum dipastikan</AlertTitle><AlertDescription>{error.message}{error.code === "admin_unauthorized" && <a className="underline" href="/admin/masuk">Masuk Admin kembali, lalu pulihkan dengan key yang sama.</a>}</AlertDescription></Alert>}
     {page && <section aria-label="Hasil pencarian pembelian" className="flex flex-col gap-3">
-      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Pembelian tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau ID; daftar ini hanya menampilkan pembelian expired.</EmptyDescription></EmptyHeader></Empty> : page.items.map(item => <Card key={item.payment.id}>
-        <CardHeader><CardTitle><span className="break-all">{item.email}</span></CardTitle><CardDescription>{statusLabel[item.payment.status]}</CardDescription></CardHeader>
-        <CardContent><p>{rupiah(item.payment.total)} · pokok {number(item.payment.amount)} Kredit{item.payment.credit_adjustment ? " · Sudah diselesaikan" : " · Belum diselesaikan"}</p></CardContent>
-        <CardFooter><Button variant="outline" aria-label={`Periksa ${item.payment.id}`} disabled={locked} onClick={() => void inspect(item.payment.id)}>Periksa pembelian</Button></CardFooter>
-      </Card>)}
+      {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Pembelian tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau ID; daftar ini hanya menampilkan pembelian expired.</EmptyDescription></EmptyHeader></Empty> : <RecordTable label="Pembelian expired" columns={["Pengguna", "Status", "Total / pokok", "Penyelesaian", "Aksi"]} rows={page.items.map(item => ({ id: item.payment.id, cells: [item.email, statusLabel[item.payment.status], `${rupiah(item.payment.total)} · pokok ${number(item.payment.amount)} Kredit`, item.payment.credit_adjustment ? "Sudah diselesaikan" : "Belum diselesaikan", <Button variant="outline" aria-label={`Periksa ${item.payment.id}`} disabled={locked} onClick={() => void inspect(item.payment.id)}>Periksa pembelian</Button>] }))} />}
       {page.next_cursor && <Button variant="outline" disabled={locked} onClick={() => void search(page.next_cursor)}>Muat pembelian berikutnya</Button>}
     </section>}
     {inspection && <Card data-testid="purchase-inspection">
@@ -143,19 +142,19 @@ export function CreditAdjustments({ initialAdjustmentID = "" }: { initialAdjustm
       <CardContent className="flex flex-col gap-3">
         <p className="break-all">{inspection.email}</p>
         <p>Pokok {rupiah(inspection.payment.amount)} · Kode unik {inspection.payment.unique_code} · total {rupiah(inspection.payment.total)}</p>
-        <p>{inspection.payment.merchant_name} · tenggat {new Date(inspection.payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
+        <p>{inspection.payment.merchant_name} · tenggat {formatDateTime(inspection.payment.expires_at)}</p>
         <AdminDisclosure title="Sumber pembayaran historis"><p className="break-all">ID pembelian: {inspection.payment.id} · ID Pengguna: {inspection.user_id}</p><p className="break-all">Sumber: {inspection.provider} / {inspection.connection_id} · filter outlet: {inspection.payment.outlet_filter || "Semua outlet"}</p></AdminDisclosure>
         {inspection.payment.provider_evidence ? <p className="break-all">Bukti provider: {inspection.payment.provider_evidence.id} · {rupiah(inspection.payment.provider_evidence.amount)}</p> : <p>Belum ada bukti provider yang dikaitkan. Periksa bukti pembayaran di sumber yang sesuai; referensi bukan validasi otomatis.</p>}
         <a href={`https://wa.me/${inspection.payment.whatsapp.replace(/\D/g, "")}`} className="underline" rel="noreferrer">Kontak bantuan Atlas historis</a>
       </CardContent>
     </Card>}
-    <Card>
+    {!result && <Card>
       <CardHeader><CardTitle>{inspection ? "Penyelesaian pembelian expired" : "Koreksi pencatatan umum"}</CardTitle><CardDescription>{inspection ? "Kredit ditambahkan melalui posting baru. Status dan event asal tidak diubah." : "Perbaiki kesalahan penambahan atau pengurangan melalui posting bertanda baru. Untuk pembayaran top-up expired, pilih pembelian di atas agar bukti dideduplikasi."}</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {recipient && <div><p>{recipient.user.email} · saldo saat diperiksa {number(recipient.credits.balance_exact)} Kredit</p><details><summary>Riwayat penerima</summary><ul className="flex flex-col gap-2">{recipient.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {number(entry.delta)} Kredit · saldo sesudah {number(entry.balance_after_exact)}</li>)}</ul></details></div>}
+        {recipient && <div><p className="break-words">{recipient.user.email} · saldo saat diperiksa {number(recipient.credits.balance_exact)} Kredit</p><AdminDisclosure title="Riwayat penerima"><ul className="flex flex-col gap-2">{recipient.credits.entries.map(entry => <li key={entry.id}>{entry.kind} · {number(entry.delta)} Kredit · saldo sesudah {number(entry.balance_after_exact)}</li>)}</ul></AdminDisclosure></div>}
         {draft && !result && <p role="status">Intent dipertahankan. Ulangi dengan input dan key yang sama; jangan membuat koreksi pengganti sebelum hasil dipastikan.</p>}
         <form id="credit-adjustment-form" onSubmit={submit} noValidate autoComplete="off"><FieldGroup>
-          {fields.map(field => {
+          {groups.map(group => <FieldSet key={group.title}><FieldLegend>{group.title}</FieldLegend><FieldGroup>{group.fields.map(field => {
             const message = error?.fields[field.name === "confirmation" ? "payment_reviewed" : field.name]
             return <Field key={field.name} data-disabled={locked || field.disabled} data-invalid={!!message}>
               <FieldLabel htmlFor={`adjustment-${field.name}`}>{field.label}</FieldLabel>
@@ -163,16 +162,16 @@ export function CreditAdjustments({ initialAdjustmentID = "" }: { initialAdjustm
               <FieldDescription id={`adjustment-${field.name}-help`}>{field.help}</FieldDescription>
               {message && <FieldError>{message}</FieldError>}
             </Field>
-          })}
+          })}</FieldGroup></FieldSet>)}
           {!inspection && <Button type="button" variant="outline" disabled={locked || !values.user_id} onClick={() => void inspectRecipient()}>Periksa Pengguna</Button>}
         </FieldGroup></form>
       </CardContent>
       <CardFooter><Button type="submit" form="credit-adjustment-form" disabled={pending || !!result}>Catat Penyesuaian Kredit</Button></CardFooter>
-    </Card>
+    </Card>}
     {result && <Card data-testid="adjustment-result" role="status">
       <CardHeader><CardTitle>Penyesuaian tersimpan</CardTitle><CardDescription>Hasil posting historis, bukan jaminan saldo terkini. Retry tidak membuat posting baru.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <p>{result.email} · {result.delta > 0 ? "+" : ""}{number(result.delta)} Kredit · saldo sesudah {number(result.balance_after_exact)} Kredit</p>
+        <p className="break-words">{result.email} · {result.delta > 0 ? "+" : ""}{number(result.delta)} Kredit · saldo sesudah {number(result.balance_after_exact)} Kredit</p>
         <p>Alasan internal: {result.reason}</p><p>Referensi sumber: {result.source_reference}</p>
         {result.payment_id && <p>Pembelian asal tetap expired.</p>}
         <AdminDisclosure title="Referensi penyesuaian"><p className="break-all">ID: {result.id} · ledger: {result.ledger_id} · actor: {result.actor}</p>{result.payment_id && <><p className="break-all">Pembelian asal: {result.payment_id}</p><p className="break-all">Pemeriksaan Admin: {result.provider} / {result.connection_id} / {result.provider_id}</p></>}</AdminDisclosure>

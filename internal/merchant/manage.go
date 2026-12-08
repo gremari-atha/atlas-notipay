@@ -75,6 +75,13 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, userID string, input In
 		return m, err
 	}
 	m.Connection = Connection{ID: connection, Provider: input.Provider, Status: "untested", Token: "********", DiagnosticState: "unavailable"}
+	if err = tx.QueryRow(ctx, `SELECT status,auth_state,provider_merchant_id,provider_store_id FROM provider_connections WHERE id=$1`, connection).Scan(&m.Connection.Status, &m.Connection.AuthState, &m.Connection.SourceMerchantID, &m.Connection.SourceStoreID); err != nil {
+		return m, err
+	}
+	if m.Connection.Status == "credentials_rejected" {
+		m.ConfigurationReady = false
+		m.UnreadyReason = "credentials_rejected"
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO merchants(id,user_id,name,code,qris_payload,connection_id,outlet_filter,unique_code_min,unique_code_max,whatsapp,webhook_url,webhook_secret_encrypted) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, m.ID, userID, m.Name, m.Code, m.QRISPayload, connection, m.OutletFilter, m.UniqueCodeMin, m.UniqueCodeMax, m.WhatsApp, m.WebhookURL, s.seal(rand.Text(), "webhook_secret/"+userID+"/"+m.ID))
 	if err != nil {
 		var conflict *pgconn.PgError
@@ -126,7 +133,6 @@ func (s *Service) Update(ctx context.Context, user identity.User, id string, pat
 	if patch.Code != nil && *patch.Code != input.Code {
 		return m, &identity.Error{Status: 409, Code: "merchant_code_immutable", Message: "Kode Merchant tidak dapat diubah.", Fields: map[string]string{"code": "Gunakan kode Merchant yang sudah tersimpan."}}
 	}
-	input.Provider = "shopeepay"
 	input.UniqueCodeMin, input.UniqueCodeMax = &low, &high
 	oldPayload, oldConnection, oldOutlet := input.QRISPayload, input.ConnectionID, input.OutletFilter
 	for _, field := range []struct {
@@ -146,11 +152,16 @@ func (s *Service) Update(ctx context.Context, user identity.User, id string, pat
 	if input.ConnectionID == "" {
 		return m, &identity.Error{Status: 400, Code: "validation_error", Message: "Pilih Koneksi provider.", Fields: map[string]string{"connection_id": "Pilih koneksi milik akun Anda."}}
 	}
+	if err = tx.QueryRow(ctx, `SELECT provider FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user'`, input.ConnectionID, user.ID).Scan(&input.Provider); errors.Is(err, pgx.ErrNoRows) {
+		return m, NotFound()
+	} else if err != nil {
+		return m, err
+	}
 	if err = input.validate(); err != nil {
 		return m, err
 	}
 	var owned string
-	err = tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user'`, input.ConnectionID, user.ID).Scan(&owned)
+	err = tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' AND provider=$3`, input.ConnectionID, user.ID, input.Provider).Scan(&owned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, NotFound()
 	}
@@ -225,8 +236,8 @@ func (s *Service) RotateToken(ctx context.Context, user identity.User, id string
 	if err = lockOwner(ctx, tx, user); err != nil {
 		return c, err
 	}
-	var owned string
-	err = tx.QueryRow(ctx, `SELECT id FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' FOR UPDATE`, id, user.ID).Scan(&owned)
+	var owned, providerName string
+	err = tx.QueryRow(ctx, `SELECT id,provider FROM provider_connections WHERE id=$1 AND user_id=$2 AND owner_kind='user' FOR UPDATE`, id, user.ID).Scan(&owned, &providerName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, NotFound()
 	}
@@ -234,6 +245,9 @@ func (s *Service) RotateToken(ctx context.Context, user identity.User, id string
 		return c, err
 	}
 	input.ProviderToken = strings.TrimSpace(input.ProviderToken)
+	if providerName != "shopeepay" {
+		return c, &identity.Error{Status: 400, Code: "validation_error", Message: "Gunakan alur sesi GoPay untuk menghubungkan ulang."}
+	}
 	fields := map[string]string{}
 	if !input.SameAccountConfirmed {
 		fields["same_account_confirmed"] = "Token harus berasal dari akun provider yang sama; akun berbeda memerlukan koneksi baru."
@@ -247,7 +261,7 @@ func (s *Service) RotateToken(ctx context.Context, user identity.User, id string
 	if s.secrets == nil {
 		return c, secretsUnavailable()
 	}
-	_, err = tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$3,credential_version=credential_version+1,status='untested' WHERE id=$1 AND user_id=$2`, id, user.ID, s.seal(input.ProviderToken, "provider_token/"+user.ID+"/"+id))
+	_, err = tx.Exec(ctx, `UPDATE provider_connections SET token_encrypted=$3,credential_version=credential_version+1,status='untested',auth_state='legacy',provider_account_id='',provider_merchant_id='',provider_store_id='',refresh_lease_until=NULL,refresh_pending_validation=false WHERE id=$1 AND user_id=$2 AND provider='shopeepay'`, id, user.ID, s.seal(input.ProviderToken, "provider_token/"+user.ID+"/"+id))
 	if err != nil {
 		return c, err
 	}

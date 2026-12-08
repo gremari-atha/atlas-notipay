@@ -8,6 +8,12 @@ direktori root repository, tempat `compose.yaml` berada.
 > menyimulasikan pembayaran sukses. Integrasi email, Google, dan ShopeePay tetap
 > membutuhkan konfigurasi serta kredensial masing-masing.
 
+Login ShopeePay baru memerlukan [tahap perangkat browser pemilik](shopee-device-bridge.md)
+melalui ekstensi lokal Chrome/Chromium. Rebuild saja belum cukup: ikuti pemasangan
+dan pairing pada panduan tersebut. Metode ini sudah diuji offline, **belum
+terverifikasi OTP/login live atau siap produksi**; jangan mengirim nomor/password/
+OTP lewat chat.
+
 ## 1. Prasyarat
 
 - Docker Engine dengan plugin Docker Compose, atau Docker Desktop dengan Compose.
@@ -174,15 +180,21 @@ Periksa dan samarkan informasi sensitif sebelum membagikan log.
    harus terverifikasi. Jangan mencoba mencampur metode password dan Google
    untuk email yang sama.
 4. Selesaikan `/onboarding` dengan nama dan kode Merchant, QRIS statis asli
-   milik Anda (teks atau gambar yang didukung), provider ShopeePay, token portal,
+   milik Anda (teks atau gambar yang didukung), koneksi akun ShopeePay atau GoPay,
    WhatsApp, serta rentang Kode unik. Filter outlet dan URL webhook opsional.
+   Kedua provider memakai **Hubungkan akun** dengan nomor/OTP dan pilihan scope;
+   GoPay tidak memerlukan salinan access token manual. Jangan mencoba login akun
+   asli selama development fixture atau sebelum izin uji live diberikan.
 5. Setelah onboarding, buka dashboard. Verifikasi akun memberi bonus awal
    **1.000 Kredit** tepat sekali; saldo ini bukan saldo uang di provider.
 
 Penyimpanan Merchant hanya memvalidasi konfigurasi secara lokal, **tidak**
-langsung menguji akses ke ShopeePay. Jangan memasukkan token ke chat, perintah
+langsung menguji akses provider. Jangan memasukkan token ke chat, perintah
 terminal, screenshot, atau file yang akan di-commit. Pengelolaan berikutnya
-tersedia di `/merchant`, sedangkan pembaruan token koneksi tersedia di `/koneksi`.
+tersedia di `/merchant`, sedangkan **Hubungkan ulang** tersedia di `/koneksi`.
+Autentikasi provider terpisah memanggil HTTP provider hanya saat pemilik memilih
+Hubungkan akun/OTP/scope. Baca [batas pengujian dan sesi](provider-sessions.md)
+sebelum akses asli; development memakai fixture, bukan kredensial nyata.
 
 ## 5. Coba transaksi dan integrasi
 

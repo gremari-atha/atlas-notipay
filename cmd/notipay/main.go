@@ -18,6 +18,8 @@ import (
 	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/operations"
 	"atlas-notipay/internal/payment"
+	"atlas-notipay/internal/provider/dispatch"
+	"atlas-notipay/internal/provider/gopay"
 	"atlas-notipay/internal/provider/shopeepay"
 	"atlas-notipay/internal/webhook"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -113,19 +115,36 @@ func run() error {
 	server := &http.Server{
 		Addr: addr, Handler: httpapi.Handler(pool, mode, support, accounts, merchants, administrator),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
+		WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
 	slog.Info("notipay started", "mode", mode)
-	// Only the real list-only HTTP adapter is linked into production.
+	// Only real HTTP provider adapters are linked into production; synthetic
+	// transports and destination overrides belong to explicit test instances.
 	workerDone := make(chan struct{})
 	if mode == "worker" {
 		go func() {
 			defer close(workerDone)
 			retentionDone := make(chan struct{})
 			go func() { defer close(retentionDone); operations.NewRetentionWorker(pool, nil).Run(ctx) }()
+			authCleanupDone := make(chan struct{})
+			go func() {
+				defer close(authCleanupDone)
+				ticker := time.NewTicker(time.Minute)
+				defer ticker.Stop()
+				for {
+					work, cancel := context.WithTimeout(ctx, 8*time.Second)
+					_ = merchants.PurgeExpiredProviderAuth(work)
+					cancel()
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+					}
+				}
+			}()
 			batchDone := make(chan struct{})
 			go func() { defer close(batchDone); admin.NewBatchWorker(pool).Run(ctx) }()
 			deliveryDone := make(chan struct{})
@@ -133,10 +152,11 @@ func run() error {
 				defer close(deliveryDone)
 				webhook.NewWorker(pool, merchants, nil, webhook.Config{Concurrency: 4}).Run(ctx)
 			}()
-			payment.NewWorker(payment.New(pool, "", nil), merchants, shopeepay.HTTP{}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
+			payment.NewWorker(payment.New(pool, "", nil), merchants, dispatch.Adapters{"shopeepay": shopeepay.HTTP{}, "gopay": gopay.HTTP{}}, payment.WorkerConfig{Concurrency: 4}).Run(ctx)
 			<-deliveryDone
 			<-batchDone
 			<-retentionDone
+			<-authCleanupDone
 		}()
 	} else {
 		close(workerDone)

@@ -1,5 +1,20 @@
 # Pembelian Kredit melalui Merchant Atlas
 
+## Tampilan UX Desember 2026
+
+Pusat Kredit memakai tab Beli Kredit (`/kredit` atau `#isi`), Riwayat pembelian
+(`#pembelian`) dan Mutasi Kredit (`#riwayat`). Saldo layanan tetap terlihat di
+atas. Nominal cepat Rp10.000/Rp25.000/Rp50.000/Rp100.000 melengkapi input manual;
+validasi nominal tetap. Draf biasa dan intent belum pasti disimpan terpisah,
+dibatasi pemilik akun, dan bertahan saat berpindah tab atau reload. Hasil belum
+pasti mengunci nominal untuk memulihkan pembelian yang sama.
+
+Riwayat pembelian menggunakan tabel/item mobile dan detail kembali ke tab asal.
+Mutasi memakai tabel dengan referensi posting dalam dialog; menjelaskan pembelian,
+pemberian, biaya dan penyesuaian sebagai jenis
+terpisah; batas 100 posting bukan riwayat lengkap. Kontrak/settlement berikut
+tidak berubah. Lihat [catatan UX](dashboard-merchant-contextual.md) untuk bukti terkini.
+
 Admin mengatur satu Merchant Atlas di `/admin/merchant-atlas`. Koneksi provider
 dimiliki platform (`owner_kind=atlas`, tanpa `user_id`), bukan Pengguna. QRIS dan
 token memakai validasi lokal serta enkripsi AES-GCM yang sama dengan Merchant

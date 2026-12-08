@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { formatDateTime } from "@/lib/date-format"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { ContextPanel } from "@/components/context-panel"
 
 type Attempt = { number: number; started_at: string; finished_at: string | null; destination: string; configuration_version: number; http_status: number | null; outcome: string }
 export type WebhookRun = { id: string; kind: "automatic" | "manual"; active: boolean; created_at: string; deadline: string; next_attempt_at: string; attempts: number; pruned_attempts: number; status: "pending" | "delivered" | "failed"; history: Attempt[] }
 type Run = WebhookRun
 type Event = { id: string; occurred_at: string; status_version: number; body: string; webhook_configured: boolean; runs: Run[] }
 const runLabel = { pending: "Menunggu pengiriman / retry", delivered: "Diterima (2xx)", failed: "Jendela retry berakhir" }
-const time = (value: string) => `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`
+const time = (value: string) => formatDateTime(value, true)
 
 export function PrunedWebhookNotice({ count }: { count: number }) {
   if (!count) return null
@@ -56,7 +58,7 @@ export function WebhookHistory({ paymentID, statusVersion }: { paymentID: string
         <h3>{JSON.parse(event.body).type}</h3>
         <p className="break-all">Event ID: {event.id} · status version {event.status_version} · contract version {JSON.parse(event.body).contract_version}</p>
         <p>Waktu kejadian: <time dateTime={event.occurred_at}>{time(event.occurred_at)}</time></p>
-        <details><summary className="cursor-pointer underline">Body event asli</summary><pre aria-label="Body event immutable" className="mt-3 whitespace-pre-wrap break-all text-sm">{event.body}</pre></details>
+        <ContextPanel title="Body event asli"><pre aria-label="Body event immutable" className="whitespace-pre-wrap break-all text-sm">{event.body}</pre></ContextPanel>
         <ReplayEvent key={`${paymentID}/${event.id}`} paymentID={paymentID} event={event} onSaved={() => setReload(value => value + 1)} />
         {event.runs.length === 0 && <p>Tidak ada run otomatis: URL belum tersedia saat event dibuat.</p>}
         {event.runs.map(run => <Card key={run.id} size="sm">
@@ -104,7 +106,7 @@ function ReplayEvent({ paymentID, event, onSaved }: { paymentID: string; event: 
     } catch (error) {
       // Preserve the key after any uncertain response, even if the worker has
       // finished before the user retries. A fresh key could duplicate a run.
-      setError(`Hasil kirim ulang belum dipastikan. Coba pastikan hasil dengan key yang sama. ${error instanceof Error ? error.message : "Koneksi terputus."}`)
+      setError(`Hasil kirim ulang belum dipastikan. Coba periksa kembali pengiriman yang sama. ${error instanceof Error ? error.message : "Koneksi terputus."}`)
     } finally { submitting.current = false; setPending(false) }
   }
   return <div className="flex flex-col gap-3">

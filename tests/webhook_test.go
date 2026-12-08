@@ -248,7 +248,7 @@ func TestWebhookConfigurationRepairDoesNotBackfillOrExtendDeadline(t *testing.T)
 
 func TestWebhookProductionWorkerDeliversWithoutCallingPrivateDestinations(t *testing.T) {
 	f := newIdentityFixture(t)
-	f.clock.Store(time.Now().UTC().UnixNano())
+	f.clock.Store(time.Now().UTC().Add(-20 * time.Minute).UnixNano())
 	c := verifiedOwner(t, f, "production-webhook@example.test")
 	var calls atomic.Int64
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(204) }))
@@ -257,6 +257,12 @@ func TestWebhookProductionWorkerDeliversWithoutCallingPrivateDestinations(t *tes
 	input["webhook_url"] = receiver.URL
 	c.call("POST", "/api/v1/onboarding", jsonInput(input), 201)
 	p := paymentCall(t, c, "private-destination", map[string]any{"merchant_code": "toko-01_A", "amount": 1}, 201)["data"].(map[string]any)
+	// Exercise production webhook delivery without giving the real provider
+	// adapter active work. All domain transitions use the controlled local clock.
+	f.clock.Store(time.Now().UTC().UnixNano())
+	if err := payment.New(f.pool, "http://atlas.example.test", func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }).AdvanceDeadlines(context.Background(), 100); err != nil {
+		t.Fatal(err)
+	}
 	f.h.start("worker", "SECRETS_ENCRYPTION_KEY="+fixtureEncryptionKey)
 	defer f.h.stop("worker")
 	deadline := time.Now().Add(15 * time.Second)
@@ -422,7 +428,7 @@ func TestWebhookReceiverIgnoresOutOfOrderEvents(t *testing.T) {
 		var event struct {
 			Payment struct {
 				StatusVersion int `json:"status_version"`
-			} `json:"payment"`
+			} `json:"atlas"`
 		}
 		_ = json.Unmarshal(body, &event)
 		if event.Payment.StatusVersion == 1 {
@@ -475,7 +481,7 @@ func TestWebhookReceiverIgnoresOutOfOrderEvents(t *testing.T) {
 		if err := json.Unmarshal([]byte(e.(map[string]any)["body"].(string)), &body); err != nil {
 			t.Fatal(err)
 		}
-		if body["contract_version"] != float64(1) || body["payment"].(map[string]any)["status_version"] != float64(i+1) || body["occurred_at"] == nil {
+		if body["contract_version"] != float64(2) || body["atlas"].(map[string]any)["status_version"] != float64(i+1) || body["occurred_at"] == nil {
 			t.Fatal("event contract missing")
 		}
 	}

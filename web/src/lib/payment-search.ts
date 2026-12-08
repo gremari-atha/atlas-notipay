@@ -17,5 +17,5 @@ export function validatePaymentSearch(search: Record<string, unknown>): PaymentS
 // Only known user destinations can be used as a return link, never an external
 // URL supplied in a detail query string.
 export function paymentReturnTo(value: unknown): string {
-  return typeof value === "string" && (value === "/dashboard" || value === "/kredit" || value === "/kredit#riwayat" || value === "/transaksi" || value.startsWith("/transaksi?")) ? value : "/transaksi"
+  return typeof value === "string" && (value === "/dashboard" || ["/kredit", "/kredit#isi", "/kredit#pembelian", "/kredit#riwayat", "/webhook-gagal"].includes(value) || value === "/transaksi" || value.startsWith("/transaksi?") || value.startsWith("/webhook-gagal?")) ? value : "/transaksi"
 }

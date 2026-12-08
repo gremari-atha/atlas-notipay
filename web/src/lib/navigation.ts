@@ -2,7 +2,7 @@ type NavigationGroup = { label: string; items: [string, string][] }
 
 export const userNavigation: NavigationGroup[] = [
   { label: "Aktivitas", items: [["/dashboard", "Ringkasan"], ["/transaksi", "Transaksi"], ["/merchant", "Merchant"], ["/kredit", "Kredit"]] },
-  { label: "Integrasi", items: [["/koneksi", "Koneksi provider"], ["/api-key", "API key"], ["/webhook-gagal", "Webhook"]] },
+  { label: "Integrasi", items: [["/koneksi", "Koneksi provider"], ["/api-key", "API key"], ["/webhook-gagal", "Kegagalan webhook"]] },
   { label: "Akun", items: [["/notifikasi", "Notifikasi"], ["/akun", "Akun"]] },
 ]
 

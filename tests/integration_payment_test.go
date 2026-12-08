@@ -18,6 +18,7 @@ import (
 
 func integrationPaymentCall(t *testing.T, base, token, key, input string, status int) map[string]any {
 	t.Helper()
+	input = fixtureOrderInput(t, input, key)
 	r, _ := http.NewRequest("POST", base+"/api/v1/transactions", strings.NewReader(input))
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Content-Type", "application/json")
@@ -37,6 +38,7 @@ func integrationPaymentCall(t *testing.T, base, token, key, input string, status
 	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Request-ID") == "" {
 		t.Fatal("payment API must use common no-store/request identifier contract")
 	}
+	body = fixtureIntegrationProjection(t, body)
 	if res.StatusCode >= 400 {
 		failure := body["error"].(map[string]any)
 		if failure["code"] == "" || failure["message"] == "" || failure["request_id"] != res.Header.Get("X-Request-ID") {
@@ -55,8 +57,8 @@ func TestIntegrationPaymentConcurrentRetriesShareAccountScopeAndCanonicalIntent(
 	c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)
 	one := c.call("POST", apiKeysPath, `{"name":"One"}`, 201)["data"].(map[string]any)
 	two := c.call("POST", apiKeysPath, `{"name":"Two"}`, 201)["data"].(map[string]any)
-	input := `{"merchant_code":"toko-01_A","amount":25100,"mode":"qris_payload","reference_id":"same-order","metadata":{"a":9007199254740993,"b":{"x":1,"y":2}}}`
-	reordered := `{"metadata":{"b":{"y":2,"x":1},"a":9007199254740993},"reference_id":"same-order","mode":"qris_payload","amount":25100,"merchant_code":"toko-01_A"}`
+	input := `{"order_id":"test-account-operation","merchant_code":"toko-01_A","amount":25100,"mode":"qris_payload","reference_id":"same-order","metadata":{"a":9007199254740993,"b":{"x":1,"y":2}}}`
+	reordered := `{"order_id":"test-account-operation","metadata":{"b":{"y":2,"x":1},"a":9007199254740993},"reference_id":"same-order","mode":"qris_payload","amount":25100,"merchant_code":"toko-01_A"}`
 	var wg sync.WaitGroup
 	results := make(chan map[string]any, 12)
 	for i := range 12 {
@@ -196,6 +198,7 @@ func TestIntegrationPaymentCreatesBothModesThroughSharedDomain(t *testing.T) {
 	key := c.call("POST", apiKeysPath, `{"name":"App"}`, 201)["data"].(map[string]any)["secret"].(string)
 	for _, mode := range []string{"payment_page", "qris_payload"} {
 		input := map[string]any{"merchant_code": "toko-01_A", "amount": 25100, "mode": mode, "reference_id": "order-1", "description": "Publik", "metadata": map[string]any{"private": "owner-only", "number": json.Number("9007199254740993")}}
+		input["order_id"] = "test-" + mode
 		if mode == "payment_page" {
 			input["callback_url"] = "https://merchant.example.test/return?order=a%26b"
 		}
@@ -291,6 +294,7 @@ func integrationPaymentOwner(t *testing.T) (*identityFixture, *identityClient, s
 func TestIntegrationPaymentLostResponseRecoversAcrossRestart(t *testing.T) {
 	f, c, secret := integrationPaymentOwner(t)
 	input := `{"merchant_code":"toko-01_A","amount":25100,"mode":"qris_payload","reference_id":"reusable"}`
+	input = fixtureOrderInput(t, input, "lost-response")
 	dropped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.server.Config.Handler.ServeHTTP(httptest.NewRecorder(), r)
 		conn, _, err := w.(http.Hijacker).Hijack()
@@ -363,6 +367,7 @@ func TestIntegrationPaymentRejectsBrowserSessionCredentials(t *testing.T) {
 func TestIntegrationPaymentReadsAndRetriesNeverContactProvider(t *testing.T) {
 	_, c, secret := integrationPaymentOwner(t)
 	input := `{"merchant_code":"toko-01_A","amount":25100,"mode":"qris_payload"}`
+	input = fixtureOrderInput(t, input, "local-only")
 	p := integrationPaymentCall(t, c.base, secret, "local-only", input, 201)["data"].(map[string]any)
 	path := "/api/v1/transactions/" + p["id"].(string)
 	// No creation/status call is permitted to trigger provider HTTP. Test clients

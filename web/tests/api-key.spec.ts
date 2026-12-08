@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 
@@ -21,10 +22,17 @@ test("create and copy an API key once, reload without readback, then revoke inte
   await page.goto("/dashboard")
   await page.getByRole("link", { name: "API key", exact: true }).click()
   await expect(page.getByRole("heading", { name: "API key", exact: true })).toBeVisible()
+  await expect(page.getByLabel("Nama API key", { exact: true })).not.toBeVisible()
+  await page.getByRole("button", { name: "Buat key bernama", exact: true }).click()
   await page.getByLabel("Nama API key", { exact: true }).fill("Production")
   await page.getByRole("button", { name: "Buat API key", exact: true }).click()
   const secretInput = page.getByLabel("API key baru", { exact: true })
   await expect(secretInput).toBeVisible()
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("Denied") } } }))
+  await page.getByRole("button", { name: "Salin API key", exact: true }).click()
+  await expect(page.getByRole("status")).toContainText("secara manual")
+  await expect(secretInput).toBeVisible()
+  await page.evaluate(() => { delete (navigator as unknown as { clipboard?: unknown }).clipboard })
   const secret = await secretInput.inputValue()
   // Avoid assertion output containing credential values.
   expect(secret.startsWith("atlas_") && secret.length >= 40).toBe(true)
@@ -36,6 +44,15 @@ test("create and copy an API key once, reload without readback, then revoke inte
   expect((await request.get("/api/v1/merchants", { headers: auth })).status()).toBe(200)
   expect((await (await request.get("/api/v1/credit-balance", { headers: auth })).json()).data.balance).toBe(1000)
   expect(await page.evaluate(value => !JSON.stringify([localStorage, sessionStorage]).includes(value), secret)).toBe(true)
+  await page.getByRole("button", { name: "Buat key bernama", exact: true }).click()
+  await expect(secretInput).toBeVisible()
+  await page.getByRole("link", { name: "Merchant", exact: true }).click()
+  await expect(page.getByRole("alertdialog")).toContainText("API key sudah disimpan?")
+  await page.getByRole("button", { name: "Tetap di sini", exact: true }).click()
+  await expect(page).toHaveURL(/\/api-key$/)
+  await expect(secretInput).toBeVisible()
+  expect(await secretInput.inputValue() === secret).toBe(true)
+  page.once("dialog", dialog => dialog.accept())
   await page.reload()
   await expect(page.getByRole("heading", { name: "Production", exact: true })).toBeVisible()
   await expect(secretInput).toHaveCount(0)
@@ -44,12 +61,25 @@ test("create and copy an API key once, reload without readback, then revoke inte
   expect(listed.headers()["cache-control"]).toBe("no-store")
   expect((await listed.text()).includes(secret)).toBe(false)
   await page.getByRole("button", { name: "Cabut Production", exact: true }).click()
+  await page.getByRole("button", { name: "Batal", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Cabut Production", exact: true })).toBeFocused()
+  await page.getByRole("button", { name: "Cabut Production", exact: true }).click()
   await page.getByRole("button", { name: "Ya, cabut akses", exact: true }).click()
   await expect(page.getByText("Dicabut", { exact: true })).toBeVisible()
   expect((await request.get("/api/v1/credit-balance", { headers: auth })).status()).toBe(401)
   await page.reload()
   await expect(page.getByRole("heading", { name: "Production", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Cabut Production", exact: true })).toHaveCount(0)
+  if (process.env.UX_EVIDENCE_ROOT) {
+    const directory = `${process.env.UX_EVIDENCE_ROOT}/keys`
+    mkdirSync(directory, { recursive: true })
+    for (const width of [360, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: `${directory}/dicabut-${width}.png`, fullPage: true })
+    }
+  }
   await page.setViewportSize({ width: 360, height: 900 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])

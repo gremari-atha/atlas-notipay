@@ -5,7 +5,9 @@ import type { Payment } from "@/lib/payment"
 import type { CreditHistory } from "@/lib/credit"
 
 export type ProviderConnection = {
-  id: string; provider: "shopeepay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
+  id: string; provider: "shopeepay" | "gopay"; status: "untested" | "healthy" | "temporary_failure" | "credentials_rejected"; token: string
+  auth_state?: "legacy" | "ready" | "refreshing" | "reauth_required" | "temporary_failure"
+  source_merchant_id?: string; source_store_id?: string
   last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
   diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
   diagnostic_state: "unavailable" | "available" | "expired"
@@ -73,7 +75,7 @@ export function merchantFormBody(values: FormData, editing = false, extraFields:
     input[name] = String(values.get(name) ?? "")
   }
   if (!editing) {
-    input.provider = "shopeepay"
+    input.provider = String(values.get("provider") ?? "shopeepay")
     if (!input.connection_id) input.provider_token = String(values.get("provider_token") ?? "")
   }
   // Keep range integers exact all the way to Go's int64 decoder. Number() would

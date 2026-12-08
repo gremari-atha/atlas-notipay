@@ -1,5 +1,15 @@
 # Pemberian Kredit individual (tiket 20)
 
+## Tampilan UX Desember 2026
+
+Pencarian penerima memakai tabel; identitas/riwayat dibuka dalam dialog baca-saja.
+Form mengelompokkan jumlah dan alasan internal, terpisah dari pesan opsional.
+Ringkasan sebelum submit menyebut email penerima, jumlah Kredit, serta ada/tidaknya
+pesan inbox. Hasil persisten memiliki **Periksa Pengguna setelah pemberian**;
+jika berasal dari investigasi, rantai kembali ke hasil Transaksi dipertahankan.
+Tidak ada perubahan kontrak maupun pemulihan key di bawah. Bukti terkini:
+[catatan UX](dashboard-merchant-contextual.md).
+
 Admin → **Pemberian Kredit** (`/admin/kredit`) mencari email lengkap/sebagian
 atau ID tepat, memilih satu Pengguna, dan memeriksa identitas, status akun,
 saldo serta hingga 100 posting terbaru. Pencarian literal case-insensitive

@@ -99,3 +99,19 @@
   .legal-content a { @apply text-primary underline underline-offset-4; }
   .skip-link { @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:rounded-lg focus:bg-background focus:p-4 focus:text-primary focus:shadow-lg; }
 }
+
+@layer utilities {
+  .context-sections > section + section { @apply border-t pt-4; }
+  .context-sections ol > li + li { @apply border-t pt-3; }
+  .context-sections > dl + dl { @apply border-t pt-4; }
+  .record-table { @apply min-w-0; }
+  .record-table [data-slot=table-cell] { @apply whitespace-normal break-words px-3 py-3; overflow-wrap: anywhere; }
+  .record-table [data-slot=table-head] { @apply bg-muted/40 px-3; }
+  @media (width < 80rem) {
+    .record-table [data-slot=table-header] { @apply sr-only; }
+    .record-table [data-slot=table], .record-table [data-slot=table-body] { @apply block; }
+    .record-table [data-slot=table-row] { @apply flex flex-col gap-2 p-4; }
+    .record-table [data-slot=table-cell] { @apply flex items-start justify-between gap-3 p-0; }
+    .record-table [data-slot=table-cell]::before { content: attr(data-label); @apply shrink-0 text-xs text-muted-foreground; }
+  }
+}

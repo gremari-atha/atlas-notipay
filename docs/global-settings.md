@@ -1,5 +1,11 @@
 # Pengaturan tarif dan kedaluwarsa pembayaran
 
+Form UX Desember 2026 memisahkan **Aturan transaksi baru** dari **Catatan
+perubahan**. Hasil simpan ditampilkan dekat form; versi/actor/waktu berada pada
+dialog Riwayat pengaturan dengan tanggal manusia WIB. Konflik/hasil belum pasti tetap
+memblokir penyimpanan sampai baca ulang, bukan membuat versi pengganti otomatis.
+Lihat [catatan UX](dashboard-merchant-contextual.md); hasil uji historis di bawah tidak diganti.
+
 Admin membuka `/admin/pengaturan`. Pengguna, Merchant, dan API key tidak dapat
 mengubah tarif atau tenggat global maupun memberikan override saat membuat
 pembayaran. Nilai awal: **0,5%** dan **900 detik (15 menit)**. Jendela penyelesaian

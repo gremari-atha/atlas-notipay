@@ -34,6 +34,7 @@ test("Google identity receives one bonus, completes onboarding and returns to it
     await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko Google")
     await page.getByLabel("Kode Merchant", { exact: true }).fill("google_01")
     await page.getByLabel("QRIS statis (teks)", { exact: true }).fill("00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50")
+    await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
     await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-google-provider-not-live")
     await page.getByLabel("WhatsApp", { exact: true }).fill("081234567890")
     await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()

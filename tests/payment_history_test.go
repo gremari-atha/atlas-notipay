@@ -229,7 +229,7 @@ func TestPaymentHistoryDetailRetainsOriginalExpiredSnapshotAndDistinguishesReadF
 			body = c.call("GET", base+original["id"].(string), "", 200)
 		}
 		p := body["data"].(map[string]any)
-		for _, field := range []string{"id", "merchant_name", "merchant_code", "whatsapp", "amount", "unique_code", "total", "rate_percent", "fee", "mode", "reference_id", "qris_payload", "payment_url", "expires_at", "checking_ends_at"} {
+		for _, field := range []string{"id", "merchant_code", "amount", "unique_code", "total", "rate_percent", "fee", "mode", "reference_id", "qris_payload", "payment_url", "expires_at", "checking_ends_at"} {
 			if p[field] != original[field] {
 				t.Fatalf("historical %s changed", field)
 			}

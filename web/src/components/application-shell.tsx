@@ -107,6 +107,8 @@ function WorkspaceBreadcrumb({ admin }: { admin: boolean }) {
   if (pathname === home) return null
   const label = (admin ? adminNavigation : userNavigation).flatMap(group => group.items).find(([href]) => href === pathname)?.[1]
   const transactionDetail = pathname.startsWith(admin ? "/admin/transaksi/" : "/transaksi/")
+  const merchantEditor = !admin && pathname.startsWith("/merchant/")
+  if (merchantEditor) return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to="/dashboard" />}>Dashboard</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbLink render={<Link to="/merchant" />}>Merchant</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage>{pathname === "/merchant/baru" ? "Tambah Merchant" : "Edit Merchant"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
   return <Breadcrumb aria-label="Jalur halaman" className="px-5 pt-6 sm:px-8"><BreadcrumbList><BreadcrumbItem><BreadcrumbLink render={<Link to={home} />}>{admin ? "Dashboard Admin" : "Dashboard"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />{transactionDetail && (admin || returnTo !== "/dashboard") && <><BreadcrumbItem><BreadcrumbLink render={<a href={returnTo} />}>{!admin && returnTo.startsWith("/kredit") ? "Kredit" : "Transaksi"}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}<BreadcrumbItem><BreadcrumbPage>{transactionDetail ? pathname === "/transaksi/baru" ? "Buat pembayaran" : "Detail pembayaran" : label ?? "Halaman"}</BreadcrumbPage></BreadcrumbItem></BreadcrumbList></Breadcrumb>
 }
 

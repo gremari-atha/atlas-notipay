@@ -42,12 +42,15 @@ type Record struct {
 }
 
 type Request struct {
-	Provider     string    `json:"provider"`
-	ConnectionID string    `json:"connection_id"`
-	Credential   string    `json:"credential"`
-	From         time.Time `json:"from"`
-	Until        time.Time `json:"until"`
-	Cursor       string    `json:"cursor"`
+	Provider         string    `json:"provider"`
+	ConnectionID     string    `json:"connection_id"`
+	Credential       string    `json:"credential"`
+	SourceMerchantID string    `json:"source_merchant_id,omitempty"`
+	OutletID         string    `json:"outlet_id,omitempty"`
+	DeviceID         string    `json:"device_id,omitempty"`
+	From             time.Time `json:"from"`
+	Until            time.Time `json:"until"`
+	Cursor           string    `json:"cursor"`
 }
 
 type Failure string

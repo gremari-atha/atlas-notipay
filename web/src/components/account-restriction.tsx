@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { formatDateTime } from "@/lib/date-format"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -11,6 +12,9 @@ import { AuthError } from "@/lib/session"
 import { AdminCreditHistory } from "@/components/admin-credit-history"
 import { adminReturnTo, userLink } from "@/lib/admin-operations"
 import { AdminDisclosure } from "@/components/admin-disclosure"
+import { RecordTable } from "@/components/record-table"
+import { useNavigate } from "@tanstack/react-router"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 
 const storageKey = "atlas-admin-account-restriction-intent"
 type Draft = { key: string; userID: string; email: string; input: RestrictionInput }
@@ -18,9 +22,11 @@ function remember(draft: Draft | null) {
   try { if (draft) sessionStorage.setItem(storageKey, JSON.stringify(draft)); else sessionStorage.removeItem(storageKey) }
   catch { /* In-memory intent still supports the same-key retry. */ }
 }
-const date = (value: string) => new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) + " WIB"
+const date = (value: string) => formatDateTime(value, true)
 
-export function AccountRestrictions({ initialUserID = "", initialQuery = "", returnTo = "" }: { initialUserID?: string; initialQuery?: string; returnTo?: string }) {
+export function AccountRestrictions({ initialUserID = "", initialQuery = "", initialCursor = "", returnTo = "" }: { initialUserID?: string; initialQuery?: string; initialCursor?: string; returnTo?: string }) {
+  const navigate = useNavigate()
+  const [confirming, setConfirming] = useState<RestrictionAction | null>(null)
   const [query, setQuery] = useState(initialQuery)
   const [searched, setSearched] = useState(initialQuery)
   const [page, setPage] = useState<UserPage | null>(null)
@@ -37,6 +43,9 @@ export function AccountRestrictions({ initialUserID = "", initialQuery = "", ret
     async function restore() {
       let saved: Draft | null = null
       try { saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") } catch { /* No stored intent. */ }
+      // Browser Back from a selected account must restore the search surface.
+      // A recoverable financial/access intent still takes precedence over URL.
+      if (!saved && !initialUserID && active) { setDetail(null); setResult(null) }
       if (saved && typeof saved.key === "string" && typeof saved.userID === "string" && typeof saved.email === "string" && typeof saved.input?.reason === "string" && Object.hasOwn(restrictionLabels, saved.input.action)) {
         if (active) { setDraft(saved); setReason(saved.input.reason) }
         try {
@@ -49,29 +58,30 @@ export function AccountRestrictions({ initialUserID = "", initialQuery = "", ret
         catch (caught) { if (active) setError(caught as AuthError) }
       }
       if (!saved && initialQuery) {
-        try { const found = await restrictionRequest<UserPage>(`users?${new URLSearchParams({ q: initialQuery })}`); if (active) setPage(found) }
+        try { const found = await restrictionRequest<UserPage>(`users?${new URLSearchParams({ q: initialQuery, cursor: initialCursor })}`); if (active) setPage(found) }
         catch (caught) { if (active) setError(caught as AuthError) }
       }
       if (active) setPending(false)
     }
     void restore()
     return () => { active = false }
-  }, [initialUserID, initialQuery])
+  }, [initialUserID, initialQuery, initialCursor])
   async function search(cursor = "") {
     if (locked || busy.current) return
     busy.current = true; setPending(true); setError(null)
     try {
       const q = cursor ? searched : query.trim()
       const found = await restrictionRequest<UserPage>(`users?${new URLSearchParams({ q, cursor })}`)
-      setSearched(q); setPage(current => cursor && current ? { items: [...current.items, ...found.items], next_cursor: found.next_cursor } : found)
+      setSearched(q); setPage(found)
       if (!cursor) { setDetail(null); setResult(null) }
+      void navigate({ to: "/admin/pengguna", search: { q, ...(cursor ? { cursor } : {}), ...(returnTo ? { returnTo } : {}) } })
     } catch (caught) { setError(caught as AuthError) }
     finally { busy.current = false; setPending(false) }
   }
   async function select(id: string) {
     if (locked || busy.current) return
     busy.current = true; setPending(true); setError(null); setResult(null); setDetail(null)
-    try { setDetail(await restrictionRequest<AccountDetail>(`users/${encodeURIComponent(id)}`)); setReason("") }
+    try { setDetail(await restrictionRequest<AccountDetail>(`users/${encodeURIComponent(id)}`)); setReason(""); void navigate({ to: "/admin/pengguna", search: { ...(searched ? { q: searched } : {}), ...(initialCursor ? { cursor: initialCursor } : {}), user_id: id, ...(returnTo ? { returnTo } : {}) } }) }
     catch (caught) { setError(caught as AuthError) }
     finally { busy.current = false; setPending(false) }
   }
@@ -93,20 +103,17 @@ export function AccountRestrictions({ initialUserID = "", initialQuery = "", ret
   }
   return <>
     {returnTo && <a href={adminReturnTo(returnTo)} className="underline">Kembali ke transaksi</a>}
-    <Card>
+    {!detail && !draft && <Card>
       <CardHeader><CardTitle>Cari dan periksa Pengguna</CardTitle><CardDescription>Temukan akun melalui email atau ID Pengguna.</CardDescription></CardHeader>
       <CardContent><form onSubmit={event => { event.preventDefault(); void search() }}><FieldGroup>
         <Field data-disabled={locked} data-invalid={!!error?.fields.q}><FieldLabel htmlFor="restriction-search">Cari Pengguna</FieldLabel><Input id="restriction-search" value={query} onChange={event => setQuery(event.target.value)} disabled={locked} maxLength={254} aria-invalid={!!error?.fields.q} />{error?.fields.q && <FieldError>{error.fields.q}</FieldError>}</Field>
         <Button type="submit" disabled={locked || !query.trim()}>Cari</Button>
       </FieldGroup></form></CardContent>
-    </Card>
+    </Card>}
     {pending && <p role="status">Memuat atau memproses tindakan…</p>}
     {error && <Alert variant="destructive"><AlertTitle>Tindakan belum dipastikan</AlertTitle><AlertDescription>{error.message}{error.code === "admin_unauthorized" && <a href="/admin/masuk" className="underline">Masuk Admin kembali, lalu buka pembatasan akun untuk memulihkan.</a>}</AlertDescription></Alert>}
-    {page && <section aria-label="Hasil pencarian"><ul className="flex flex-col gap-3">{page.items.map(user => <li key={user.id}><Card>
-      <CardHeader><CardTitle><span className="break-all">{user.email}</span></CardTitle><CardDescription>{user.email_verified ? "Terverifikasi" : "Belum verifikasi"}</CardDescription></CardHeader>
-      <CardContent><p>{BigInt(user.balance_exact).toLocaleString("id-ID")} Kredit · {user.payments_blocked ? "Transaksi diblokir" : "Transaksi tidak diblokir"} · {user.access_frozen ? "Akses dibekukan" : "Akses aktif"}</p></CardContent>
-      <CardFooter><Button variant="outline" aria-label={`Periksa ${user.email}`} disabled={locked} onClick={() => void select(user.id)}>Detail Pengguna</Button></CardFooter>
-    </Card></li>)}</ul>{page.items.length === 0 && <Empty><EmptyHeader><EmptyTitle>Pengguna tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau gunakan ID Pengguna yang tepat.</EmptyDescription></EmptyHeader></Empty>}{page.next_cursor && <Button variant="outline" disabled={locked} onClick={() => void search(page.next_cursor)}>Muat Pengguna berikutnya</Button>}</section>}
+    {page && !detail && !draft && <section aria-label="Hasil pencarian" className="flex flex-col gap-3"><RecordTable label="Daftar Pengguna" columns={["Pengguna", "Verifikasi", "Saldo Kredit", "Pembatasan", "Aksi"]} rows={page.items.map(user => ({ id: user.id, cells: [user.email, user.email_verified ? "Terverifikasi" : "Belum verifikasi", <strong className="block text-right tabular-nums">{BigInt(user.balance_exact).toLocaleString("id-ID")} Kredit</strong>, <p>{user.payments_blocked ? "Transaksi diblokir" : "Transaksi tidak diblokir"} · {user.access_frozen ? "Akses dibekukan" : "Akses aktif"}</p>, <Button variant="outline" aria-label={`Periksa ${user.email}`} disabled={locked} onClick={() => void select(user.id)}>Detail Pengguna</Button>] }))} />{page.items.length === 0 && <Empty><EmptyHeader><EmptyTitle>Pengguna tidak ditemukan</EmptyTitle><EmptyDescription>Periksa email atau gunakan ID Pengguna yang tepat.</EmptyDescription></EmptyHeader></Empty>}{initialCursor && <a href={userLink("", { q: searched, returnTo })} className="underline">Kembali ke awal hasil</a>}{page.next_cursor && <Button variant="outline" disabled={locked} onClick={() => void search(page.next_cursor)}>Muat Pengguna berikutnya</Button>}</section>}
+    {(detail || draft) && <Button variant="outline" className="self-start" disabled={locked} onClick={() => { setDetail(null); setResult(null); void navigate({ to: "/admin/pengguna", search: { q: searched, ...(returnTo ? { returnTo } : {}) } }) }}>Kembali ke pencarian Pengguna</Button>}
     {(detail || draft) && <Card>
       <CardHeader><CardTitle>Detail Pengguna: <span className="break-all">{draft?.email ?? detail!.user.email}</span></CardTitle><CardDescription>Alasan hanya untuk Admin. Setiap perubahan mengirim notifikasi persisten tanpa mengungkap alasan internal.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -115,9 +122,9 @@ export function AccountRestrictions({ initialUserID = "", initialQuery = "", ret
           <p>Saldo: {BigInt(detail.credits.balance_exact).toLocaleString("id-ID")} Kredit · {detail.user.email_verified ? "Email terverifikasi" : "Belum verifikasi"}</p>
           <div className="flex flex-wrap gap-3"><a className="underline" href={`/admin/kredit?${new URLSearchParams({ user_id: detail.user.id, returnTo: userLink(detail.user.id, { q: searched, returnTo }) })}`}>Berikan Kredit kepada Pengguna</a><a className="underline" href={`/admin/transaksi?user_id=${encodeURIComponent(detail.user.id)}`}>Lihat transaksi Pengguna</a></div>
           <AdminDisclosure title="Identitas Pengguna"><p>ID: <span className="break-all">{detail.user.id}</span> · Login: {detail.user.login_method}</p></AdminDisclosure>
-          <details><summary>Riwayat Kredit (berhalaman dan berfilter)</summary><AdminCreditHistory userID={detail.user.id} /></details>
+          <AdminDisclosure title="Riwayat Kredit (berhalaman dan berfilter)"><AdminCreditHistory userID={detail.user.id} /></AdminDisclosure>
         </>}
-        <p>Blokir hanya menghentikan pembayaran baru; login, riwayat, dan pembelian Kredit tetap tersedia. Freeze mencabut semua sesi serta menolak API key dan pembelian Kredit baru. Unfreeze memerlukan login baru; sesi lama tidak dipulihkan.</p>
+        <section aria-label="Dampak pembatasan" className="flex flex-col gap-3"><h3 className="font-medium">Pilih dampak yang sesuai</h3><dl className="grid gap-3 sm:grid-cols-2"><div><dt className="font-medium">Blokir transaksi</dt><dd>Hanya menghentikan pembayaran pelanggan baru. Login, riwayat, dan pembelian Kredit tetap tersedia.</dd></div><div><dt className="font-medium">Pembekuan akses akun</dt><dd>Mencabut semua sesi serta menolak API key dan pembelian Kredit baru. Membuka pembekuan memerlukan login baru; sesi lama tidak dipulihkan.</dd></div></dl><p className="text-sm text-muted-foreground">Penyelesaian transaksi aktif, saldo, dan riwayat tetap dipertahankan pada kedua tindakan.</p></section>
         <FieldGroup><Field data-disabled={locked} data-invalid={!!error?.fields.reason}>
           <FieldLabel htmlFor="restriction-reason">Alasan internal</FieldLabel><Input id="restriction-reason" value={reason} onChange={event => setReason(event.target.value)} disabled={locked} maxLength={1000} aria-invalid={!!error?.fields.reason} aria-describedby="restriction-reason-help" />
           <FieldDescription id="restriction-reason-help">Wajib, maksimal 1.000 byte tanpa karakter kontrol. Jangan masukkan kredensial atau rahasia.</FieldDescription>{error?.fields.reason && <FieldError>{error.fields.reason}</FieldError>}
@@ -125,8 +132,7 @@ export function AccountRestrictions({ initialUserID = "", initialQuery = "", ret
         {draft && <p role="status">Tindakan {restrictionLabels[draft.input.action]} dipertahankan. Pulihkan hasil sebelum membuat tindakan berbeda.</p>}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-3">{draft ? <Button disabled={pending} onClick={() => void submit()}>Ulangi tindakan yang sama</Button> : detail && <>
-        <Button variant="outline" disabled={locked} onClick={() => void submit(detail.user.payments_blocked ? "unblock" : "block")}>{restrictionLabels[detail.user.payments_blocked ? "unblock" : "block"]}</Button>
-        <Button variant="outline" disabled={locked} onClick={() => void submit(detail.user.access_frozen ? "unfreeze" : "freeze")}>{restrictionLabels[detail.user.access_frozen ? "unfreeze" : "freeze"]}</Button>
+        {([detail.user.payments_blocked ? "unblock" : "block", detail.user.access_frozen ? "unfreeze" : "freeze"] as RestrictionAction[]).map(action => <AlertDialog key={action} open={confirming === action} onOpenChange={open => setConfirming(open ? action : null)}><AlertDialogTrigger render={<Button variant="outline" disabled={locked} />}>{restrictionLabels[action]}</AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{restrictionLabels[action]}?</AlertDialogTitle><AlertDialogDescription><span className="break-all">{detail.user.email}</span>. {action === "freeze" ? "Seluruh sesi dicabut; API key dan akses akun ditolak." : action === "unfreeze" ? "Pengguna harus login baru; sesi lama tetap dicabut." : action === "block" ? "Pembayaran pelanggan baru dihentikan; login dan riwayat tetap tersedia." : "Pembayaran pelanggan baru dapat dibuat kembali jika persyaratan lain terpenuhi."} Transaksi aktif, saldo dan riwayat tetap dipertahankan.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { setConfirming(null); void submit(action) }}>Ya, lanjutkan</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>)}
       </>}</CardFooter>
     </Card>}
     {result && <Alert data-testid="restriction-result"><AlertTitle>{result.changed ? "Pembatasan diperbarui" : "Tidak ada perubahan state"}</AlertTitle><AlertDescription>{restrictionLabels[result.action]} · ID {result.id} · {date(result.created_at)}. Hasil tindakan tersimpan; keadaan terkini ditampilkan terpisah.</AlertDescription></Alert>}

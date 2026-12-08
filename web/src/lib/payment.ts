@@ -67,7 +67,7 @@ export async function createPayment(key: string, input: PaymentInput): Promise<P
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
       body: JSON.stringify(input), signal: AbortSignal.timeout(10000),
     })
-  } catch { throw new AuthError("network_error", "Koneksi terputus. Coba lagi dengan key yang sama; pembayaran yang sudah tersimpan tidak dibuat ulang.") }
+  } catch { throw new AuthError("network_error", "Koneksi terputus. Coba periksa kembali pembayaran yang sama; pembayaran yang sudah tersimpan tidak dibuat ulang.") }
   const result = await response.json()
   if (!response.ok) throw new AuthError(result.error.code, result.error.message, result.error.fields)
   return result.data

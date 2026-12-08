@@ -1,8 +1,10 @@
 # Settlement pembayaran — tiket 09–10
 
-Settlement diuji melalui provider sintetis dan **adapter Shopee HTTP nyata
-terhadap fixture**. Keduanya bukan pengujian pembayaran live. Worker deployment
-memakai `provider/shopeepay`, HTTP list-only sesuai ADR 0001. Binary/image produksi
+Settlement diuji melalui provider sintetis serta **adapter HTTP Shopee/GoPay
+terhadap fixture**. Ini bukan pengujian pembayaran live. Worker deployment
+memakai dispatcher `provider/dispatch`, feed HTTP kedua provider dan modul sesi
+terpisah sesuai [ADR 0002](adr/0002-integrasi-qris-dan-sesi-multiprovider.md).
+Binary/image produksi
 tidak mengimpor `provider/synthetic`, tidak menerima URL fixture lewat environment,
 dan tidak menyediakan endpoint paksa sukses. Pengguna melaporkan uji pembayaran
 dan pencocokan live terbatas lulus pada 2026-11-16; lihat
@@ -17,8 +19,9 @@ live oleh agen atau bukti dukungan semua aplikasi Pembayar.
   waktu diterima beserta raw/presisi/makna, dan provenance/hash body.
 - `provider.Search` menyelesaikan seluruh pagination sebelum mengembalikan
   `Result{Complete:true}`. Adapter harus mengenali terminal berdasarkan bukti
-  kontrak, bukan panjang halaman. Cursor berulang diperbolehkan dengan tuple
-  merchant/outlet/ID valid baru. Tuple progres bukan namespace konsumsi.
+  kontrak, bukan asumsi panjang halaman. Pada Shopee, cursor berulang diperbolehkan dengan tuple
+  merchant/outlet/ID valid baru. GoPay memakai offset dan total konsisten antar
+  halaman. Tuple progres bukan namespace konsumsi.
 - Timeout, penolakan kredensial, respons belum lengkap, dan error tidak dikenal
   dibedakan. Data parsial dibuang. Batas pencarian: 100 halaman, 10.000 record,
   20 detik; adapter HTTP membatasi body tiap halaman hingga 1 MiB.
@@ -45,6 +48,9 @@ dan seluruh jendela settlement sekali lagi sebelum commit. Hasil stale dibuang.
 
 Sesudah hasil lengkap, due berikutnya 10 detik dari awal penerapan. Gangguan
 memakai backoff 10, 20, 40, 80, 160, maksimal 320 detik. Kredensial ditolak
+memicu refresh sekali pada sesi terstruktur. Berhasil refresh menaikkan versi/job
+generation dan menghentikan claim lama; token baru yang langsung ditolak sebelum
+feed lengkap berhasil memerlukan reconnect, bukan loop refresh. Penolakan final
 menghentikan pengambilan token yang sama; rotasi pada modul pengelolaan koneksi
 harus menaikkan `credential_version` dan mengembalikan kondisi `untested`.
 Kondisi sehat hanya ditetapkan setelah pencarian lengkap berhasil. API privat
@@ -67,7 +73,8 @@ yang melompati bukti yang terlambat muncul. Batas waktu pembayaran tetap
 
 ## Satu commit finansial
 
-Pencocokan memerlukan provider/koneksi yang sama, outlet persis bila difilter,
+Pencocokan memerlukan provider/koneksi yang sama, ID merchant/store sesi yang
+sama bila tersedia, nama outlet persis bila difilter,
 status sukses dikenal, nominal total tepat, dan waktu dalam rentang. Tidak ada
 agregasi pembayaran kecil. Semua halaman harus lengkap sebelum memilih waktu
 terawal, kemudian ID menurut urutan string Go yang deterministik.
@@ -95,6 +102,8 @@ privat. Label sintetis ditampilkan jelas pada detail; bukan klaim Shopee nyata.
 go test -race ./tests -run '^TestSettlement' -count=1
 go test -race ./internal/provider/synthetic -count=1
 go test -race ./internal/provider/shopeepay -count=1
+go test -race ./internal/provider/gopay ./internal/providersession -count=1
+go test -race ./tests -run '^TestProviderSession' -count=1
 go test -race ./tests -run '^TestShopee' -count=1
 node web/scripts/test-stack.mjs tests/payment.spec.ts
 make test

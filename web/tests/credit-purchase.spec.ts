@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
+import { mkdirSync } from "node:fs"
 import { totp } from "./helpers/totp.mjs"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
@@ -23,13 +24,14 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
   await page.getByLabel("Maksimum Kode unik", { exact: true }).fill("999")
   await page.getByLabel("WhatsApp bantuan Atlas", { exact: true }).fill("+6289876543210")
   const existing = (await (await page.request.get("/api/v1/admin/atlas-merchant")).json()).data
+  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
   if (!existing) await page.getByLabel("Token ShopeePay", { exact: true }).fill("synthetic-platform-token")
   await page.getByLabel("Alasan perubahan", { exact: true }).fill("Menyiapkan pembelian Kredit")
   await page.getByRole("button", { name: "Simpan Merchant Atlas", exact: true }).click()
   await expect(page.getByRole("status")).toContainText("Merchant Atlas tersimpan")
   await page.reload()
-  await expect(page.getByLabel("Token ShopeePay", { exact: true })).not.toBeVisible()
-  await page.getByRole("button", { name: "Koneksi provider Merchant Atlas", exact: true }).click()
+  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
+  await expect(page.getByLabel("Token ShopeePay", { exact: true })).toBeVisible()
   await expect(page.getByLabel("Token ShopeePay", { exact: true })).toHaveValue("")
   expect(await page.content()).not.toContain("synthetic-platform-token")
   const atlas = (await (await page.request.get("/api/v1/admin/atlas-merchant")).json()).data
@@ -58,7 +60,12 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
       else await route.continue()
     })
     await user.getByRole("button", { name: "Buat pembelian Kredit", exact: true }).click()
-    await expect(user.getByRole("alert")).toContainText("key yang sama")
+    await expect(user.getByRole("alert")).toContainText("pembelian yang sama")
+    await user.getByRole("tab", { name: "Riwayat pembelian", exact: true }).click()
+    await expect(user.getByRole("heading", { name: "Riwayat pembelian Kredit", exact: true })).toBeVisible()
+    await user.getByRole("tab", { name: "Mutasi Kredit", exact: true }).click()
+    await user.getByRole("tab", { name: "Beli Kredit", exact: true }).click()
+    await expect(user.getByLabel("Nominal pokok (Rp)", { exact: true })).toHaveValue("50000")
     await user.reload()
     await expect(user.getByLabel("Nominal pokok (Rp)", { exact: true })).toBeDisabled()
     await user.getByRole("button", { name: "Buat pembelian Kredit", exact: true }).click()
@@ -67,7 +74,7 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     expect(keys[0]).toBe(keys[1])
     await user.getByRole("button", { name: "Rincian pembayaran", exact: true }).click()
     await expect(user.getByText("Biaya layanan Atlas: 0 Kredit.", { exact: false })).toBeVisible()
-    const url = await user.getByLabel("Payment link tersimpan").inputValue()
+    const url = await user.getByLabel("Tautan pembayaran tersimpan").inputValue()
     const id = user.url().split("/").pop()!
     const payment = (await (await user.request.get(`${origin}/api/v1/dashboard/transactions/${id}`)).json()).data
     await user.goto(url)
@@ -106,7 +113,22 @@ test("Admin configures Merchant Atlas and a user buys principal-only Kredit with
     await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history").getByText("Pembelian Kredit", { exact: true })).toHaveCount(1)
     await user.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Kredit", exact: true }).click()
+    await user.getByRole("tab", { name: "Riwayat pembelian", exact: true }).click()
     await expect(user.getByTestId("purchase-history").getByText("Pembayaran berhasil", { exact: false })).toBeVisible()
+    if (process.env.UX_EVIDENCE_ROOT) {
+      const directory = `${process.env.UX_EVIDENCE_ROOT}/purchases`
+      mkdirSync(directory, { recursive: true })
+      for (const width of [360, 768, 1440]) {
+        await user.setViewportSize({ width, height: 900 })
+        await user.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+        expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        expect((await new AxeBuilder({ page: user }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])
+        await user.screenshot({ path: `${directory}/riwayat-${width}.png`, fullPage: true })
+      }
+    }
+    await user.getByTestId("purchase-history").getByRole("link", { name: /^Detail pembelian / }).first().click()
+    await user.getByRole("link", { name: "Kembali ke Kredit", exact: true }).click()
+    await expect(user).toHaveURL(/\/kredit#pembelian$/)
     await user.goto(`${origin}/notifikasi`)
     await expect(user.getByRole("heading", { name: "Pembelian Kredit berhasil", exact: true })).toHaveCount(1)
     await user.screenshot({ path: info.outputPath("credit-purchase-notification.png"), fullPage: true })

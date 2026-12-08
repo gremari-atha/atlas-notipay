@@ -1,4 +1,4 @@
-.PHONY: check test test-deployment test-deployment-smoke test-http test-provider test-browser test-capacity-fixture test-capacity up down
+.PHONY: check test test-deployment test-deployment-smoke test-http test-provider test-browser test-device-bridge test-capacity-fixture test-capacity up down
 
 # HTTP tests provision isolated PostgreSQL containers and race-enabled binaries.
 # Go's ten-minute package default can terminate this growing integration suite.
@@ -24,6 +24,10 @@ test-deployment-smoke:
 test-browser:
 	node web/scripts/test-stack.mjs
 
+test-device-bridge:
+	node --test browser/shopee-device-bridge/bridge.test.mjs browser/shopee-device-bridge/background.test.mjs
+	node web/scripts/test-shopee-device-extension.mjs
+
 test-capacity-fixture:
 	node --test tests/capacity/provider.test.mjs
 
@@ -31,7 +35,7 @@ test-capacity-fixture:
 test-capacity: test-capacity-fixture
 	node tests/capacity/run.mjs
 
-test: check test-deployment test-capacity-fixture test-http test-browser
+test: check test-deployment test-capacity-fixture test-device-bridge test-http test-browser
 
 up:
 	docker compose up --build --detach --wait

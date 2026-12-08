@@ -1,5 +1,41 @@
 # Dashboard Pengguna minimalis — tiket 31
 
+## Pembaruan UX — 4 Desember 2026
+
+Perilaku ini melanjutkan tiket 31; hasil verifikasi lama di bawah tetap historis.
+Penerimaan UX putaran tersebut ditolak pengguna. Arah yang disetujui dan progres
+produksi lintas halaman dirangkum pada [dashboard kontekstual](dashboard-merchant-contextual.md).
+
+- Tanggal menggunakan nama bulan Indonesia dan WIB eksplisit; detik untuk audit
+  atau diagnostik. SSR/browser memakai zona sama, tanpa mengubah expiry/clock.
+- Ringkasan menempatkan kondisi yang perlu tindakan sebelum metrik, dengan lima
+  pembayaran terbaru dalam tabel desktop/item berlabel mobile. Metrik tetap
+  seluruh waktu dari server, bukan penjumlahan lima baris.
+- Transaksi memakai pilihan nama+kode Merchant termasuk arsip dan seluruh halaman
+  konfigurasi. Periode dibuat: Hari ini, 7 hari terakhir, Bulan ini, atau rentang
+  kalender WIB. Hari terakhir disertakan melalui batas akhir eksklusif. Filter
+  tersimpan dengan jam khusus tetap utuh bila tidak diedit. Filter dapat dihapus
+  satu per satu; perubahan filter kembali ke awal, bukan memakai cursor lama.
+- Setelah **Buat pembayaran**, detail membantu salin/bagikan tautan lalu pantau
+  status. Clipboard ditolak menyediakan salin manual. Respons hilang/reload
+  memulihkan pembayaran yang sama; rincian teknis dan finalitas tetap tersedia.
+- Penyiapan dan editor Merchant dikelompokkan menurut tugas, bukan wizard baru.
+  Unggah gambar QRIS menjadi jalur utama dengan alternatif teks. Bantuan token
+  menjelaskan fungsi/keamanan dan keterbatasan panduan portal yang belum teruji.
+  Daftar Merchant dapat dicari/difilter; simpan/batal menjaga konteks dan fokus.
+- Kredit dipisah menjadi tab **Beli Kredit**, **Riwayat pembelian**, **Mutasi
+  Kredit**, dengan saldo layanan tetap di atas. `/kredit`/`#isi`, `#pembelian`,
+  dan `#riwayat` menjadi tujuan langsung. Nominal cepat melengkapi input manual;
+  draf dan intent bertahan saat tab/reload. Mutasi tetap dibatasi 100 posting.
+- Koneksi menunjukkan kondisi, dampak, dan pengecekan terakhir. Simpan token
+  bukan pemulihan insiden atau verifikasi kepemilikan. API key memakai tabel
+  dan form saat diperlukan; secret sekali tampil terpisah dari form dan tidak
+  disimpan ke storage. Pencabutan tetap dikonfirmasi.
+- **Kegagalan webhook** menjelaskan gagal final pengiriman, bukan pembayaran.
+  Riwayat run/upaya tetap dapat dibuka; kembali dari transaksi menjaga sumber.
+  Notifikasi panjang memiliki pratinjau dan **Baca pesan lengkap** yang dapat
+  dibuka lewat keyboard. Tandai dibaca tidak menyelesaikan masalah layanan.
+
 ## Komposisi
 
 [Audit tugas dan informasi tiap halaman](../.scratch/atlas-notipay/dashboard-pengguna-implementation.md).
@@ -23,9 +59,9 @@
 - Detail: hasil, total, Merchant, waktu dan salin/buka link terlebih dahulu.
   Biaya/referensi berada di **Rincian pembayaran**; payload QRIS, mode, versi,
   bukti/provenance, koneksi dan webhook/replay di **Teknis dan integrasi**.
-- Merchant: nama, kode, kondisi dan Ubah. Rincian outlet/rentang/WhatsApp/arsip
-  serta webhook/secret dibuka per Merchant. Simpan/batal mengembalikan fokus ke
-  pemicu edit; tidak perlu kembali ke beranda.
+- Merchant: kartu nama/kode/kondisi, Detail baca-saja dengan garis antarbagian,
+  serta menu `⋮` untuk edit/arsip/secret. Tambah/edit memakai halaman khusus
+  dengan empat kelompok ber-box. Simpan/batal menjaga filter dan fokus daftar.
 - Koneksi: konteks ShopeePay dan Merchant pemakai, kondisi/insiden dan tindakan
   ganti token pada koneksi yang tepat. ID/diagnostik berada di rincian. Konfirmasi
   **AKUN SAMA** dan aturan namespace persisten tidak berubah (ADR 0001).
@@ -36,7 +72,8 @@
   salin, tutup, dan pencabutan tetap jelas; panduan teknis dibuka saat diperlukan.
   Notifikasi dan Akun mengikuti komposisi daftar/form yang sama.
 
-Disclosure memakai Base UI, label dan pemicu keyboard-native. Panel dipertahankan
+Detail/tugas singkat memakai dialog; filter di dalam form tetap disclosure lokal
+agar input ikut submit yang sama. Label dan pemicu keyboard-native. Panel dipertahankan
 terpasang ketika ditutup agar draf atau intent replay yang belum pasti tidak
 hilang. Menutup panel bukan membatalkan operasi. Peringatan saldo/koneksi yang
 membutuhkan tindakan tidak disembunyikan sebagai diagnostik umum.

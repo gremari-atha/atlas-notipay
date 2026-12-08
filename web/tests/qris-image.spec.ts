@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { expect, test, type Page, type APIRequestContext, type Route } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { editMerchant } from "./helpers/merchant-ui"
 
 test.use({ trace: "off" })
 
@@ -24,6 +25,7 @@ test("QRIS image onboarding saves the same canonical payload as text input", asy
   await page.goto("/onboarding")
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko gambar")
   await page.getByLabel("Kode Merchant", { exact: true }).fill("gambar")
+  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
   await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-only")
   await page.getByLabel("WhatsApp", { exact: true }).fill("081234567890")
   await page.getByLabel("Gambar QRIS", { exact: true }).setInputFiles(fixture("valid.png"))
@@ -74,7 +76,7 @@ test("unreadable, unsupported and oversized images preserve the saved Merchant a
   expect(created.status()).toBe(201)
   const merchant = (await created.json()).data
   await page.goto("/merchant")
-  await page.getByRole("button", { name: "Ubah saved", exact: true }).click()
+  await editMerchant(page, "saved")
   const image = page.getByLabel("Gambar QRIS", { exact: true })
   const text = page.getByLabel("QRIS statis (teks)", { exact: true })
   const save = page.getByRole("button", { name: "Simpan perubahan", exact: true })
@@ -112,6 +114,7 @@ for (const mobile of [false, true]) {
       await page.goto("/onboarding")
       await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko koreksi")
       await page.getByLabel("Kode Merchant", { exact: true }).fill("koreksi")
+      await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
       await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-only")
       await page.getByLabel("WhatsApp", { exact: true }).fill("081234567890")
       const text = page.getByLabel("QRIS statis (teks)", { exact: true })
@@ -232,7 +235,7 @@ test("Merchant create and edit use images while active payments keep both QRIS i
   expect(onboarding.status()).toBe(201)
   const first = (await onboarding.json()).data
   await page.goto("/merchant")
-  await page.getByRole("button", { name: "Tambah Merchant", exact: true }).click()
+  await page.getByRole("link", { name: "Tambah Merchant", exact: true }).click()
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Image shop")
   await page.getByLabel("Kode Merchant", { exact: true }).fill("image")
   await page.getByLabel("Koneksi provider", { exact: true }).selectOption(first.connection.id)
@@ -241,7 +244,7 @@ test("Merchant create and edit use images while active payments keep both QRIS i
   await expect(page.getByLabel("QRIS statis (teks)", { exact: true })).toHaveValue(payload)
   await page.getByRole("button", { name: "Simpan Merchant", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Image shop", exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Ubah original", exact: true }).click()
+  await editMerchant(page, "original")
   const text = page.getByLabel("QRIS statis (teks)", { exact: true })
   await expect(text).toHaveValue(original)
   await page.getByLabel("Gambar QRIS", { exact: true }).setInputFiles(fixture("dynamic.png"))
@@ -252,12 +255,12 @@ test("Merchant create and edit use images while active payments keep both QRIS i
   await page.getByLabel("Gambar QRIS", { exact: true }).setInputFiles(fixture("valid.png"))
   await expect(text).toHaveValue(payload)
   await page.getByRole("button", { name: "Simpan perubahan", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Ubah original", exact: true })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Opsi original", exact: true })).toBeEnabled()
   expect((await (await page.request.get(`/api/v1/dashboard/merchants/${first.id}`)).json()).data.qris_payload).toBe(payload)
   const payment = await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers(), "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "original", amount: 1000 } })
   expect(payment.status()).toBe(201)
   await page.reload()
-  await page.getByRole("button", { name: "Ubah original", exact: true }).click()
+  await editMerchant(page, "original")
   await expect(page.getByLabel("Gambar QRIS", { exact: true })).toBeDisabled()
   await expect(text).toBeDisabled()
   await expect(page.getByRole("button", { name: "Gunakan teks", exact: true })).toBeDisabled()

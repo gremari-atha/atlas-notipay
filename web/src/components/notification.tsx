@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import { Link, useLocation } from "@tanstack/react-router"
 import { Bell } from "lucide-react"
+import { ContextPanel } from "@/components/context-panel"
+import { formatDateTime } from "@/lib/date-format"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -103,13 +105,14 @@ export function NotificationInbox() {
     {loading && <p role="status">Memuat notifikasi…</p>}
     {page && <>
       <p>{page.unread_count} belum dibaca · waktu WIB</p>
+      <p className="text-sm text-muted-foreground">Tandai dibaca hanya mengubah status pesan, bukan menyelesaikan masalah layanan.</p>
       {page.pruned_count > 0 && <Alert><AlertTitle>Retensi inbox</AlertTitle><AlertDescription><p>{page.pruned_count} notifikasi telah dibersihkan setelah retensi 90 hari.</p><p>Riwayat pembayaran dan Kredit tetap tersedia; jumlah belum dibaca hanya menghitung pesan yang masih tersimpan.</p></AlertDescription></Alert>}
       {page.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{unread ? "Tidak ada notifikasi belum dibaca" : page.pruned_count > 0 ? "Tidak ada notifikasi tersimpan" : "Belum ada notifikasi"}</EmptyTitle><EmptyDescription>Informasi layanan dan pesan Atlas akan muncul di sini.</EmptyDescription></EmptyHeader><EmptyContent>{unread ? <Button variant="outline" onClick={() => filter(["all"])}>Lihat semua notifikasi</Button> : <Link to="/dashboard" className="underline">Kembali ke ringkasan</Link>}</EmptyContent></Empty> : <ul aria-label="Daftar notifikasi" className="flex min-w-0 flex-col gap-4" aria-busy={loading || pending}>
         {page.items.map(item => <li key={item.id}><Card>
-          <CardHeader><CardTitle><h2 className="break-words">{item.title}</h2></CardTitle><CardDescription>{kindLabel[item.kind] ?? "Notifikasi pengguna"} · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></CardDescription></CardHeader>
+          <CardHeader><CardTitle><h2 className="break-words">{item.title}</h2></CardTitle><CardDescription>{kindLabel[item.kind] ?? "Notifikasi pengguna"} · <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time></CardDescription></CardHeader>
           <CardContent className="flex flex-col gap-3">
             <Badge variant={item.read_at ? "outline" : "secondary"}>{item.read_at ? "Dibaca" : "Belum dibaca"}</Badge>
-            <p className="whitespace-pre-wrap break-words">{item.body}</p>
+            {item.body.length > 180 ? <><p className="whitespace-pre-wrap break-words">{item.body.slice(0, 180)}…</p><ContextPanel title="Baca pesan lengkap"><p className="whitespace-pre-wrap break-words">{item.body}</p></ContextPanel></> : <p className="whitespace-pre-wrap break-words">{item.body}</p>}
             {item.object_state === "archived" && <p>Objek telah diarsipkan; riwayat tetap tersedia.</p>}
             {item.object_state === "unavailable" && <p>Objek terkait tidak tersedia atau data diagnostik telah dibersihkan. Pesan ini tetap tersimpan.</p>}
           </CardContent>

@@ -1,5 +1,31 @@
 # ShopeePay: kontrak executable dan risiko integrasi
 
+**Perluasan 2026-12-05:** auth/cookie/SSO dan refresh HTTP kini dipisahkan dalam
+`internal/providersession`; lihat [sesi provider](provider-sessions.md) dan
+[ADR 0002](adr/0002-integrasi-qris-dan-sesi-multiprovider.md). Perubahan ini tidak
+mengganti bukti feed/pagination di bawah. Filter ID merchant/store terpilih
+ditambahkan pada pengenalan; token lama tetap mengikuti kontrak semula.
+Login baru, risk-token/OTP delivery dan refresh belum diverifikasi live. Source
+MerchantID mendokumentasikan token perangkat degraded yang dapat menekan OTP
+diam-diam; Atlas menghentikan shape degraded yang diketahui, bukan mengklaim
+OTP terkirim. Tidak ada blob telemetry bersama atau bypass risiko/CAPTCHA.
+
+Diagnosis lokal berizin 2026-12-05: dua percobaan pemilik tersimpan sebagai
+`awaiting_challenge` tanpa error, kanal 3. Pemeriksaan hanya metadata terpilih
+menunjukkan token risk memakai pemisah `|` dengan panjang segmen
+`24,76,16,2,1`, cocok pola degraded yang didokumentasikan MerchantID. Guard Atlas
+sebelumnya hanya memisah `.` sehingga gagal menghentikan pola nyata tersebut.
+Fixture mereproduksi request OTP yang semestinya dihentikan; guard kini mengenali
+kedua pemisah. Ini memperbaiki klasifikasi, **bukan** menghasilkan konteks perangkat
+sah atau membuktikan sebab internal penahanan OTP oleh Shopee. Tidak ada request
+provider baru dari agen, pengiriman ulang OTP, atau perubahan data live saat diagnosis.
+
+Pemilik kemudian mengizinkan tahap perangkat melalui browser sendiri (ADR 0003).
+[Penghubung browser](shopee-device-bridge.md) kini meneruskan report sekali pakai
+ke Atlas untuk alur HTTP yang sama; request lanjutan memakai UA browser pemilik.
+Ini menutup ketiadaan handoff di UI, bukan bukti report diterima issuer atau OTP
+terkirim. Cookie/IP/TLS dan binding perangkat provider masih ketidakpastian live.
+
 **Status: kontrak offline tiket 02 selesai; implementasi lanjut dengan risiko diterima.** Diperbarui 2026-11-13 untuk
 [tiket 02](../.scratch/atlas-notipay/issues/02-bukti-kontrak-shopeepay.md).
 Pemilik akun telah memberikan hasil uji manual berwenang di

@@ -25,7 +25,7 @@ export async function createPurchase(key: string, amount: number): Promise<Payme
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
       body: JSON.stringify({ amount }), signal: AbortSignal.timeout(10000),
     })
-  } catch { throw new AuthError("network_error", "Koneksi terputus. Coba lagi dengan key yang sama; pembelian yang tersimpan tidak dibuat ulang.") }
+  } catch { throw new AuthError("network_error", "Koneksi terputus. Coba periksa kembali pembelian yang sama; pembelian yang tersimpan tidak dibuat ulang.") }
   const result = await response.json()
   if (!response.ok) throw new AuthError(result.error.code, result.error.message, result.error.fields)
   return result.data

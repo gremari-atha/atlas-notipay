@@ -174,6 +174,10 @@ func (h *harness) start(mode string, env ...string) string {
 	_ = listener.Close()
 	cmd := exec.Command(h.binary, mode)
 	cmd.Env = append(os.Environ(), "DATABASE_URL="+h.databaseURL, "HTTP_ADDR="+addr)
+	// Production subprocesses must never contact provider/cloud endpoints during
+	// development tests, even if a fixture accidentally leaves active work behind.
+	// Local HTTP fixtures still work; no provider endpoint override is exposed.
+	cmd.Env = append(cmd.Env, "HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=localhost,127.0.0.1,::1")
 	cmd.Env = append(cmd.Env, env...)
 	log, err := os.Create(filepath.Join(h.t.TempDir(), mode+".log"))
 	if err != nil {

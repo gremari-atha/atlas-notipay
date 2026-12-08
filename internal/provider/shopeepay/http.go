@@ -144,6 +144,10 @@ func (h HTTP) Fetch(ctx context.Context, request provider.Request) (provider.Pag
 			r.PaymentMethod, r.TransactionType = 80058001, 1
 			r.Service, _ = strconv.Atoi(string(fields["service"]))
 		}
+		if (request.SourceMerchantID != "" && r.SourceMerchantID != request.SourceMerchantID) || (request.OutletID != "" && r.OutletID != request.OutletID) {
+			r.Status = "unknown"
+			codes = append(codes, "scope_invalid")
+		}
 		page.Records = append(page.Records, r)
 	}
 	page.Diagnostic = diagnostic(res.StatusCode, "", body, codes)

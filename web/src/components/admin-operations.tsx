@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { OperationalList } from "@/components/operational-list"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +12,9 @@ import type { Batch } from "@/lib/admin-credit-batch"
 import { PrunedWebhookNotice } from "@/components/webhook-history"
 import { AdminDisclosure } from "@/components/admin-disclosure"
 import { connectionStatus } from "@/components/provider-connection"
+import { auditLabel, auditLabels, auditResult } from "@/lib/audit-labels"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useNavigate } from "@tanstack/react-router"
 
 export function PlatformOverview({ summary: s }: { summary: PlatformSummary }) {
   return <section aria-labelledby="platform-summary" className="flex flex-col gap-4">
@@ -40,24 +43,16 @@ export function AdminAttention({ summary: s }: { summary: PlatformSummary }) {
 }
 
 export function AdminTransactions({ initial }: { initial: string }) {
-  return <OperationalList<TransactionResult> endpoint="/api/v1/admin/transactions" initial={initial} label="Hasil transaksi" fields={[
+  return <OperationalList<TransactionResult> endpoint="/api/v1/admin/transactions" initial={initial} urlPrefix="" columns={["Pembayaran / Merchant", "Pengguna", "Dibuat", "Total pembayaran", "Status", "Aksi"]} label="Hasil transaksi" fields={[
     { name: "q", label: "Email, ID transaksi, ID Pengguna, atau Reference ID" },
     { name: "kind", label: "Jenis transaksi", options: { payment: "Pembayaran pelanggan", credit_purchase: "Pembelian Kredit" } },
     { name: "status", label: "Status transaksi", options: { active: "Aktif", ...statusLabel } },
     { name: "user_id", label: "ID Pengguna" }, { name: "connection_id", label: "ID koneksi" },
-  ]}>{(item, _index, query) => <Card key={item.payment.id}><CardHeader><CardTitle>{item.payment.merchant_name}</CardTitle><CardDescription>{item.payment.kind === "credit_purchase" ? "Pembelian Kredit" : "Pembayaran pelanggan"} · {operationTime(item.payment.created_at)}</CardDescription></CardHeader><CardContent className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 break-all">{item.email}</p><p>{rupiah(item.payment.total)}</p><Badge variant="outline">{statusLabel[item.payment.status]}</Badge></CardContent><CardFooter><a href={transactionLink(item.payment.id, `/admin/transaksi?${query}`)} className="underline">Selidiki transaksi</a></CardFooter></Card>}</OperationalList>
+  ]}>{(item, _index, query) => [<div><p className="font-medium">{item.payment.merchant_name}</p><p>{item.payment.kind === "credit_purchase" ? "Pembelian Kredit" : item.payment.reference_id || `Pembayaran ${item.payment.id.slice(-8)}`}</p></div>, item.email, operationTime(item.payment.created_at), <strong className="block text-right tabular-nums">{rupiah(item.payment.total)}</strong>, <Badge variant="outline">{statusLabel[item.payment.status]}</Badge>, <a href={transactionLink(item.payment.id, `/admin/transaksi?${query}`)} className="underline">Selidiki transaksi</a>]}</OperationalList>
 }
 
 export function WebhookRuns({ initial = "", owner = false }: { initial?: string; owner?: boolean }) {
-  return <OperationalList<RunInspection> endpoint={owner ? "/api/v1/dashboard/webhook-failures" : "/api/v1/admin/webhook-runs"} initial={initial} label="Hasil webhook" fields={owner ? [] : [{ name: "status", label: "Status run webhook", options: { failed: "Gagal final", pending: "Menunggu / retry", delivered: "Diterima" } }, { name: "payment_id", label: "ID transaksi webhook" }, { name: "event_id", label: "ID event webhook" }]}>{run => <Card key={run.id} role="article">
-    <CardHeader><CardTitle className="break-all">{owner ? `Run ${run.id}` : run.kind === "manual" ? "Replay manual" : "Pengiriman otomatis"}</CardTitle><CardDescription>{operationTime(run.created_at)}</CardDescription></CardHeader>
-    <CardContent className="flex min-w-0 flex-col gap-3"><Badge variant="outline">{run.status === "failed" ? "Jendela retry berakhir" : run.status === "delivered" ? "Diterima (2xx)" : "Menunggu pengiriman / retry"}</Badge><p>Deadline: {operationTime(run.deadline)} · {run.attempts} upaya</p>
-      {run.status === "pending" && <p>Upaya berikutnya: {operationTime(run.next_attempt_at)}. Belum gagal final.</p>}
-      <PrunedWebhookNotice count={run.pruned_attempts} />
-      {run.attempts === 0 && <p>Belum ada request terkirim.</p>}
-      {owner ? <RunHistory run={run} /> : <AdminDisclosure title="Rincian run dan upaya"><RunHistory run={run} /></AdminDisclosure>}
-    </CardContent><CardFooter><a href={owner ? `/transaksi/${encodeURIComponent(run.payment_id)}` : transactionLink(run.payment_id)} className="break-all underline">{owner ? `Buka transaksi ${run.payment_id}` : "Buka transaksi"}</a></CardFooter>
-  </Card>}</OperationalList>
+  return <OperationalList<RunInspection> endpoint={owner ? "/api/v1/dashboard/webhook-failures" : "/api/v1/admin/webhook-runs"} initial={initial} urlPrefix={owner ? undefined : "webhook_"} columns={["Pengiriman", "Dibuat", "Kondisi / upaya", "Aksi"]} label="Hasil webhook" fields={owner ? [] : [{ name: "status", label: "Status run webhook", options: { failed: "Gagal final", pending: "Menunggu / retry", delivered: "Diterima" } }, { name: "payment_id", label: "ID transaksi webhook" }, { name: "event_id", label: "ID event webhook" }]}>{run => [run.kind === "manual" ? "Replay manual" : "Pengiriman otomatis", operationTime(run.created_at), <div><p>{run.status === "failed" ? "Jendela retry berakhir" : run.status === "delivered" ? "Diterima (2xx)" : "Menunggu pengiriman / retry"}</p><p>{run.attempts} upaya · tenggat {operationTime(run.deadline)}</p><PrunedWebhookNotice count={run.pruned_attempts} /></div>, <div className="flex flex-col items-start gap-3"><a href={owner ? `/transaksi/${encodeURIComponent(run.payment_id)}?${new URLSearchParams({ returnTo: `/webhook-gagal${initial ? `?${initial}` : ""}` })}` : transactionLink(run.payment_id)} className="underline">{owner ? `Buka transaksi ${run.payment_id}` : "Buka transaksi"}</a><AdminDisclosure title="Rincian run dan upaya">{owner && <p className="break-all">Pembayaran {run.payment_id} · Merchant {run.merchant_id}. Nama Merchant tidak tersedia pada daftar ini; buka transaksi untuk memeriksanya.</p>}{run.status === "pending" && <p>Upaya berikutnya: {operationTime(run.next_attempt_at)}. Belum gagal final.</p>}{run.attempts === 0 && <p>Belum ada request terkirim.</p>}<RunHistory run={run} /></AdminDisclosure></div>]}</OperationalList>
 }
 
 function RunHistory({ run }: { run: RunInspection }) {
@@ -100,12 +95,20 @@ export function AdminInspection({ id, returnTo = "/admin/transaksi" }: { id: str
   </>
 }
 
+function WorkArea({ value, children }: { value: string; children: ReactNode }) {
+  return <TabsContent value={value} keepMounted className="data-[hidden]:hidden"><div className="flex min-w-0 flex-col gap-4 rounded-xl border p-4">{children}</div></TabsContent>
+}
+
 export function Operations({ filters, summary }: { filters: Record<string, string>; summary: PlatformSummary }) {
+  const navigate = useNavigate()
+  const initialArea = ["connections", "webhook", "jobs", "batch"].includes(filters.area) ? filters.area : filters.webhook_status || filters.webhook_payment_id || filters.webhook_event_id ? "webhook" : filters.batch_status ? "batch" : filters.job_kind || filters.job_status ? "jobs" : "connections"
+  const [area, setArea] = useState(initialArea)
+  useEffect(() => setArea(initialArea), [initialArea])
   return <>
     <AdminAttention summary={summary} />
-    <p className="text-sm text-muted-foreground">Pilih area untuk memeriksa sumber masalah. Ringkasan berasal dari catatan tersimpan, bukan pemeriksaan langsung provider.</p>
-    <AdminDisclosure title="Koneksi provider" defaultOpen={!!(filters.connection_status || filters.connection_q)}>
-    <OperationalList<ConnectionDiagnostic> endpoint="/api/v1/admin/operations/connections" initial={new URLSearchParams({ status: filters.connection_status ?? (filters.connection_q ? "" : "problem"), q: filters.connection_q ?? "" }).toString()} label="Hasil koneksi" emptyTitle="Tidak ada koneksi sesuai filter" fields={[{ name: "q", label: "Email, ID Pengguna, atau ID koneksi" }, { name: "status", label: "Kondisi koneksi", options: { problem: "Perlu perhatian", ...connectionStatus } }]}>{c => <Card key={c.id}><CardHeader><CardTitle className="break-all">{c.email || "Koneksi Merchant Atlas"}</CardTitle><CardDescription>ShopeePay · {connectionStatus[c.status]}</CardDescription></CardHeader><CardContent className="flex flex-col gap-3">
+    <Tabs value={area} onValueChange={value => { if (typeof value === "string") { setArea(value); void navigate({ to: "/admin/operasional", search: previous => ({ ...previous, area: value }), resetScroll: false }) } }}><TabsList aria-label="Area operasional" className="h-auto max-w-full flex-wrap"><TabsTrigger value="connections">Koneksi provider</TabsTrigger><TabsTrigger value="webhook">Run webhook</TabsTrigger><TabsTrigger value="jobs">Pekerjaan persisten</TabsTrigger><TabsTrigger value="batch">Batch pemberian Kredit</TabsTrigger></TabsList>
+    <WorkArea value="connections">
+    <OperationalList<ConnectionDiagnostic> endpoint="/api/v1/admin/operations/connections" urlPrefix="connection_" columns={["Pemakai", "Kondisi", "Pengecekan terakhir", "Aksi / diagnostik"]} initial={new URLSearchParams({ status: filters.connection_status ?? (filters.connection_q ? "" : "problem"), q: filters.connection_q ?? "" }).toString()} label="Hasil koneksi" emptyTitle="Tidak ada koneksi sesuai filter" fields={[{ name: "q", label: "Email, ID Pengguna, atau ID koneksi" }, { name: "status", label: "Kondisi koneksi", options: { problem: "Perlu perhatian", ...connectionStatus } }]}>{c => [c.email || "Koneksi Merchant Atlas", <div>{connectionStatus[c.status]}{c.incident_open && <p>Insiden kredensial masih terbuka.</p>}</div>, operationTime(c.last_checked_at), <div className="flex flex-col gap-3">
       <p>Hasil pengecekan terakhir: {operationTime(c.last_checked_at)}</p>
       {c.incident_open && <p>Insiden kredensial masih terbuka. Periksa pembaruan token dan hasil akses berikutnya.</p>}
       <AdminDisclosure title="Investigasi koneksi"><p className="break-all">ID koneksi: {c.id}</p><p>Upaya terakhir: {operationTime(c.last_attempt_at)}</p><p>Keberhasilan akses terakhir: {operationTime(c.last_success_at)}</p><p>Kegagalan akses terakhir: {operationTime(c.last_failure_at)}</p><p>Error tersanitasi: {c.last_failure || "Tidak ada"}</p>
@@ -114,15 +117,15 @@ export function Operations({ filters, summary }: { filters: Record<string, strin
         {c.diagnostic && <><p>{c.diagnostic.source === "shopeepay_http" ? "Diagnostik adapter HTTP ShopeePay; bukan verifikasi live oleh agen." : c.diagnostic.source === "synthetic" ? "Diagnostik sintetik — bukan provider live." : "Sumber diagnostik tidak tersedia."}</p><pre className="whitespace-pre-wrap break-all text-sm">{JSON.stringify(c.diagnostic, null, 2)}</pre></>}
         <p>Membaca halaman tidak menguji token. Berhasil digunakan bukan verifikasi kepemilikan QRIS.</p>
       </AdminDisclosure>
-    </CardContent><CardFooter className="flex flex-wrap gap-4">{c.user_id ? <a href={userLink(c.user_id)} className="underline">Periksa pengguna</a> : <a href="/admin/merchant-atlas" className="underline">Merchant Atlas</a>}<a href={`/admin/transaksi?connection_id=${encodeURIComponent(c.id)}`} className="underline">Transaksi pada koneksi</a></CardFooter></Card>}</OperationalList>
-    </AdminDisclosure>
-    <AdminDisclosure title="Run webhook" defaultOpen={!!filters.webhook_status}><p>Gagal final berarti jendela retry berakhir. Kegagalan sementara masih dapat dicoba kembali.</p><WebhookRuns initial={new URLSearchParams({ status: filters.webhook_status ?? "failed" }).toString()} /></AdminDisclosure>
-    <AdminDisclosure title="Pekerjaan persisten"><p>Status berasal dari antrean tersimpan, bukan heartbeat proses. Running hanya berarti lease belum kedaluwarsa.</p>
-    <OperationalList<Job> endpoint="/api/v1/admin/operations/jobs" label="Hasil pekerjaan" fields={[{ name: "kind", label: "Jenis pekerjaan", options: { connection: "Provider", deadline: "Deadline pembayaran", webhook: "Pengiriman webhook", batch: "Batch Kredit", webhook_summary: "Ringkasan webhook", retention: "Retensi" } }, { name: "status", label: "Status pekerjaan", options: { due: "Due", running: "Running", retry: "Retry", scheduled: "Terjadwal", paused: "Kredensial ditolak", idle: "Tanpa transaksi aktif" } }]}>{j => <Card key={`${j.kind}/${j.id}`}><CardHeader><CardTitle>{j.kind} · {j.status}</CardTitle><CardDescription className="break-all">{j.id}</CardDescription></CardHeader><CardContent className="flex flex-col gap-2"><p>Due: {operationTime(j.due_at)} · {j.attempts} {j.kind === "retention" ? "batch berhasil" : "upaya"} · lease sampai {operationTime(j.lease_until)}</p>{j.kind === "retention" && <p>Cleanup terakhir: {operationTime(j.last_completed_at)} · {j.last_cleaned} data · total dibersihkan: {j.total_cleaned}</p>}</CardContent>{j.kind !== "retention" && <CardFooter>{j.payment_id ? <a href={transactionLink(j.payment_id)} className="underline">Sumber transaksi</a> : j.batch_id ? <a href={`/admin/kredit-massal?batch_id=${encodeURIComponent(j.batch_id)}`} className="underline">Hasil batch</a> : <a href={`/admin/transaksi?connection_id=${j.id}`} className="underline">Transaksi koneksi</a>}</CardFooter>}</Card>}</OperationalList>
-    </AdminDisclosure>
-    <AdminDisclosure title="Batch pemberian Kredit" defaultOpen={!!filters.batch_status}><p>Daftar mencakup semua batch. Buka batch dengan penerima gagal untuk memeriksa hasil dan melanjutkan pemberian.</p>
-    <OperationalList<Batch> endpoint="/api/v1/admin/credit-batches" label="Hasil batch">{b => <Card key={b.id}><CardHeader><CardTitle>{b.reason}</CardTitle><CardDescription>{b.status} · {operationTime(b.created_at)}</CardDescription></CardHeader><CardContent><p>Total {b.total} · berhasil {b.succeeded} · gagal {b.failed} · sisa {b.remaining}</p></CardContent><CardFooter><a href={`/admin/kredit-massal?batch_id=${encodeURIComponent(b.id)}`} className="underline">Periksa batch</a></CardFooter></Card>}</OperationalList>
-    </AdminDisclosure>
+    <div className="flex flex-wrap gap-4">{c.user_id ? <a href={userLink(c.user_id)} className="underline">Periksa pengguna</a> : <a href="/admin/merchant-atlas" className="underline">Merchant Atlas</a>}<a href={`/admin/transaksi?connection_id=${encodeURIComponent(c.id)}`} className="underline">Transaksi pada koneksi</a></div></div>]}</OperationalList>
+    </WorkArea>
+    <WorkArea value="webhook"><p>Gagal final berarti jendela retry berakhir. Kegagalan sementara masih dapat dicoba kembali.</p><WebhookRuns initial={new URLSearchParams({ status: filters.webhook_status ?? "failed", payment_id: filters.webhook_payment_id ?? "", event_id: filters.webhook_event_id ?? "" }).toString()} /></WorkArea>
+    <WorkArea value="jobs"><p>Status berasal dari antrean tersimpan, bukan heartbeat proses. Running hanya berarti lease belum kedaluwarsa.</p>
+    <OperationalList<Job> endpoint="/api/v1/admin/operations/jobs" urlPrefix="job_" columns={["Pekerjaan", "Status", "Jadwal", "Progres", "Aksi / rincian"]} label="Hasil pekerjaan" fields={[{ name: "kind", label: "Jenis pekerjaan", options: { connection: "Provider", deadline: "Deadline pembayaran", webhook: "Pengiriman webhook", batch: "Batch Kredit", webhook_summary: "Ringkasan webhook", retention: "Retensi" } }, { name: "status", label: "Status pekerjaan", options: { due: "Due", running: "Running", retry: "Retry", scheduled: "Terjadwal", paused: "Kredensial ditolak", idle: "Tanpa transaksi aktif" } }]}>{j => [j.kind, j.status, operationTime(j.due_at), `${j.attempts} ${j.kind === "retention" ? "batch berhasil" : "upaya"}`, <div><AdminDisclosure title="Rincian pekerjaan"><p>{j.id}</p><p>Lease sampai {operationTime(j.lease_until)}</p>{j.kind === "retention" && <p>Cleanup terakhir: {operationTime(j.last_completed_at)} · {j.last_cleaned} data · total dibersihkan: {j.total_cleaned}</p>}</AdminDisclosure>{j.kind !== "retention" && (j.payment_id ? <a href={transactionLink(j.payment_id)} className="underline">Sumber transaksi</a> : j.batch_id ? <a href={`/admin/kredit-massal?batch_id=${encodeURIComponent(j.batch_id)}`} className="underline">Hasil batch</a> : <a href={`/admin/transaksi?connection_id=${j.id}`} className="underline">Transaksi koneksi</a>)}</div>]}</OperationalList>
+    </WorkArea>
+    <WorkArea value="batch"><p>Daftar mencakup semua batch. Buka batch dengan penerima gagal untuk memeriksa hasil dan melanjutkan pemberian.</p>
+    <OperationalList<Batch> endpoint="/api/v1/admin/credit-batches" urlPrefix="batch_" columns={["Pemberian massal", "Dibuat", "Status", "Progres", "Aksi"]} label="Hasil batch">{b => [b.reason, operationTime(b.created_at), b.status, <p>Total {b.total} · berhasil {b.succeeded} · gagal {b.failed} · sisa {b.remaining}</p>, <a href={`/admin/kredit-massal?batch_id=${encodeURIComponent(b.id)}`} className="underline">Periksa batch</a>]}</OperationalList>
+    </WorkArea></Tabs>
   </>
 }
 
@@ -136,5 +139,5 @@ function auditLink(e: Audit) {
   return "/admin"
 }
 export function UnifiedAudit() {
-  return <OperationalList<Audit> endpoint="/api/v1/admin/audit" label="Daftar audit" fields={[{ name: "action", label: "Tindakan (kode tepat)" }, { name: "target", label: "Sasaran (ID tepat)" }]}>{e => <Card key={e.id}><CardHeader><CardTitle className="break-all">{e.action}</CardTitle><CardDescription>{operationTime(e.occurred_at)}</CardDescription></CardHeader><CardContent className="flex flex-col gap-2"><p className="break-all">Actor: {e.actor} · Sasaran: {e.target} · Hasil: {e.result}</p><p className="whitespace-pre-wrap break-words">{e.reason || "Tidak ada alasan tambahan."}</p></CardContent><CardFooter><a href={auditLink(e)} className="underline">Buka sumber tindakan</a></CardFooter></Card>}</OperationalList>
+  return <OperationalList<Audit> endpoint="/api/v1/admin/audit" urlPrefix="" columns={["Tindakan", "Waktu", "Pelaku / sasaran", "Hasil", "Aksi"]} label="Daftar audit" fields={[{ name: "action", label: "Tindakan audit", options: auditLabels }, { name: "target", label: "Sasaran (ID tepat)" }]}>{e => [auditLabel(e.action), operationTime(e.occurred_at), <div><p>{e.actor}</p><p>{e.target}</p></div>, <span className="whitespace-nowrap">{auditResult(e.result)}</span>, <div className="flex flex-col gap-2"><a href={auditLink(e)} className="underline">Buka sumber tindakan</a><AdminDisclosure title="Kode dan alasan audit"><p>{e.action} · {e.result}</p><p className="whitespace-pre-wrap break-words">{e.reason || "Tidak ada alasan tambahan."}</p></AdminDisclosure></div>]}</OperationalList>
 }

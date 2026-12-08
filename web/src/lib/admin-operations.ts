@@ -1,4 +1,5 @@
 import type { Payment } from "@/lib/payment"
+import { formatDateTime } from "@/lib/date-format"
 import type { CreditEntry } from "@/lib/credit"
 import type { ProviderConnection } from "@/lib/merchant"
 import type { WebhookRun } from "@/components/webhook-history"
@@ -21,7 +22,7 @@ export type ConnectionDiagnostic = Omit<ProviderConnection, "token" | "credentia
 }
 export type Job = { id: string; kind: string; status: string; due_at: string; attempts: number; lease_until: string | null; user_id: string; payment_id: string; event_id: string; batch_id: string; last_completed_at: string | null; last_cleaned: number; total_cleaned: number }
 export type RunInspection = WebhookRun & { event_id: string; payment_id: string; merchant_id: string; user_id: string }
-export const operationTime = (value: string | null) => value ? `${new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB` : "Belum tersedia"
+export const operationTime = (value: string | null) => formatDateTime(value, true)
 export const exactNumber = (value: string) => BigInt(value).toLocaleString("id-ID")
 export const transactionLink = (id: string, returnTo?: string) => `/admin/transaksi/${encodeURIComponent(id)}${returnTo ? `?${new URLSearchParams({ returnTo: adminReturnTo(returnTo) })}` : ""}`
 export function userLink(id: string, context: { returnTo?: string; q?: string } = {}) {
@@ -30,7 +31,7 @@ export function userLink(id: string, context: { returnTo?: string; q?: string } 
   if (context.returnTo) params.set("returnTo", adminReturnTo(context.returnTo))
   return `/admin/pengguna?${params}`
 }
-export const queryStrings = (search: Record<string, unknown>, names: string[]) => Object.fromEntries(names.flatMap(name => typeof search[name] === "string" && search[name].length <= (name === "returnTo" ? 4096 : name === "cursor" ? 2048 : 512) ? [[name, search[name]]] : [])) as Record<string, string>
+export const queryStrings = (search: Record<string, unknown>, names: string[]) => Object.fromEntries(names.flatMap(name => typeof search[name] === "string" && search[name].length <= (name === "returnTo" ? 4096 : name === "cursor" || name.endsWith("_cursor") ? 2048 : 512) ? [[name, search[name]]] : [])) as Record<string, string>
 
 // Only known Admin object/list destinations may become return links.
 export function adminReturnTo(value: unknown) {

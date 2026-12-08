@@ -1,5 +1,10 @@
 # Payment API and safe retries
 
+The pre-release `/api/v1` transaction contract now uses a flat, Midtrans-style
+QRIS representation. It is **not** Midtrans SDK/Snap/notification compatibility:
+Atlas retains Bearer keys, its request fields and its own signed webhooks.
+Dashboard, public checkout, Merchant and Kredit endpoints retain their projections.
+
 Keep API keys on your server and use HTTPS in production. Send
 `Authorization: Bearer <API_KEY>`; cookies, query credentials and user/Admin
 session tokens cannot authenticate these integration endpoints. Keys belonging
@@ -14,6 +19,7 @@ Content-Type: application/json
 Idempotency-Key: order-42-attempt-1
 
 {
+  "order_id": "order-42-attempt-1",
   "merchant_code": "my-shop",
   "amount": 25100,
   "mode": "payment_page",
@@ -35,10 +41,11 @@ Each creation captures one consistent global configuration version:
 new payments; identical retries keep the original configuration. Legacy payments
 may omit the version/duration fields. See [global settings](global-settings.md).
 
-- `payment_page` requires `callback_url`; redirect the payer to `data.payment_url`.
-- `qris_payload` does not require a callback. Display `data.qris_payload` yourself
-  only while status is `pending` and before `expires_at`. Use `expires_at` and
-  `checking_ends_at` for Atlas deadlines; QRIS cannot be revoked at the provider.
+- `payment_page` requires `callback_url`; redirect the payer to `redirect_url`.
+- `qris_payload` does not require a callback. Display `qr_string` yourself
+  only while `atlas.status=pending` and before `atlas.expires_at`. Use
+  `atlas.expires_at` and `atlas.checking_ends_at` for Atlas deadlines; QRIS cannot
+  be revoked at the provider.
 - The shared private response includes the saved link and payload in both modes
   for history/dashboard access; neither is regenerated on retry.
 - Optional `reference_id`: at most 128 Unicode characters, not unique. Several
@@ -53,9 +60,32 @@ may omit the version/duration fields. See [global settings](global-settings.md).
   Bracketed hosts must be unscoped IPv6; ports must be in 0–65535. Numeric hosts
   must be valid browser IPv4 addresses rather than numeric-looking DNS names.
 
-Creation returns `201 {"data": ...}`; an existing identical intent returns `200`.
-Money fields are integers, tariff is an exact decimal percentage string, and
-timestamps are RFC 3339 UTC. See [OpenAPI](openapi.yaml) for the full contract.
+Creation returns a flat object with HTTP 201/`status_code="201"`; identical retry
+returns HTTP 200/`"200"`. This operation code never proves payment. Required
+`order_id` is 1–50 ASCII letters/digits or `-_.~`, unique per owner across attempts.
+Another key with an already used order ID returns `409 order_id_conflict`.
+`reference_id` remains nonunique. Historical records may omit order/provider IDs.
+
+`transaction_id` identifies the payment; `merchant_id` identifies the Atlas Merchant,
+not a provider MID. `gross_amount` is the exact **total including unique code**,
+e.g. `"25123.00"`; `currency="IDR"`, `payment_type="qris"`. Core timestamps use
+`YYYY-MM-DD HH:mm:ss` in WIB. `settlement_time` is durable Atlas confirmation time
+from the success event, not provider payout time. `actions` exposes the existing
+QR image URL only while still payable. Retained `qr_string` is historical after expiry.
+
+`atlas` contains `status`, `status_version`, `kind`, `merchant_code`, `provider`,
+`mode`, integer `principal_amount`, `unique_code`, `service_fee` (Kredit), exact
+`rate_percent`, `reference_id`, private metadata and RFC 3339 UTC
+`created_at`, `expires_at`, `checking_ends_at`, `server_now`. Snapshot name,
+settings version/duration and associated normalized provider evidence may appear.
+No provider credentials or callback/contact configuration is serialized here.
+
+| Internal `atlas.status` | `transaction_status` | Meaning |
+| --- | --- | --- |
+| pending | pending | Display QR only before expiry. |
+| verifying | pending | Hide QR, await recognition; no extra payment time. |
+| success | settlement | Atlas recognized an on-time payment. |
+| expired | expire | Unconfirmed within Atlas's window, not provider cancellation. |
 
 ## Idempotency and interrupted responses
 
@@ -66,13 +96,15 @@ timestamps are RFC 3339 UTC. See [OpenAPI](openapi.yaml) for the full contract.
    Do not generate another key just because the response was lost.
 3. JSON object property order, including nested metadata objects, does not change
    intent. All transaction inputs do: Merchant, amount, mode, callback, reference,
-   description and metadata. Omitted dashboard mode means `payment_page`.
+   description, metadata and integration `order_id`. Omitted dashboard mode means `payment_page`.
 4. Scope is **account + create_payment**, not API key. Retry with another active
    key of that account after rotation; concurrent retries yield one payment and
    one initial event. The dashboard and integration share the same scope.
 5. A bound key with changed intent returns `409 idempotency_conflict`. Retrieve
    the existing result or use a new key for a genuinely new attempt. Bindings last
-   as long as their payment records.
+    as long as their payment records.
+   A historical bound intent without `order_id` may be retried unchanged; missing
+   `order_id` never permits a new integration payment or silently backfills an order.
 6. Validation/business failure before creation, or a database rollback, does not
    consume the key. Correct the request and retry. A committed payment is returned
    even if balance, tariff, Merchant readiness or payment block later changes.
@@ -86,6 +118,8 @@ start a fresh payment window. A reused reference is not an idempotency mechanism
 
 `GET /api/v1/transactions/{id}` with the Bearer key returns the current owned
 payment without contacting a provider. Missing and foreign IDs both return `404`.
+`GET /api/v1/orders/{order_id}/status` returns the same projection by exact owned
+order ID. List, detail and identical retries use the same confirmation timestamp.
 Stop displaying a copied QRIS at expiry even if the last received status was
 pending. `verifying` is extra checking for on-time payments, not extra time to pay.
 
@@ -110,7 +144,8 @@ GET /api/v1/transactions?merchant_code=my-shop&reference_id=order-42&status=expi
 Authorization: Bearer <API_KEY>
 ```
 
-Response: `200 {"data":{"items":[...],"next_cursor":"..."}}`.
+Response: `200 {"status_code":"200","status_message":"Success, transactions are found","items":[...],"next_cursor":"..."}`.
+Each item is the flat representation above.
 All nonempty filters combine with AND: `kind`, `merchant_code`, `status`, `id`,
 `reference_id`, `created_from` (inclusive) and `created_before` (exclusive).
 Times filter **creation**, accept RFC 3339 with a timezone, and must form a
@@ -131,7 +166,7 @@ status snapshot. Start again without cursor to see new activity. Unknown/repeate
 parameters, invalid ranges/limits, malformed cursors, filter changes and cursors
 whose anchor is absent or belongs to another account return `400 validation_error`.
 
-Dashboard uses the same backend contract at `GET /api/v1/dashboard/transactions`
+Dashboard uses the same domain but retains its `data`/internal field projection at `GET /api/v1/dashboard/transactions`
 with its user session. Payment block, insufficient Kredit and archived Merchant
 do not prevent history access; account freeze and authentication still apply.
 No history/detail read contacts the provider. Detail includes associated normalized
@@ -143,7 +178,7 @@ checkout.
 
 ## Business errors
 
-Errors use `{"error":{"code","message","request_id","fields"?}}`; the identifier
+Transaction/order errors use `{"status_code":"409","status_message":"…","error_messages":["…"],"request_id":"…","atlas":{"error_code":"insufficient_credit","fields":null}}`; the identifier
 matches `X-Request-ID`. All responses are `Cache-Control: no-store`.
 
 | HTTP | Codes / handling |

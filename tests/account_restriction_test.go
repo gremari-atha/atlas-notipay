@@ -48,8 +48,9 @@ func TestAccountRestrictionDashboardKeyPurchaseAndRetryMatrix(t *testing.T) {
 	c.call("POST", apiKeysPath+"/"+keys[2]["id"].(string)+"/revoke", `{}`, 200)
 	a := atlasAdmin(t, f)
 	a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(atlasInput()), 200)
-	input := map[string]any{"merchant_code": "toko-01_A", "amount": 10000, "mode": "qris_payload"}
+	input := map[string]any{"order_id": "restriction-accepted", "merchant_code": "toko-01_A", "amount": 10000, "mode": "qris_payload"}
 	original := paymentCall(t, c, "accepted", input, 201)["data"].(map[string]any)
+	newInput := map[string]any{"order_id": "restriction-new", "merchant_code": "toko-01_A", "amount": 10000, "mode": "qris_payload"}
 	purchase := purchaseCall(t, c, "accepted-purchase", 10000, 201)["data"].(map[string]any)
 	secondSession := newIdentityClient(t, c.base)
 	login := `{"email":"matrix-restriction@example.test","password":"correct horse battery staple"}`
@@ -58,7 +59,7 @@ func TestAccountRestrictionDashboardKeyPurchaseAndRetryMatrix(t *testing.T) {
 	for _, session := range []*identityClient{c, secondSession} {
 		session.call("GET", "/api/v1/dashboard", "", 200)
 		session.call("GET", "/api/v1/dashboard/transactions/"+original["id"].(string), "", 200)
-		if e := paymentCall(t, session, "new", input, 403)["error"].(map[string]any); e["code"] != "payments_blocked" {
+		if e := paymentCall(t, session, "new", newInput, 403)["error"].(map[string]any); e["code"] != "payments_blocked" {
 			t.Fatal(e)
 		}
 		if retry := paymentCall(t, session, "accepted", input, 200)["data"].(map[string]any); retry["id"] != original["id"] || retry["expires_at"] != original["expires_at"] {
@@ -71,7 +72,7 @@ func TestAccountRestrictionDashboardKeyPurchaseAndRetryMatrix(t *testing.T) {
 		secret := key["secret"].(string)
 		bearerCall(t, c.base, secret, "/api/v1/merchants", 200)
 		bearerCall(t, c.base, secret, "/api/v1/credit-balance", 200)
-		integrationPaymentCall(t, c.base, secret, "new", jsonInput(input), 403)
+		integrationPaymentCall(t, c.base, secret, "new", jsonInput(newInput), 403)
 		integrationPaymentCall(t, c.base, secret, "accepted", jsonInput(input), 200)
 	}
 	restrictionCall(t, a, id, "freeze", "freeze", "Internal", 201)
@@ -91,7 +92,7 @@ func TestAccountRestrictionDashboardKeyPurchaseAndRetryMatrix(t *testing.T) {
 			bearerCall(t, c.base, secret, path, 403)
 		}
 		integrationPaymentCall(t, c.base, secret, "accepted", jsonInput(input), 403)
-		integrationPaymentCall(t, c.base, secret, "new", jsonInput(input), 403)
+		integrationPaymentCall(t, c.base, secret, "new", jsonInput(newInput), 403)
 	}
 	public := newIdentityClient(t, c.base)
 	for _, p := range []map[string]any{original, purchase} {
@@ -108,9 +109,9 @@ func TestAccountRestrictionDashboardKeyPurchaseAndRetryMatrix(t *testing.T) {
 		bearerCall(t, c.base, key["secret"].(string), "/api/v1/credit-balance", 200)
 	}
 	bearerCall(t, c.base, keys[2]["secret"].(string), "/api/v1/credit-balance", 401)
-	paymentCall(t, c, "new", input, 403) // Unfreeze does not unblock.
+	paymentCall(t, c, "new", newInput, 403) // Unfreeze does not unblock.
 	restrictionCall(t, a, id, "unblock", "unblock", "Internal", 201)
-	paymentCall(t, c, "new", input, 201)
+	paymentCall(t, c, "new", newInput, 201)
 	if retry := paymentCall(t, c, "accepted", input, 200)["data"].(map[string]any); retry["qris_payload"] != original["qris_payload"] || retry["expires_at"] != original["expires_at"] || retry["fee"] != original["fee"] {
 		t.Fatal("restriction rewrote snapshot")
 	}
@@ -232,7 +233,7 @@ func TestAccountRestrictionActivePaymentsPurchasesAndWebhookContinueWhileFrozen(
 	}
 	for range 3 {
 		event := <-received
-		if event["payment"].(map[string]any)["kind"] != "payment" {
+		if event["atlas"].(map[string]any)["kind"] != "payment" {
 			t.Fatal("wrong payment kind delivered")
 		}
 	}
@@ -443,6 +444,8 @@ func TestAccountRestrictionCreationRacesSerializeWithAdminChanges(t *testing.T) 
 				path, input := "/api/v1/transactions", `{"merchant_code":"toko-01_A","amount":10000,"mode":"qris_payload"}`
 				if scenario.purchase {
 					path, input = "/api/v1/dashboard/credit-purchases", `{"amount":10000}`
+				} else {
+					input = fixtureOrderInput(t, input, fmt.Sprintf("race-%d-%d", round, i))
 				}
 				req, _ := http.NewRequest("POST", c.base+path, strings.NewReader(input))
 				req.Header.Set("Content-Type", "application/json")
@@ -462,6 +465,9 @@ func TestAccountRestrictionCreationRacesSerializeWithAdminChanges(t *testing.T) 
 				if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 					t.Error(err)
 					return
+				}
+				if !scenario.purchase {
+					body = fixtureIntegrationProjection(t, body)
 				}
 				results <- outcome{res.StatusCode, body}
 			})

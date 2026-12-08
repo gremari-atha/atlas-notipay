@@ -8,6 +8,8 @@ import { FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { CreditGrantFields } from "@/components/credit-grant-fields"
 import { AdminDisclosure } from "@/components/admin-disclosure"
+import { ContextPanel } from "@/components/context-panel"
+import { RecordTable } from "@/components/record-table"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { grantRequest, type AdminUser, type UserPage } from "@/lib/admin-credit-grant"
 import type { Batch, BatchInput, BatchPage, BatchResults } from "@/lib/admin-credit-batch"
@@ -38,6 +40,7 @@ export function AdminCreditBatches({ initialBatchID = "" }: { initialBatchID?: s
   const [cursors, setCursors] = useState([""])
   const [history, setHistory] = useState<BatchPage | null>(null)
   const [historyPending, setHistoryPending] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [error, setError] = useState<AuthError | null>(null)
   const [pending, setPending] = useState(true)
   const [ready, setReady] = useState(false)
@@ -129,6 +132,7 @@ export function AdminCreditBatches({ initialBatchID = "" }: { initialBatchID?: s
   }
   function openBatch(batchID: string) {
     if (pending || (draft && !draft.resultID)) return
+    setHistoryOpen(false)
     remember(null); setDraft(null); setBatch(null); setResults(null); setCursors([""]); setID(batchID); setError(null)
   }
   async function resume() {
@@ -158,6 +162,7 @@ export function AdminCreditBatches({ initialBatchID = "" }: { initialBatchID?: s
         </CardContent>
       </Card>
       <Card><CardHeader><CardTitle>Pemberian Kredit</CardTitle><CardDescription>Jumlah Kredit berlaku untuk setiap penerima dalam lingkup yang dipilih.</CardDescription></CardHeader><CardContent>
+        <p className="mb-4">Lingkup: {audience === "all_verified" ? "semua akun terverifikasi saat batch dimulai; jumlah final setelah snapshot selesai" : `${recipients.length} penerima terpilih`}. Masing-masing +{values.amount || "0"} Kredit. {values.title || values.body ? "Dengan pesan inbox." : "Tanpa pesan inbox."}</p>
         {draft && <p role="status">Intent dipertahankan. Ulangi dengan input dan key yang sama sebelum membuat operasi lain.</p>}
         <form id="credit-batch-form" onSubmit={submit} noValidate autoComplete="off"><CreditGrantFields prefix="batch" values={values} onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))} locked={locked} error={error} /></form>
       </CardContent><CardFooter><Button form="credit-batch-form" type="submit" disabled={!ready || pending}>Mulai batch</Button></CardFooter></Card>
@@ -166,7 +171,16 @@ export function AdminCreditBatches({ initialBatchID = "" }: { initialBatchID?: s
       <CardContent className="flex flex-col gap-3"><p>ID batch: <span data-testid="batch-id" className="break-all">{batch.id}</span></p><div role="status"><p>Total: {number(batch.total)}{!batch.snapshot_done && " (sementara; snapshot belum selesai)"}</p><p>Selesai: {number(batch.succeeded)}</p><p>Gagal: {number(batch.failed)}</p><p>Sisa: {number(batch.remaining)}</p></div><p>Jumlah: {number(batch.amount)} Kredit per penerima</p><p>Alasan internal: {batch.reason}</p>{batch.title ? <><p className="break-words">{batch.title}</p><p className="whitespace-pre-wrap break-words">{batch.body}</p></> : <p>Tanpa pesan; tidak ada notifikasi pemberian.</p>}{batch.failed > 0 && <p>Hasil gagal menyimpan kode aman dan waktu retry. Worker mencoba kembali otomatis dengan backoff; lanjutkan untuk mencoba lebih cepat setelah masalah diperbaiki.</p>}</CardContent>
       <CardFooter className="flex-wrap gap-3"><Button variant="outline" disabled={pending || !batch.failed} onClick={() => void resume()}>Lanjutkan penerima gagal</Button><Button variant="outline" disabled={pending} onClick={newBatch}>Batch baru</Button></CardFooter>
     </Card>}
-    {results && <AdminDisclosure key={id} title="Hasil per penerima"><section aria-label="Hasil per penerima" className="flex flex-col gap-4">{resultsPending && <p role="status">Memuat hasil penerima…</p>}{results.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{batch?.snapshot_done ? "Tidak ada penerima" : "Menyiapkan daftar penerima"}</EmptyTitle><EmptyDescription>{batch?.snapshot_done ? "Tidak ada akun yang termasuk snapshot tindakan ini." : "Worker sedang menyalin snapshot tetap secara bertahap. Total masih sementara."}</EmptyDescription></EmptyHeader></Empty> : <ul data-testid="batch-results" className="flex flex-col gap-3">{results.items.map(result => <li key={result.user_id}><Card><CardHeader><CardTitle><span className="break-all">{result.email}</span></CardTitle></CardHeader><CardContent className="flex flex-col gap-2"><p>{result.status === "success" ? "Berhasil" : result.status === "failed" ? "Gagal" : "Menunggu"} · percobaan {result.attempts}</p>{result.balance_after_exact !== null && <p>Saldo sesudah: {number(result.balance_after_exact)} Kredit</p>}{result.error_code && <p>Kode: {result.error_code}</p>}<AdminDisclosure title="Referensi penerima"><p className="break-all">ID Pengguna: {result.user_id}</p>{result.ledger_id && <p className="break-all">Posting: {result.ledger_id}</p>}</AdminDisclosure></CardContent></Card></li>)}</ul>}{!batch?.snapshot_done && <p>Halaman berikutnya tersedia setelah snapshot selesai agar batas halaman tetap.</p>}{results.next_cursor && <Button variant="outline" disabled={!batch?.snapshot_done} onClick={() => setCursors(current => current.includes(results.next_cursor) ? current : [...current, results.next_cursor])}>Penerima berikutnya</Button>}</section></AdminDisclosure>}
-    {history && <AdminDisclosure title="Riwayat batch tersimpan"><section aria-label="Riwayat batch" aria-busy={historyPending} className="flex flex-col gap-4">{historyPending && <p role="status">Memuat riwayat batch…</p>}{history.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Belum ada batch</EmptyTitle><EmptyDescription>Mulai pemberian massal; tindakan tersimpan dapat ditemukan kembali di sini.</EmptyDescription></EmptyHeader></Empty> : <ul className="flex flex-col gap-3">{history.items.map(item => <li key={item.id}><Button variant="outline" className="h-auto max-w-full whitespace-normal break-words" aria-label={`Buka batch ${item.id}`} disabled={pending || !!draft && !draft.resultID} onClick={() => openBatch(item.id)}>{item.reason} · {number(item.succeeded)}/{number(item.total)} berhasil · {number(item.failed)} gagal</Button></li>)}</ul>}{history.next_cursor && <Button variant="outline" disabled={historyPending} onClick={() => void loadHistory(history.next_cursor).catch(caught => setError(caught as AuthError))}>Batch berikutnya</Button>}</section></AdminDisclosure>}
+    {results && <AdminDisclosure key={id} title="Hasil per penerima"><section aria-label="Hasil per penerima" className="flex flex-col gap-4">
+      {resultsPending && <p role="status">Memuat hasil penerima…</p>}
+      {results.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>{batch?.snapshot_done ? "Tidak ada penerima" : "Menyiapkan daftar penerima"}</EmptyTitle><EmptyDescription>{batch?.snapshot_done ? "Tidak ada akun yang termasuk snapshot tindakan ini." : "Worker sedang menyalin snapshot tetap secara bertahap. Total masih sementara."}</EmptyDescription></EmptyHeader></Empty> : <div data-testid="batch-results"><RecordTable label="Hasil penerima batch" columns={["Pengguna", "Status / upaya", "Saldo sesudah", "Referensi"]} rows={results.items.map(result => ({ id: result.user_id, cells: [result.email, <div><p>{result.status === "success" ? "Berhasil" : result.status === "failed" ? "Gagal" : "Menunggu"} · percobaan {result.attempts}</p>{result.error_code && <p>Kode: {result.error_code}</p>}</div>, result.balance_after_exact !== null ? `${number(result.balance_after_exact)} Kredit` : "—", <AdminDisclosure title="Referensi penerima"><p className="break-all">ID Pengguna: {result.user_id}</p>{result.ledger_id && <p className="break-all">Posting: {result.ledger_id}</p>}</AdminDisclosure>] }))} /></div>}
+      {!batch?.snapshot_done && <p>Halaman berikutnya tersedia setelah snapshot selesai agar batas halaman tetap.</p>}
+      {results.next_cursor && <Button variant="outline" disabled={!batch?.snapshot_done} onClick={() => setCursors(current => current.includes(results.next_cursor) ? current : [...current, results.next_cursor])}>Penerima berikutnya</Button>}
+    </section></AdminDisclosure>}
+    {history && <ContextPanel title="Riwayat batch tersimpan" open={historyOpen} onOpenChange={setHistoryOpen}><section aria-label="Riwayat batch" aria-busy={historyPending} className="flex flex-col gap-4">
+      {historyPending && <p role="status">Memuat riwayat batch…</p>}
+      {history.items.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Belum ada batch</EmptyTitle><EmptyDescription>Mulai pemberian massal; tindakan tersimpan dapat ditemukan kembali di sini.</EmptyDescription></EmptyHeader></Empty> : <RecordTable label="Riwayat batch" columns={["Alasan", "Berhasil / total", "Gagal", "Aksi"]} rows={history.items.map(item => ({ id: item.id, cells: [item.reason, `${number(item.succeeded)}/${number(item.total)}`, number(item.failed), <Button variant="outline" aria-label={`Buka batch ${item.id}`} disabled={pending || !!draft && !draft.resultID} onClick={() => openBatch(item.id)}>Buka batch</Button>] }))} />}
+      {history.next_cursor && <Button variant="outline" disabled={historyPending} onClick={() => void loadHistory(history.next_cursor).catch(caught => setError(caught as AuthError))}>Batch berikutnya</Button>}
+    </section></ContextPanel>}
   </>
 }

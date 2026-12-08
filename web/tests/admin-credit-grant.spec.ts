@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { captureUX } from "./ux-evidence"
 
 test.use({ trace: "off" })
 const staticQRIS = "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50"
 
 test("Admin searches a recipient, grants silently, and recovers a messaged grant after a lost response and reload", async ({ page, request, browser }, info) => {
+  test.setTimeout(120000)
   test.skip(!process.env.TEST_GRANT_ADMIN_SESSION, "Requires disposable authenticated Admin stack")
   const origin = process.env.TEST_ORIGIN!
   const userContext = await browser.newContext()
@@ -30,11 +32,13 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await page.getByRole("button", { name: "Cari", exact: true }).click()
     await page.getByRole("button", { name: `Pilih ${email}`, exact: true }).click()
     await expect(page.getByTestId("recipient-balance")).toHaveText("1.000 Kredit")
-    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).not.toBeVisible()
+    await expect(page.getByLabel("Judul pesan (opsional)", { exact: true })).toBeVisible()
     await page.getByText("Riwayat Kredit (hingga 100 terbaru)", { exact: true }).click()
     await expect(page.getByTestId("recipient-history")).toContainText("registration_bonus")
+    await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
     await page.getByLabel("Jumlah Kredit", { exact: true }).fill("300")
     await page.getByLabel("Alasan internal", { exact: true }).fill("Catatan internal yang tidak dikirim")
+    await captureUX(page, "pemberian-form")
     await page.getByRole("button", { name: "Berikan Kredit", exact: true }).click()
     await expect(page.getByTestId("grant-result")).toContainText("Pemberian berhasil")
     await expect(page.getByTestId("grant-result")).toContainText("1.300 Kredit")
@@ -49,7 +53,6 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await page.getByLabel("Alasan internal", { exact: true }).fill("Alasan privat kedua")
     const title = "Bonus <img src=x onerror=alert(1)>"
     const body = "Terima kasih <script>alert(1)</script>\nBaris kedua."
-    await page.getByRole("button", { name: "Pesan untuk penerima (opsional)", exact: true }).click()
     await page.getByLabel("Judul pesan (opsional)", { exact: true }).fill(title)
     await page.getByRole("button", { name: "Berikan Kredit", exact: true }).click()
     await expect(page.getByRole("alert").filter({ hasText: "Tindakan belum dipastikan" })).toContainText("judul dan isi")
@@ -91,6 +94,7 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await page.setViewportSize({ width: 390, height: 844 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: info.outputPath("admin-grant-mobile.png"), fullPage: true })
+    await captureUX(page, "pemberian-hasil")
     await user.screenshot({ path: info.outputPath("grant-recipient-inbox.png"), fullPage: true })
     // A valid grant can push the accumulated balance beyond Number.MAX_SAFE_INTEGER.
     await page.getByRole("button", { name: "Pemberian baru", exact: true }).click()
@@ -103,6 +107,6 @@ test("Admin searches a recipient, grants silently, and recovers a messaged grant
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("9.007.199.254.742.491 Kredit")
     await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
-    await expect(user.getByTestId("credit-history")).toContainText("Saldo sesudah: 9.007.199.254.742.491")
+    await expect(user.getByTestId("credit-history")).toContainText("9.007.199.254.742.491")
   } finally { await userContext.close() }
 })

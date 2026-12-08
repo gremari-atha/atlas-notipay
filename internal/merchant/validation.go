@@ -36,8 +36,11 @@ func (input *Input) validate() error {
 	if !merchantCode.MatchString(input.Code) {
 		fields["code"] = "Gunakan 1–64 huruf/angka, minus, atau underscore tanpa spasi. Kode tidak dapat diubah."
 	}
-	if input.Provider != "shopeepay" {
-		fields["provider"] = "Pilih provider ShopeePay."
+	if input.Provider != "shopeepay" && input.Provider != "gopay" {
+		fields["provider"] = "Pilih provider ShopeePay atau GoPay."
+	}
+	if input.Provider == "gopay" && input.ConnectionID == "" {
+		fields["connection_id"] = "Hubungkan sesi GoPay dan pilih koneksi yang tersedia."
 	}
 	if input.ConnectionID == "" && (input.ProviderToken == "" || len(input.ProviderToken) > 8192 || hasControl(input.ProviderToken)) {
 		fields["provider_token"] = "Isi token ShopeePay, maksimal 8.192 byte tanpa karakter kontrol."

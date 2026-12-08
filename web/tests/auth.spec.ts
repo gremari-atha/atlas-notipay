@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto"
+import { mkdirSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+
+test.use({ trace: "off", screenshot: "off" })
 
 test("registration, verification and first Merchant unlock a real dashboard across browsers", async ({ page, request, browser }, info) => {
   test.skip(!process.env.TEST_EMAIL_URL, "Requires the isolated, explicitly labelled email fixture")
@@ -31,6 +34,17 @@ test("registration, verification and first Merchant unlock a real dashboard acro
   await expect(page.getByRole("heading", { name: "Siapkan Merchant pertama" })).toBeVisible()
   await expect(page.getByTestId("credit-balance")).toHaveText("1.000 Kredit")
   await expect(page.getByRole("button", { name: "Simpan Merchant & buka dashboard" })).toBeEnabled()
+  if (process.env.UX_EVIDENCE_ROOT) {
+    const directory = `${process.env.UX_EVIDENCE_ROOT}/onboarding`
+    mkdirSync(directory, { recursive: true })
+    for (const width of [360, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(async () => { await document.fonts.ready; await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))) })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([])
+      await page.screenshot({ path: `${directory}/penyiapan-${width}.png`, fullPage: true })
+    }
+  }
   await page.goto("/dashboard")
   await expect(page).toHaveURL(/\/onboarding$/)
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Draf hanya browser ini")
@@ -53,6 +67,7 @@ test("registration, verification and first Merchant unlock a real dashboard acro
   await page.getByLabel("Nama Merchant", { exact: true }).fill("Toko Browser")
   await page.getByLabel("Kode Merchant", { exact: true }).fill("toko-browser_01")
   await page.getByLabel("QRIS statis (teks)", { exact: true }).fill("00020101021226330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163041AB9")
+  await page.getByText("Token ShopeePay lama (opsi transisi)", { exact: true }).click()
   await page.getByLabel("Token ShopeePay", { exact: true }).fill("fixture-not-a-live-provider-token")
   await page.getByLabel("WhatsApp", { exact: true }).fill("0812-3456-7890")
   await page.getByRole("button", { name: "Simpan Merchant & buka dashboard" }).click()
@@ -69,10 +84,14 @@ test("registration, verification and first Merchant unlock a real dashboard acro
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Merchant", exact: true }).click()
   await expect(page.getByText("Toko Browser", { exact: true })).toBeVisible()
   await expect(page.getByText("toko-browser_01", { exact: true })).toBeVisible()
-  await expect(page.getByText("Belum diuji", { exact: true })).toBeVisible()
+  await expect(page.getByText("ShopeePay · Belum diuji", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Rincian Merchant toko-browser_01", exact: true }).click()
   await expect(page.getByText("9.007.199.254.740.993–9.007.199.254.740.993 (inklusif)", { exact: true })).toBeVisible()
+  await expect(page.getByRole("dialog").locator("form,input,textarea,select")).toHaveCount(0)
+  await expect(page.getByRole("dialog").locator('[data-slot="separator"]')).toHaveCount(3)
+  await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
   await page.getByRole("navigation", { name: "Navigasi Pengguna", exact: true }).getByRole("link", { name: "Kredit", exact: true }).click()
+  await page.getByRole("tab", { name: "Mutasi Kredit", exact: true }).click()
   await expect(page.getByText("Bonus registrasi", { exact: true })).toBeVisible()
   await expect(page.getByTestId("credit-history")).toContainText("+1.000")
   await page.goto("/dashboard")
@@ -147,6 +166,7 @@ test("forms show field errors and incorrect credentials without losing navigatio
   await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("aria-invalid", "true")
   await expect(page.getByText("Gunakan minimal 12 karakter, maksimal 1.024 byte.", { exact: true })).toBeVisible()
   await page.getByRole("link", { name: "Masuk", exact: true }).last().click()
+  await expect(page.getByRole("heading", { name: "Masuk ke Atlas Notipay", exact: true })).toBeVisible()
   await page.getByLabel("Email", { exact: true }).fill(`unknown.${randomBytes(8).toString("hex")}@example.test`)
   await page.getByLabel("Password", { exact: true }).fill("incorrect but long password")
   const incorrectLogin = page.waitForResponse(response => response.url().endsWith("/api/v1/auth/login") && response.request().method() === "POST")

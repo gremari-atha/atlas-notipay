@@ -80,8 +80,15 @@ func Handler(pool *pgxpool.Pool, mode, supportEmail string, accounts *identity.S
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Request-ID", requestID)
 		fail := func(status int, code, message string) {
+			if r.URL.Path == "/api/v1/transactions" || strings.HasPrefix(r.URL.Path, "/api/v1/transactions/") || strings.HasPrefix(r.URL.Path, "/api/v1/orders/") {
+				integrationError(w, status, code, message, requestID, nil)
+				return
+			}
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": APIError{Code: code, Message: message, RequestID: requestID}})
+		}
+		if mode == "api" && serveProviderAuth(w, r, accounts, administrator, merchants, requestID, fail) {
+			return
 		}
 		if mode == "api" && administrator != nil && serveAdmin(w, r, administrator, merchants, requestID, fail) {
 			return

@@ -2,8 +2,10 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AdminUnavailable } from "@/components/admin"
 import { UnifiedAudit } from "@/components/admin-operations"
 import { readAdmin } from "@/lib/admin"
+import { queryStrings } from "@/lib/admin-operations"
 
 export const Route = createFileRoute("/admin_/audit")({
+  validateSearch: search => queryStrings(search, ["action", "target", "cursor"]),
   loader: async () => { if (!await readAdmin()) throw redirect({ to: "/admin/masuk" }) },
   headers: () => ({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }),
   head: () => ({ meta: [{ title: "Audit terpadu — Admin" }, { name: "robots", content: "noindex, nofollow" }] }),

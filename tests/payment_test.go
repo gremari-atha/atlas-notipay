@@ -239,7 +239,7 @@ func TestPaymentDeadlinesPersistEventsAndReleaseAmountsAfterRestart(t *testing.T
 	for i, event := range events {
 		var body map[string]any
 		_ = json.Unmarshal([]byte(event.(map[string]any)["body"].(string)), &body)
-		if body["payment"].(map[string]any)["status_version"] != float64(i+1) {
+		if body["atlas"].(map[string]any)["status_version"] != float64(i+1) {
 			t.Fatalf("wrong event version: %v", body)
 		}
 	}

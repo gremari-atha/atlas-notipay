@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test"
 import { randomBytes } from "node:crypto"
 import AxeBuilder from "@axe-core/playwright"
+import { captureUX } from "./ux-evidence"
 
 test.use({ trace: "off" })
 
 test("Admin resolves an expired purchase after review; lost response retries once and recipient sees linked correction", async ({ page, browser }, info) => {
+  test.setTimeout(120000)
   test.skip(!process.env.TEST_ADJUSTMENT_PURCHASE_ID, "Requires disposable overdue purchase fixture")
   const origin = process.env.TEST_ORIGIN!
   const id = process.env.TEST_ADJUSTMENT_PURCHASE_ID!
@@ -43,7 +45,8 @@ test("Admin resolves an expired purchase after review; lost response retries onc
     await page.getByRole("button", { name: "Catat Penyesuaian Kredit", exact: true }).click()
     await expect(page.getByTestId("adjustment-result")).toContainText("11.000 Kredit")
     await page.getByRole("button", { name: "Referensi penyesuaian", exact: true }).click()
-    await expect(page.getByTestId("adjustment-result")).toContainText(id)
+    await expect(page.getByRole("dialog")).toContainText(id)
+    await page.getByRole("button", { name: "Tutup dialog", exact: true }).click()
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
     await page.getByRole("link", { name: "Buka transaksi asal", exact: true }).click()
@@ -60,15 +63,16 @@ test("Admin resolves an expired purchase after review; lost response retries onc
     await user.goto(`${origin}/dashboard`)
     await expect(user.getByTestId("credit-balance")).toHaveText("11.000 Kredit")
     await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
-    const entry = user.getByTestId("credit-history").getByRole("listitem").filter({ hasText: "Penyesuaian Kredit" })
+    const entry = user.getByRole("table", { name: "Mutasi Kredit", exact: true }).getByRole("row").filter({ hasText: "Penyesuaian Kredit" })
     await expect(entry).toHaveCount(1)
     await entry.getByRole("button", { name: "Referensi posting", exact: true }).click()
-    await entry.getByRole("link", { name: "Pembelian asal", exact: true }).click()
+    await user.getByRole("dialog").getByRole("link", { name: "Pembelian asal", exact: true }).click()
     await expect(user).toHaveURL(new RegExp(`/transaksi/${id}\\?returnTo=`))
     await user.getByRole("link", { name: "Kembali ke Kredit", exact: true }).click()
     await expect(user).toHaveURL(/\/kredit#riwayat$/)
     expect(await user.content()).not.toContain("Pembayaran terlambat telah diperiksa Admin")
-    await user.goto(`${origin}/kredit`)
+    await user.goto(`${origin}/kredit#pembelian`)
+    await expect(user.getByRole("tab", { name: "Riwayat pembelian", exact: true })).toHaveAttribute("aria-selected", "true")
     await expect(user.getByTestId("purchase-history").getByText("Diselesaikan melalui Penyesuaian Kredit", { exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Penyesuaian baru", exact: true }).click()
     const account = (await (await user.request.get(`${origin}/api/v1/auth/me`)).json()).data
@@ -84,12 +88,13 @@ test("Admin resolves an expired purchase after review; lost response retries onc
     await expect(user.getByTestId("credit-balance")).toHaveText("-1.000 Kredit")
     await user.getByRole("link", { name: "Lihat riwayat Kredit", exact: true }).click()
     await expect(user.getByTestId("credit-history").getByText("Penyesuaian Kredit", { exact: true })).toHaveCount(2)
-    await user.getByTestId("credit-history").getByRole("listitem").filter({ hasText: "incident-22/correction" }).getByRole("button", { name: "Referensi posting", exact: true }).click()
-    await expect(user.getByTestId("credit-history")).toContainText("incident-22/correction")
+    await user.getByRole("table", { name: "Mutasi Kredit", exact: true }).getByRole("row").filter({ hasText: "-12.000 Kredit" }).getByRole("button", { name: "Referensi posting", exact: true }).click()
+    await expect(user.getByRole("dialog")).toContainText("incident-22/correction")
     expect(await user.content()).not.toContain("Koreksi internal pencatatan")
     await page.setViewportSize({ width: 390, height: 844 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: info.outputPath("admin-adjustment.png"), fullPage: true })
+    await captureUX(page, "penyesuaian-hasil")
     await user.screenshot({ path: info.outputPath("recipient-adjustment.png"), fullPage: true })
   } finally { await userContext.close() }
 })

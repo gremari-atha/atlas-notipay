@@ -4,6 +4,17 @@ Panduan: [jalankan lokal](docs/menjalankan-lokal.md) ·
 [deploy server melalui GHCR](docs/deploy-ghcr.md) ·
 [integrasi aplikasi](docs/integrasi-aplikasi.md).
 
+Perubahan pra-rilis: transaksi `/api/v1` dan webhook baru memakai representasi
+QRIS ala Midtrans (bukan kompatibilitas SDK/Snap/signature). Login/refresh HTTP
+ShopeePay dan sesi GoPay sedang divalidasi offline; **belum ada verifikasi live
+alur baru atau akun GoPay Merchant**. Lihat [sesi provider](docs/provider-sessions.md)
+dan [kontrak GoPay](docs/gopay-contract.md). Uji live membutuhkan izin baru pemilik.
+
+ShopeePay kini memiliki [tahap perangkat browser pemilik](docs/shopee-device-bridge.md)
+melalui ekstensi lokal untuk uji berizin, tanpa browser automation. Login lanjutan
+dan feed tetap HTTP; penerimaan report/OTP asli belum terbukti. Jangan memakai
+metode ini sebagai klaim siap produksi hanya karena fixture lulus.
+
 Produksi memakai Traefik yang sudah ada di runner dan PostgreSQL pada server
 database melalui IP private (`compose.production.yaml`). Compose lokal di bawah
 tetap mandiri dengan Caddy dan PostgreSQL lokal; jangan menggabungkan kedua file.
@@ -16,6 +27,9 @@ Landing, akun, onboarding, dashboard, serta payment link berjalan dengan TanStac
 
 Panduan langkah demi langkah, penyiapan akun/Merchant, webhook lokal, dan
 troubleshooting tersedia di [Menjalankan Atlas Notipay di lokal](docs/menjalankan-lokal.md).
+Untuk perubahan integrasi/sesi kedua provider, lihat [bukti pengujian dan blocker
+yang belum selesai](docs/multiprovider-verification.md); fixture lulus bukan
+verifikasi login ShopeePay atau kompatibilitas GoPay Merchant asli.
 
 Prasyarat: Docker Engine + Compose. Buat konfigurasi lokal (jangan commit `.env`):
 
@@ -37,7 +51,7 @@ Buka **http://localhost:8080**. Hanya Caddy yang mempublikasikan port. Lima serv
 | `caddy` | Satu origin, routing dan TLS | Health Compose melalui admin lokal Caddy |
 | `web` | TanStack Start SSR, halaman/aset | `/health` (liveness web) |
 | `api` | HTTP Go dan migrasi saat startup | `/api/health/live`, `/api/health/ready` |
-| `worker` | Image Go yang sama, deadline persisten, polling HTTP ShopeePay, dan delivery webhook | Internal `:8080/health/live`, `:8080/health/ready` |
+| `worker` | Image Go yang sama, deadline persisten, polling HTTP ShopeePay/GoPay, refresh sesi, dan delivery webhook | Internal `:8080/health/live`, `:8080/health/ready` |
 | `postgres` | PostgreSQL 18.6 | `pg_isready` |
 
 `/api` dan seluruh turunannya menuju Go **tanpa menghapus prefix**. Endpoint API tidak dikenal menghasilkan JSON 404, bukan halaman frontend. Browser memakai URL relatif; SSR meneruskan cookie pemanggil ke `API_INTERNAL_URL=http://api:8080`. Web tidak diberi kredensial database. Halaman akun dan API tidak di-cache.
@@ -143,9 +157,9 @@ replay event lama tetap tersedia. Jadwal/hasil dapat diperiksa melalui
 
 ## Merchant pertama dan dashboard
 
-- Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, provider ShopeePay, token tidak kosong, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.
+- Form memerlukan nama, kode tetap (1–64 huruf/angka ASCII, minus, underscore), teks QRIS statis asli, koneksi ShopeePay atau GoPay, rentang Kode unik (default 0–999 inklusif), serta WhatsApp valid. Alur utama **Hubungkan akun** memakai nomor/OTP dan pilihan merchant/outlet untuk kedua provider; GoPay tidak memerlukan access token manual. Token ShopeePay lama tetap opsi transisi tanpa kemampuan refresh sesi induk. Rentang menerima integer 0–9223372036854775807; API baca mengirim string desimal agar tidak dibulatkan JavaScript. Filter outlet dan URL webhook opsional. Nomor kontak lokal `08…` dinormalisasi menjadi `+628…`; nomor internasional memiliki 8–15 digit. URL harus HTTP/HTTPS tanpa kredensial atau fragmen.
 - Validasi QRIS berjalan lokal: parser TLV, nested template, tag wajib/duplikasi, CRC16-CCITT asli, IDR/Indonesia, dan tipe statis `01=11`. Error menunjuk field dan perbaikan; payload rusak/dinamis tidak disimpan. Form onboarding dan Merchant menerima teks atau [gambar QRIS](#gambar-qris-tiket-12); konversi dan gambar pembayaran tersedia pada payment link. Validasi struktural **bukan** verifikasi kepemilikan atau status aktif QRIS.
-- Merchant dan Koneksi provider adalah record berbeda. Foreign key kepemilikan mencegah Merchant Pengguna menggunakan koneksi akun lain. Kode unik per akun, tidak berubah dan tetap dicadangkan saat diarsipkan. Dashboard → **Kelola Merchant** (`/merchant`) mendukung tambah, ubah, dan arsip. Merchant baru dapat memilih koneksi sendiri yang sudah ada atau membuat koneksi baru dengan token. Koneksi akun lain dan Merchant Atlas tidak tersedia.
+- Merchant dan Koneksi provider adalah record berbeda. Foreign key kepemilikan mencegah Merchant Pengguna menggunakan koneksi akun lain. Kode unik per akun, tidak berubah dan tetap dicadangkan saat diarsipkan. Dashboard → **Kelola Merchant** (`/merchant`) mendukung tambah, ubah, dan arsip. Merchant baru dapat memilih koneksi sendiri yang sudah ada atau menghubungkan akun terlebih dahulu. Koneksi akun lain dan Merchant Atlas tidak tersedia.
 - Satu transaksi PostgreSQL menyimpan Merchant, koneksi `untested` (belum diuji), dan penanda onboarding permanen. Tidak ada HTTP Shopee, webhook, atau pembayaran percobaan pada jalur ini. Simpan bersamaan hanya membuat satu Merchant; retry berikutnya mengembalikan `onboarding_complete` (409). Bila respons terputus, muat ulang atau baca `/api/v1/auth/me`; UI menuju dashboard jika commit sudah berhasil.
 - Draf onboarding hanya ada pada form di browser saat ini. Browser lain sebelum selesai melihat form kosong. Setelah selesai, semua sesi mengikuti penanda persisten; token ditolak atau Merchant diarsipkan tidak mengunci dashboard lagi. Dashboard memuat Merchant, saldo, sampai 100 posting Kredit dan 50 pembayaran terbaru melalui API Go, tanpa polling provider. Rotasi secret dan delivery tersedia pada [webhook](docs/webhooks.md).
 - `GET /api/v1/dashboard/merchants[/{id}]` dan `/api/v1/provider-connections[/{id}]` memerlukan sesi terverifikasi, tidak dibekukan, dan hanya menampilkan record milik sesi (maksimal 100 per halaman daftar; lanjutkan dengan `?after=ID_terakhir` selama halaman penuh). Urutan stabil `(created_at,id)`; cursor akun lain/tidak ada menghasilkan halaman kosong. Halaman pengelolaan dan pilihan Merchant pembuatan pembayaran memuat seluruh halaman agar arsip lama tidak menyembunyikan konfigurasi berikutnya. Record milik orang lain memakai 404 yang sama dengan record tidak ada. Token dan secret selalu `********`, termasuk respons pembuatan; ledger juga selalu mengikuti pemilik sesi. Ini endpoint dashboard, bukan endpoint API key integrasi.
@@ -153,7 +167,7 @@ replay event lama tetap tersedia. Jadwal/hasil dapat diperiksa melalui
 
 ### Beberapa Merchant dan koneksi bersama (tiket 11)
 
-- `/koneksi` menampilkan satu kartu per koneksi, kode Merchant yang berbagi koneksi (termasuk arsip), kondisi, waktu/hasil akses terakhir, diagnostik tersanitasi, dan form pembaruan token. Membuka halaman atau menyimpan konfigurasi **tidak memanggil provider**. Polling hanya berlangsung ketika ada pembayaran aktif, satu pekerjaan bersama per koneksi; Total pembayaran aktif unik lintas Merchant meskipun filter outlet berbeda.
+- `/koneksi` menampilkan satu kartu per koneksi, kode Merchant yang berbagi koneksi (termasuk arsip), kondisi feed/sesi, diagnostik tersanitasi, dan **Hubungkan ulang**. Membuka halaman atau menyimpan konfigurasi Merchant **tidak memanggil provider**; memilih autentikasi/OTP/scope memanggil HTTP provider. Polling feed hanya saat ada pembayaran aktif, satu pekerjaan per koneksi; Total pembayaran aktif unik lintas Merchant meskipun filter outlet berbeda.
 - Filter kosong menerima semua outlet yang terbaca, termasuk record tanpa nama outlet. Filter terisi hanya menerima nama outlet tepat, case-sensitive; substring dan record tanpa nama tidak cocok. Filter bukan bukti kepemilikan QRIS.
 - Nama, WhatsApp, rentang Kode unik, dan URL webhook dapat diubah. Transaksi lama mempertahankan snapshot. QRIS, koneksi, dan filter outlet tidak dapat diganti selama masih ada pembayaran `pending`/`verifying`, termasuk ketika Merchant diarsipkan. Penguncian owner yang sama dengan pembuatan pembayaran menutup race snapshot-versus-edit. Sesudah final, pindah sumber melalui pilihan koneksi milik sendiri yang terpisah. Status konfigurasi siap bukan jaminan saldo atau kelayakan akun; semuanya diperiksa kembali saat membuat pembayaran.
 - Rotasi token membutuhkan pernyataan **akun provider yang sama** (UI: ketik `AKUN SAMA`; HTTP: `same_account_confirmed: true`). **Ini pernyataan pengguna, bukan verifikasi identitas permanen provider**; adapter tidak mempunyai bukti itu menurut ADR 0001. Token akun berbeda bukan rotasi yang sah dan memerlukan koneksi baru. Risiko pengguna memberikan pernyataan salah tidak dapat dideteksi otomatis dengan kontrak saat ini.
@@ -190,14 +204,14 @@ curl --fail-with-body -H "Authorization: Bearer $ATLAS_API_KEY" https://atlas.ex
 
 ### API pembayaran dua mode (tiket 14)
 
-- `POST /api/v1/transactions` dengan Bearer API key dan `Idempotency-Key` menerima `merchant_code`, `amount` integer, dan mode `payment_page` (callback wajib) atau `qris_payload` (callback opsional). Kedua mode memakai domain pembuatan dashboard yang sama tanpa hold Kredit atau HTTP provider. `GET /api/v1/transactions/{id}` membaca hasil terbaru milik pemanggil.
+- `POST /api/v1/transactions` dengan Bearer API key dan `Idempotency-Key` menerima `order_id` unik, `merchant_code`, `amount` integer, dan mode `payment_page` (callback wajib) atau `qris_payload` (callback opsional). Respons datar memuat `transaction_id`, `gross_amount` string total termasuk Kode unik, `qr_string`, `redirect_url`, dan ekstensi `atlas`. Kedua mode memakai domain pembuatan dashboard tanpa hold Kredit atau HTTP provider. GET detail atau `/api/v1/orders/{order_id}/status` membaca hasil lokal terbaru.
 - Scope idempotensi akun/operasi, bukan API key; retry lintas key, dashboard, dan request bersamaan menghasilkan pembayaran sama dengan snapshot asli dan status terbaru. Kegagalan validasi/rollback tidak mengikat key. Referensi tidak unik dan metadata privat maksimal 4 KiB; lihat [panduan integrasi, retry, dan error](docs/payment-api.md) serta [OpenAPI](docs/openapi.yaml).
 - Halaman publik menampilkan hasil final lima detik sebelum kembali ke callback, dengan tautan **Kembali sekarang**. Pending/verifying tidak redirect; tanpa callback hasil tetap terlihat. Query `transaction_id`/`status` di-encode dan hanya petunjuk tampilan, **bukan bukti pembayaran**; aplikasi integrator wajib memverifikasi melalui API terautentikasi atau webhook bertanda tangan saat tersedia.
 
 ### Pencarian dan riwayat transaksi (tiket 15)
 
 - Dashboard → **Riwayat transaksi** (`/transaksi`) menyediakan filter tepat kode Merchant, status, waktu dibuat (input WIB), ID transaksi dan Reference ID. Referensi boleh dipakai beberapa percobaan; semua filter digabungkan. Loading, kosong, error/retry, filter aktif dan navigasi halaman ditampilkan terpisah.
-- `GET /api/v1/transactions` (Bearer) dan `GET /api/v1/dashboard/transactions` (sesi) memakai query backend yang sama: `merchant_code`, `status`, `id`, `reference_id`, `created_from` inklusif, `created_before` eksklusif, `limit` 1–100 (default 50), dan `cursor`. Waktu API memakai RFC 3339 dengan zona waktu. Respons `data.items` / `data.next_cursor`; cursor kosong berarti akhir. Lihat [kontrak pencarian](docs/payment-api.md#search-payment-history).
+- `GET /api/v1/transactions` (Bearer) dan `GET /api/v1/dashboard/transactions` (sesi) memakai query backend yang sama: `merchant_code`, `status`, `id`, `reference_id`, `created_from` inklusif, `created_before` eksklusif, `limit` 1–100 (default 50), dan `cursor`. Filter waktu memakai RFC 3339 berzona. Integrasi mengirim `items`/`next_cursor` datar; dashboard tetap `data.items`/`data.next_cursor`. Cursor kosong berarti akhir. Lihat [kontrak pencarian](docs/payment-api.md#search-payment-history).
 - Urutan terbaru `(created_at,id)` dengan keyset dan index historis tidak menggeser halaman berikutnya saat ada transaksi baru. Cursor terikat filter dan anchor milik pemanggil, bertahan setelah restart; jangan diubah/dibuat sendiri. Status tetap dapat berubah, bukan snapshot beku. Tidak memuat seluruh riwayat ke memori atau menghubungi provider.
 
 ### Webhook bertanda tangan (tiket 16)
@@ -282,7 +296,7 @@ Migrasi pertama menyimpan tarif `0.500000` persen dan expiry `900` detik **sekal
 
 Proses `api`, `worker`, dan `migrate` menerima `DATABASE_URL`; `HTTP_ADDR` default `:8080`. `SUPPORT_EMAIL` harus alamat email biasa. Mode `healthcheck` menerima `HEALTHCHECK_URL`. SIGTERM/SIGINT menghentikan HTTP secara graceful sebelum menutup pool. API memakai maksimal 10 koneksi, worker 4. Liveness tidak tergantung database; readiness memerlukan konfigurasi persisten yang dapat dibaca dan mengembalikan 503 bila gagal. Readiness worker tidak diwakili oleh readiness API: lihat status masing-masing service.
 
-Worker menjalankan batch deadline PostgreSQL setiap detik (maksimal 100 per batch), dengan claim `FOR UPDATE SKIP LOCKED` dan seluruh efek dalam satu transaksi pendek. Restart mengejar deadline tersimpan tanpa memperpanjangnya. Kegagalan database membiarkan pekerjaan tetap dapat dicoba ulang; log tidak memuat error mentah/snapshot. Worker provider berbagi pekerjaan per koneksi dengan lease/fencing PostgreSQL, target interval 10 detik tersebar, dan konkurensi terbatas. Wiring produksi memakai adapter HTTP ShopeePay list-only; fixture sintetis hanya dipasang harness tes. Satu diagnostik respons tersanitasi per koneksi dibersihkan setelah tujuh hari; bukti minimum/konsumsi pembayaran tetap disimpan. Tidak ada broker/Redis atau kebutuhan frontend tetap aktif. Lihat [rincian settlement dan pengujian](docs/payment-settlement.md).
+Worker menjalankan batch deadline PostgreSQL setiap detik (maksimal 100 per batch), dengan claim `FOR UPDATE SKIP LOCKED` dan seluruh efek dalam satu transaksi pendek. Restart mengejar deadline tersimpan tanpa memperpanjangnya. Kegagalan database membiarkan pekerjaan tetap dapat dicoba ulang; log tidak memuat error mentah/snapshot. Worker provider berbagi pekerjaan per koneksi dengan lease/fencing PostgreSQL, target interval 10 detik tersebar, dan konkurensi terbatas. Wiring produksi memakai dispatcher HTTP ShopeePay/GoPay dengan module refresh terpisah; fixture sintetis hanya dipasang harness tes. Satu diagnostik respons tersanitasi per koneksi dibersihkan setelah tujuh hari; bukti minimum/konsumsi pembayaran tetap disimpan. Tidak ada broker/Redis atau kebutuhan frontend tetap aktif. Lihat [rincian settlement dan pengujian](docs/payment-settlement.md).
 
 ## Payment link dan kedaluwarsa
 

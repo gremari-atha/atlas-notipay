@@ -15,6 +15,8 @@ import { ProviderConnectionDetail } from "@/components/provider-connection"
 import { WebhookHistory } from "@/components/webhook-history"
 import { AuthError } from "@/lib/session"
 import { DetailSection } from "@/components/detail-section"
+import { ContextPanel } from "@/components/context-panel"
+import { formatDateTime } from "@/lib/date-format"
 
 export const rupiah = (value: number) => `Rp${value.toLocaleString("id-ID")}`
 export const statusLabel = { pending: "Menunggu pembayaran", verifying: "Pengecekan tambahan", success: "Pembayaran berhasil", expired: "Tidak terkonfirmasi" }
@@ -27,6 +29,7 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
   const [description, setDescription] = useState("")
   const [pending, setPending] = useState(false)
   const [uncertain, setUncertain] = useState(false)
+  const [restored, setRestored] = useState(false)
   const [error, setError] = useState<AuthError | null>(null)
   const key = useRef("")
   const submitting = useRef(false)
@@ -38,10 +41,11 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
         key.current = saved.key; setMerchant(saved.input.merchant_code); setAmount(String(saved.input.amount)); setDescription(saved.input.description); setUncertain(true)
       }
     } catch { /* Storage unavailable: keep the in-memory intent for retries. */ }
+    setRestored(true)
   }, [dashboard.user.id])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current) return
+    if (submitting.current || !restored) return
     if (!/^[0-9]+$/.test(amount) || Number(amount) < 1 || Number(amount) > 10000000) {
       setError(new AuthError("validation_error", "Periksa Nominal pokok.", { amount: "Isi rupiah bulat dari 1 sampai 10.000.000." })); return
     }
@@ -54,7 +58,7 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
       try { sessionStorage.removeItem(draftKey) } catch { /* The committed key remains idempotent. */ }
       window.location.assign(`/transaksi/${result.id}`)
     } catch (caught) {
-      const error = caught instanceof AuthError ? caught : new AuthError("network_error", "Koneksi bermasalah. Coba lagi dengan key yang sama.")
+      const error = caught instanceof AuthError ? caught : new AuthError("network_error", "Koneksi bermasalah. Coba periksa kembali pembayaran yang sama.")
       setError(error)
       const ambiguous = ["network_error", "database_unavailable", "idempotency_conflict"].includes(error.code)
       setUncertain(ambiguous)
@@ -63,9 +67,9 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
     }
   }
   return <Card>
-    <CardHeader><CardTitle>Payment link baru</CardTitle><CardDescription>Pilih Merchant dan nominal yang ingin diterima.</CardDescription></CardHeader>
+    <CardHeader><CardTitle>Buat pembayaran</CardTitle><CardDescription>Pilih Merchant dan nominal yang ingin diterima, lalu bagikan tautan pembayaran.</CardDescription></CardHeader>
     <CardContent><form onSubmit={submit} noValidate><FieldGroup>
-      {error && <Alert variant="destructive"><AlertTitle>Pembayaran belum dibuat</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertTitle>{uncertain ? "Hasil pembayaran belum dipastikan" : "Pembayaran belum dibuat"}</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert>}
       {uncertain && <p role="status">Hasil belum pasti. Coba lagi untuk membuka pembayaran yang sama; isian tidak diubah.</p>}
       <Field data-disabled={pending || uncertain}><FieldLabel htmlFor="payment-merchant">Merchant</FieldLabel>
         <NativeSelect id="payment-merchant" name="merchant_code" value={merchant} onChange={e => setMerchant(e.target.value)} disabled={pending || uncertain}>
@@ -83,7 +87,7 @@ export function PaymentForm({ dashboard }: { dashboard: Dashboard }) {
         <Textarea id="payment-description" name="description" value={description} onChange={e => setDescription(e.target.value)} maxLength={255} disabled={pending || uncertain} />
         <FieldDescription>Opsional; terlihat oleh siapa pun yang memiliki link. Jangan masukkan data rahasia.</FieldDescription>
       </Field></DetailSection>
-      <Button type="submit" disabled={pending || (!uncertain && (eligible.length === 0 || dashboard.user.payments_blocked))}>{pending ? "Memproses…" : "Buat payment link"}</Button>
+      <Button type="submit" disabled={!restored || pending || (!uncertain && (eligible.length === 0 || dashboard.user.payments_blocked))}>{pending ? "Memproses…" : uncertain ? "Periksa pembayaran yang sama" : "Buat pembayaran"}</Button>
       {eligible.length === 0 && <p>Tidak ada Merchant siap. <a className="underline" href="/merchant">Periksa Merchant</a> atau <a className="underline" href="/koneksi">perbaiki koneksi</a>.</p>}
       {error?.code === "insufficient_credit" && <a className="underline" href="/kredit">Isi Kredit</a>}
       {dashboard.user.payments_blocked && <p>Pembuatan transaksi baru diblokir; hasil pembayaran yang sudah tersimpan tetap dapat dipulihkan.</p>}
@@ -181,6 +185,7 @@ export function PublicCheckout({ initial, token }: { initial: PublicPayment; tok
           {!synchronized && !error && !checking && !success && !expired && <p className="text-sm text-muted-foreground">Menyiapkan QRIS…</p>}
           {payment.kind === "credit_purchase" && <p className="text-sm text-muted-foreground">{success ? `${payment.amount.toLocaleString("id-ID")} Kredit ditambahkan ke saldo Anda.` : expired ? "Kredit belum ditambahkan dari pembayaran ini." : "Kredit ditambahkan setelah pembayaran dikonfirmasi."}</p>}
           {expired && <><p className="text-sm text-muted-foreground">Sudah membayar? Simpan bukti pembayaran dan hubungi {contact} sebelum membayar ulang.</p><a className={buttonVariants({ variant: "outline" })} href={whatsapp} rel="noreferrer">Hubungi {contact} via WhatsApp</a></>}
+          {checking && <p className="text-sm text-muted-foreground">Jangan membayar ulang. Akhir pengecekan: {formatDateTime(payment.checking_ends_at)}.</p>}
         </section>
         {(success || expired) && payment.return_url && <FinalReturn url={payment.return_url} />}
         {error && <Alert variant="destructive"><AlertTitle>Koneksi bermasalah</AlertTitle><AlertDescription><p>{error}</p><Button variant="outline" onClick={retry}>Coba lagi</Button></AlertDescription></Alert>}
@@ -190,14 +195,14 @@ export function PublicCheckout({ initial, token }: { initial: PublicPayment; tok
           <CollapsibleContent><div className="flex flex-col gap-4 px-2 pt-3 pb-1">
             <dl className="grid grid-cols-2 gap-3"><div><dt className="text-muted-foreground">Nominal pokok</dt><dd>{rupiah(payment.amount)}</dd></div><div><dt className="text-muted-foreground">Kode unik</dt><dd>{rupiah(payment.unique_code)}</dd></div></dl>
             {payment.description && <p className="whitespace-pre-wrap break-words">{payment.description}</p>}
-            <p className="text-muted-foreground">Batas pembayaran <time dateTime={payment.expires_at}>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time></p>
+            <p className="text-muted-foreground">Batas pembayaran <time dateTime={payment.expires_at}>{formatDateTime(payment.expires_at)}</time></p>
             {payment.kind === "credit_purchase" && <p className="text-muted-foreground">Pembelian {payment.amount.toLocaleString("id-ID")} Kredit. Kode unik tidak ditambahkan ke saldo; tanpa biaya layanan.</p>}
           </div></CollapsibleContent>
         </Collapsible>
         <Collapsible>
           <CollapsibleTrigger render={<Button variant="ghost" className="w-full justify-between" />}>Butuh bantuan<ChevronDown data-icon="inline-end" aria-hidden="true" /></CollapsibleTrigger>
           <CollapsibleContent><div className="flex flex-col items-start gap-3 px-2 pt-3 pb-1 text-sm">
-            <p>Pindai QRIS dengan aplikasi pembayaran dan bayar sesuai total sebelum waktu habis.</p>
+            {showQRIS && <p>Pindai QRIS dengan aplikasi pembayaran dan bayar sesuai total sebelum waktu habis.</p>}
             <p className="text-muted-foreground">Batas waktu halaman tidak membatalkan QRIS. Jika saldo sudah terpotong tetapi pembayaran belum terkonfirmasi, simpan bukti dan hubungi {contact}. Jangan membayar ulang sebelum mendapat kepastian.</p>
             {!expired && <a className="underline underline-offset-4" href={whatsapp} rel="noreferrer">Hubungi {contact} via WhatsApp</a>}
           </div></CollapsibleContent>
@@ -233,13 +238,16 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       <div className="flex flex-col gap-2"><p role="status" className="font-medium">{statusLabel[payment.status]}</p><dl><dt className="text-sm text-muted-foreground">Total pembayaran</dt><dd className="text-3xl font-semibold tabular-nums">{rupiah(payment.total)}</dd></dl>{payment.kind === "credit_purchase" && <p>{payment.amount.toLocaleString("id-ID")} Kredit{payment.status === "success" ? " ditambahkan ke saldo." : " setelah pembayaran berhasil."}</p>}</div>
       {payment.kind !== "credit_purchase" && payment.connection && (payment.connection.status === "credentials_rejected" || payment.connection.credential_incident) && <Alert><AlertTitle>Koneksi perlu diperbaiki</AlertTitle><AlertDescription><a className="underline" href={`/koneksi#connection-${payment.connection.id}`}>Perbarui token koneksi {payment.merchant_code}</a></AlertDescription></Alert>}
       {error && <Alert variant="destructive"><AlertTitle>Status belum diperbarui</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-      <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Waktu dibuat</dt><dd>{new Date(payment.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div><div><dt className="text-muted-foreground">Batas pembayaran</dt><dd>{new Date(payment.expires_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</dd></div></dl>
-      <Field><FieldLabel htmlFor="saved-link">Payment link tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><div className="flex flex-wrap gap-3"><Button onClick={() => void copy(payment.payment_url, "Link")}>Salin payment link</Button><a href={payment.payment_url} className={buttonVariants({ variant: "outline" })}>Buka halaman Pembayar</a></div></Field>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted-foreground">Waktu dibuat</dt><dd>{formatDateTime(payment.created_at)}</dd></div><div><dt className="text-muted-foreground">Batas pembayaran</dt><dd>{formatDateTime(payment.expires_at)}</dd></div></dl>
+      {payment.status === "pending" && serverNow < Date.parse(payment.expires_at) && <p>Bagikan tautan kepada Pembayar, lalu pantau status di halaman ini. Status diperbarui otomatis.</p>}
+      {(payment.status === "verifying" || (payment.status === "pending" && serverNow >= Date.parse(payment.expires_at))) && <p>Masih memeriksa pembayaran tepat waktu. Jangan meminta Pembayar membayar ulang sebelum hasil pasti.</p>}
+      <Field><FieldLabel htmlFor="saved-link">Tautan pembayaran tersimpan</FieldLabel><Input id="saved-link" value={payment.payment_url} readOnly /><div className="flex flex-wrap gap-3"><Button onClick={() => void copy(payment.payment_url, "Tautan pembayaran")}>Salin tautan pembayaran</Button><a href={payment.payment_url} className={buttonVariants({ variant: "outline" })}>Buka halaman Pembayar</a></div></Field>
+      {copied && <p role="status">{copied}</p>}
       {(payment.status === "expired" || payment.status === "success" || serverNow >= Date.parse(payment.expires_at)) && <p className="text-sm text-muted-foreground">Link tetap tersedia untuk melihat hasil. Jangan gunakan QRIS historis untuk meminta pembayaran baru.</p>}
       {payment.credit_adjustment && <Alert data-testid="purchase-resolution"><AlertTitle>Diselesaikan melalui Penyesuaian Kredit</AlertTitle><AlertDescription>Pembelian asal tetap expired. Posting terpisah menambahkan {payment.credit_adjustment.delta.toLocaleString("id-ID")} Kredit, tanpa Kode unik. ID penyesuaian: <span className="break-all">{payment.credit_adjustment.id}</span>. <a className="underline" href="/kredit#riwayat">Lihat riwayat Kredit</a></AlertDescription></Alert>}
       {payment.kind === "credit_purchase" && payment.status !== "success" && <a className="underline" href={`https://wa.me/${payment.whatsapp.replace(/\D/g, "")}`} rel="noreferrer">Hubungi Atlas via WhatsApp</a>}
       <Separator />
-      <DetailSection title="Rincian pembayaran">
+      <ContextPanel title="Rincian pembayaran">
       <PaymentAmounts payment={payment} />
       <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div><dt className="text-sm text-muted-foreground">Merchant historis</dt><dd className="break-all">{payment.merchant_name} ({payment.merchant_code}) · {payment.whatsapp}</dd></div>
@@ -247,19 +255,18 @@ export function PaymentDetail({ initial }: { initial: Payment }) {
       </dl>
       {payment.description && <p className="whitespace-pre-wrap break-words">{payment.description}</p>}
       {payment.kind === "credit_purchase" ? <p>Biaya layanan Atlas: 0 Kredit. Pembelian menambah {payment.amount.toLocaleString("id-ID")} Kredit setelah sukses; Kode unik tidak dikreditkan.</p> : <p>Biaya layanan tersimpan: {payment.fee.toLocaleString("id-ID")} Kredit · tarif {payment.rate_percent}%. Dipotong hanya setelah sukses.</p>}
-      <p>Akhir pengecekan: {new Date(payment.checking_ends_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>
-      </DetailSection>
-      <DetailSection title="Teknis dan integrasi">
+      <p>Akhir pengecekan: {formatDateTime(payment.checking_ends_at)}</p>
+      </ContextPanel>
+      <ContextPanel title="Teknis dan integrasi">
       <p className="break-all">ID transaksi: {payment.id} · versi {payment.status_version}</p>
       <p>Mode: {payment.mode}</p>
       {payment.callback_url && <p className="break-all">Callback: {payment.callback_url}</p>}
       {payment.metadata && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(payment.metadata, null, 2)}</pre>}
-      {payment.provider_evidence ? <ProviderEvidenceDetail evidence={payment.provider_evidence} /> : <p>Belum ada bukti provider yang dikaitkan.</p>}
+       {payment.provider_evidence ? <ContextPanel title="Bukti provider"><ProviderEvidenceDetail evidence={payment.provider_evidence} /></ContextPanel> : <p>Belum ada bukti provider yang dikaitkan.</p>}
       {payment.connection && <ProviderConnectionDetail connection={payment.connection} />}
       {payment.kind !== "credit_purchase" && <WebhookHistory paymentID={payment.id} statusVersion={payment.status_version} />}
       <Field><FieldLabel htmlFor="saved-qris">Payload QRIS tersimpan</FieldLabel><Textarea id="saved-qris" value={payment.qris_payload} readOnly /><Button variant="outline" onClick={() => void copy(payment.qris_payload, "Payload")}>Salin payload QRIS</Button><FieldDescription>Payload historis tidak dapat dicabut. Jangan tampilkan untuk mengajak pembayaran setelah tenggat.</FieldDescription></Field>
-      </DetailSection>
-      {copied && <p role="status">{copied}</p>}
+      </ContextPanel>
     </CardContent>
   </Card>
 }
@@ -273,7 +280,7 @@ function ProviderEvidenceDetail({ evidence }: { evidence: ProviderEvidence }) {
       <div><dt className="text-sm text-muted-foreground">Outlet</dt><dd>{evidence.outlet_name || "Tidak tersedia"} · {evidence.outlet_id || "Tanpa ID outlet"}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Nominal bruto / status provider</dt><dd>{rupiah(evidence.amount)} · {evidence.status} ({evidence.raw_status})</dd></div>
       {evidence.raw_amount && <div><dt className="text-sm text-muted-foreground">Nominal mentah / kanal</dt><dd>{evidence.raw_amount} · metode {evidence.payment_method} · jenis {evidence.transaction_type} · service {evidence.service}</dd></div>}
-      <div><dt className="text-sm text-muted-foreground">Waktu diterima provider</dt><dd><time dateTime={evidence.received_at}>{new Date(evidence.received_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</time> · presisi {evidence.time_precision}</dd></div>
+      <div><dt className="text-sm text-muted-foreground">Waktu diterima provider</dt><dd><time dateTime={evidence.received_at}>{formatDateTime(evidence.received_at, true)}</time> · presisi {evidence.time_precision}</dd></div>
       <div><dt className="text-sm text-muted-foreground">Sumber bukti</dt><dd className="break-all">{evidence.provenance.reference}</dd></div>
       {evidence.semantics_reference && <div><dt className="text-sm text-muted-foreground">Dasar pemetaan nominal dan waktu</dt><dd className="break-all">{evidence.semantics_reference} · identitas permanen akun belum terverifikasi; namespace memakai koneksi persisten.</dd></div>}
       <div><dt className="text-sm text-muted-foreground">SHA-256 bukti</dt><dd className="break-all">{evidence.provenance.body_sha256}</dd></div>
