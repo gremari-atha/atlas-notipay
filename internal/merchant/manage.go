@@ -12,9 +12,11 @@ import (
 
 // Lock the same owner row as payment creation before examining configuration.
 // This serializes configuration snapshots and changes, including connection moves.
+// NO KEY UPDATE permits settlement notification FK checks while a shared worker
+// holds the connection; FOR UPDATE here would reverse that lock order.
 func lockOwner(ctx context.Context, tx pgx.Tx, user identity.User) error {
 	var verified, onboarded, frozen bool
-	if err := tx.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL,onboarding_completed_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&verified, &onboarded, &frozen); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL,onboarding_completed_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR NO KEY UPDATE`, user.ID).Scan(&verified, &onboarded, &frozen); err != nil {
 		return err
 	}
 	if frozen {

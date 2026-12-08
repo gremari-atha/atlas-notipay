@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"atlas-notipay/internal/merchant"
 	"atlas-notipay/internal/notification"
 	"atlas-notipay/internal/operations"
 	"context"
@@ -71,6 +72,9 @@ func (s *Service) RestrictAccount(ctx context.Context, opaque, userID, key strin
 	}
 	// Payment creation and both login methods lock this same row. A committed
 	// creation remains active; a restriction that commits first guards creation.
+	if err = merchant.LockAtlasSource(ctx, tx, true); err != nil {
+		return r, false, err
+	}
 	err = tx.QueryRow(ctx, `SELECT payments_blocked,access_frozen FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&r.PaymentsBlocked, &r.AccessFrozen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, &Error{404, "not_found", "Pengguna tidak ditemukan."}

@@ -43,10 +43,11 @@ func TestGoPayOnlyMigrationPreservesHistoricalRowsButStopsOperations(t *testing.
 	p := paymentCall(t, c, "historical", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
 	// Arrange the pre-retirement database boundary in this disposable database.
 	// No historical migration is rewritten and no production cleanup is executed.
-	f.h.sql(`DROP TRIGGER supported_connection_provider ON provider_connections; DROP TRIGGER supported_auth_provider ON provider_auth_attempts; DROP FUNCTION require_supported_provider()`)
+	f.h.sql(`DROP TRIGGER supported_connection_provider ON provider_connections; DROP TRIGGER supported_auth_provider ON provider_auth_attempts; DROP FUNCTION require_supported_provider(); ALTER TABLE provider_connections DISABLE TRIGGER zz_preserve_provider_connection_owner`)
 	if _, err := f.pool.Exec(context.Background(), `UPDATE provider_connections SET provider='shopeepay' WHERE id=$1`, connection); err != nil {
 		t.Fatal(err)
 	}
+	f.h.sql(`ALTER TABLE provider_connections ENABLE TRIGGER zz_preserve_provider_connection_owner`)
 	var before string
 	query := `SELECT (SELECT string_agg(row_to_json(c)::text,'' ORDER BY id) FROM provider_connections c WHERE id=$1 OR provider='gopay') || (SELECT row_to_json(p)::text FROM payments p WHERE id=$2) || (SELECT string_agg(row_to_json(e)::text,'' ORDER BY id) FROM payment_events e WHERE payment_id=$2)`
 	if err := f.pool.QueryRow(context.Background(), query, connection, p["id"]).Scan(&before); err != nil {

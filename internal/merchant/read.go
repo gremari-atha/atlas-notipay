@@ -38,14 +38,14 @@ func (s *Service) ReadMerchants(ctx context.Context, userID, id, after string) (
 
 func (s *Service) ReadConnections(ctx context.Context, userID, id, after string) ([]Connection, error) {
 	items := []Connection{}
-	rows, err := s.pool.Query(ctx, `SELECT c.id,c.provider,c.status,c.last_checked_at,c.last_failure,c.active_diagnostic,c.diagnostic_state,c.diagnostic_recorded_at,c.diagnostic_expires_at,c.credential_incident,ARRAY(SELECT m.code FROM merchants m WHERE m.connection_id=c.id AND m.user_id=c.user_id ORDER BY m.code),a.auth_state,a.provider_merchant_id,a.provider_store_id FROM provider_connection_details c JOIN provider_connections a ON a.id=c.id WHERE c.user_id=$1 AND ($2='' OR c.id=$2) AND ($3='' OR (c.created_at,c.id)>(SELECT anchor.created_at,anchor.id FROM provider_connections anchor WHERE anchor.id=$3 AND anchor.user_id=$1)) ORDER BY c.created_at,c.id LIMIT 100`, userID, id, after)
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.provider,c.status,c.last_checked_at,c.last_failure,c.active_diagnostic,c.diagnostic_state,c.diagnostic_recorded_at,c.diagnostic_expires_at,c.credential_incident,ARRAY(SELECT m.code FROM merchants m WHERE m.connection_id=c.id AND m.user_id=c.user_id ORDER BY m.code),a.auth_state,a.provider_merchant_id,a.provider_store_id,EXISTS(SELECT 1 FROM merchants m WHERE m.owner_kind='atlas' AND m.connection_source='internal_user' AND m.connection_id=c.id) FROM provider_connection_details c JOIN provider_connections a ON a.id=c.id WHERE c.user_id=$1 AND ($2='' OR c.id=$2) AND ($3='' OR (c.created_at,c.id)>(SELECT anchor.created_at,anchor.id FROM provider_connections anchor WHERE anchor.id=$3 AND anchor.user_id=$1)) ORDER BY c.created_at,c.id LIMIT 100`, userID, id, after)
 	if err != nil {
 		return items, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		c := Connection{Token: "********"}
-		if err := rows.Scan(&c.ID, &c.Provider, &c.Status, &c.LastCheckedAt, &c.LastFailure, &c.Diagnostic, &c.DiagnosticState, &c.DiagnosticRecordedAt, &c.DiagnosticExpiresAt, &c.CredentialIncident, &c.MerchantCodes, &c.AuthState, &c.SourceMerchantID, &c.SourceStoreID); err != nil {
+		if err := rows.Scan(&c.ID, &c.Provider, &c.Status, &c.LastCheckedAt, &c.LastFailure, &c.Diagnostic, &c.DiagnosticState, &c.DiagnosticRecordedAt, &c.DiagnosticExpiresAt, &c.CredentialIncident, &c.MerchantCodes, &c.AuthState, &c.SourceMerchantID, &c.SourceStoreID, &c.UsedByAtlas); err != nil {
 			return items, err
 		}
 		items = append(items, c)

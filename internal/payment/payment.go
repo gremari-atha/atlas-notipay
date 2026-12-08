@@ -175,10 +175,15 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 		return p, false, err
 	}
 	defer tx.Rollback(context.Background())
+	if err = merchant.LockAtlasSource(ctx, tx, false); err != nil {
+		return p, false, err
+	}
 	// One owner/operation serializes both first creation and lost-response retry.
 	// Authentication/freeze always applies; creation eligibility only after retry.
 	var frozen, blocked, verified, onboarded bool
-	if err := tx.QueryRow(ctx, `SELECT access_frozen,payments_blocked,email_verified_at IS NOT NULL,onboarding_completed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&frozen, &blocked, &verified, &onboarded); err != nil {
+	// NO KEY UPDATE still serializes creation/restrictions but allows the worker's
+	// notification FK checks while it holds the shared connection lock.
+	if err := tx.QueryRow(ctx, `SELECT access_frozen,payments_blocked,email_verified_at IS NOT NULL,onboarding_completed_at IS NOT NULL FROM users WHERE id=$1 FOR NO KEY UPDATE`, user.ID).Scan(&frozen, &blocked, &verified, &onboarded); err != nil {
 		return p, false, err
 	}
 	if frozen {
@@ -231,7 +236,14 @@ func (s *Service) create(ctx context.Context, user identity.User, key string, in
 	var minCode, maxCode int64
 	var archived bool
 	if kind == "credit_purchase" {
-		err = tx.QueryRow(ctx, `SELECT m.id,m.code,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id AND c.owner_kind='atlas' AND c.user_id IS NULL WHERE m.owner_kind='atlas' AND m.user_id IS NULL FOR UPDATE OF m,c`).Scan(&merchantID, &input.MerchantCode, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
+		err = tx.QueryRow(ctx, `SELECT m.id,m.code,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id WHERE m.owner_kind='atlas' AND m.user_id IS NULL FOR UPDATE OF m,c`).Scan(&merchantID, &input.MerchantCode, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
+		if err == nil {
+			var ready bool
+			ready, err = atlasPurchaseReady(ctx, tx)
+			if err == nil && !ready {
+				return p, false, purchaseUnavailable()
+			}
+		}
 	} else {
 		err = tx.QueryRow(ctx, `SELECT m.id,m.connection_id,m.name,m.whatsapp,m.outlet_filter,m.qris_payload,m.unique_code_min,m.unique_code_max,m.archived_at IS NOT NULL,m.webhook_url,c.status FROM merchants m JOIN provider_connections c ON c.id=m.connection_id WHERE m.user_id=$1 AND m.code=$2 AND m.owner_kind='user' FOR UPDATE OF m,c`, user.ID, input.MerchantCode).Scan(&merchantID, &connectionID, &p.MerchantName, &p.WhatsApp, &p.OutletFilter, &payload, &minCode, &maxCode, &archived, &webhookURL, &connectionStatus)
 	}

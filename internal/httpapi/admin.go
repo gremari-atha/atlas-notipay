@@ -18,6 +18,7 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	userID := ""
 	userRestriction := false
 	userCredits := false
+	userConnections := false
 	grantID := ""
 	adjustmentID := ""
 	purchaseID := ""
@@ -29,6 +30,9 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 			method = "GET"
 		}
 	}
+	if r.URL.Path == "/api/v1/admin/atlas-connections" {
+		method, userConnections = "GET", true
+	}
 	if r.URL.Path == "/api/v1/admin/transactions" {
 		method = "GET"
 	} else if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/transactions/"); ok && id != "" && !strings.Contains(id, "/") {
@@ -36,6 +40,11 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 	}
 	if r.URL.Path == "/api/v1/admin/users" {
 		method = "GET"
+	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && strings.HasSuffix(rest, "/provider-connections") {
+		id := strings.TrimSuffix(rest, "/provider-connections")
+		if id != "" && !strings.Contains(id, "/") {
+			method, userID, userConnections = "GET", id, true
+		}
 	} else if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/users/"); ok && strings.HasSuffix(rest, "/credits") {
 		id := strings.TrimSuffix(rest, "/credits")
 		if id != "" && !strings.Contains(id, "/") {
@@ -131,7 +140,9 @@ func serveAdmin(w http.ResponseWriter, r *http.Request, service *admin.Service, 
 		if cookie != nil {
 			opaque = cookie.Value
 		}
-		if r.URL.Path == "/api/v1/admin/operations/connections" {
+		if userConnections {
+			data, err = service.AtlasCandidates(ctx, opaque, merchants, userID, r.URL.Query().Get("after"))
+		} else if r.URL.Path == "/api/v1/admin/operations/connections" {
 			data, err = service.Connections(ctx, opaque, r.URL.Query())
 		} else if r.URL.Path == "/api/v1/admin/operations/jobs" {
 			data, err = service.Jobs(ctx, opaque, r.URL.Query())

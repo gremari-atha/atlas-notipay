@@ -10,10 +10,11 @@ export type ProviderConnection = {
   auth_state?: "legacy" | "ready" | "refreshing" | "reauth_required" | "temporary_failure"
   source_merchant_id?: string; source_store_id?: string
   last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
-  diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } } | null
+  diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } | null } | null
   diagnostic_state: "unavailable" | "available" | "expired"
   diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
   merchant_codes?: string[]
+  used_by_atlas?: boolean
   credential_incident: { id: string; opened_at: string } | null
 }
 
@@ -32,7 +33,10 @@ export type Merchant = {
   archived: boolean
   has_active_payments: boolean
   configuration_ready: boolean
-  unready_reason: "" | "archived" | "credentials_rejected" | "unsupported_provider"
+  unready_reason: "" | "archived" | "credentials_rejected" | "unsupported_provider" | "connection_unavailable"
+  connection_source?: "dedicated" | "internal_user"
+  connection_owner_id?: string
+  connection_owner_email?: string
 }
 
 export type Dashboard = {

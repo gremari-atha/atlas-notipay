@@ -17,8 +17,11 @@ Merchant khusus milik Atlas Notipay untuk menerima pembayaran pembelian kredit p
 _Avoid_: Merchant pengguna, akun admin
 
 **Koneksi provider**:
-Akses ke satu akun penyedia QRIS yang menjadi sumber transaksi provider, dimiliki oleh pengguna atau Atlas Notipay. Beberapa merchant milik pengguna yang sama dapat menggunakan koneksi provider yang sama.
+Akses ke satu akun penyedia QRIS yang menjadi sumber transaksi provider, dimiliki oleh pengguna atau Atlas Notipay. Beberapa merchant milik pengguna yang sama dapat menggunakan koneksi provider yang sama. Merchant Atlas juga dapat menggunakan koneksi milik akun internal yang ditunjuk Admin tanpa mengubah pemiliknya; bukan berbagi koneksi antar-Pengguna.
 _Avoid_: Merchant sebagai sinonim
+
+**Akun internal**:
+Akun Pengguna yang dinyatakan Admin berada di bawah kendali pengelola Atlas dan koneksinya ditunjuk untuk digunakan Merchant Atlas. Penunjukan tidak memindahkan kepemilikan akun atau dana.
 
 **Pembayar**:
 Orang yang membayar melalui QRIS yang ditampilkan untuk suatu transaksi pembayaran, tanpa harus memiliki akun Atlas Notipay.

@@ -196,13 +196,13 @@ func (s *Service) Audit(ctx context.Context, opaque string, f url.Values) (Audit
 			return p, invalidField("action", "Filter audit tidak valid.")
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT id,actor,action,occurred_at,target,reason,result FROM admin_audit WHERE ($1=0 OR id<$1) AND ($2='' OR action=$2) AND ($3='' OR target=$3) ORDER BY id DESC LIMIT 51`, after, f.Get("action"), f.Get("target"))
+	rows, err := tx.Query(ctx, `SELECT id,actor,action,occurred_at,target,reason,result,details FROM admin_audit WHERE ($1=0 OR id<$1) AND ($2='' OR action=$2) AND ($3='' OR target=$3) ORDER BY id DESC LIMIT 51`, after, f.Get("action"), f.Get("target"))
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var e operations.Audit
-		if err = rows.Scan(&e.ID, &e.Actor, &e.Action, &e.OccurredAt, &e.Target, &e.Reason, &e.Result); err != nil {
+		if err = rows.Scan(&e.ID, &e.Actor, &e.Action, &e.OccurredAt, &e.Target, &e.Reason, &e.Result, &e.Details); err != nil {
 			rows.Close()
 			return p, err
 		}

@@ -558,6 +558,31 @@ paths:
         '401': { $ref: '#/components/responses/AccountError' }
         '404': { $ref: '#/components/responses/AccountError' }
         '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/users/{id}/provider-connections:
+    get:
+      operationId: listAtlasInternalConnectionCandidates
+      summary: Read a selected internal user's bounded GoPay candidates for Merchant Atlas
+      description: Admin only. No provider traffic, credentials, phone, or feed bodies. Explicit selection does not persist a grant. Up to 50 connections, usage preview at most 10 Merchant codes. Send next_cursor as after.
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: after, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/AtlasConnectionCandidates' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '404': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
+  /api/v1/admin/atlas-connections:
+    get:
+      operationId: listAtlasDedicatedConnections
+      summary: Select an existing dedicated Atlas connection without another login
+      security: [{ adminSession: [] }]
+      parameters:
+        - { name: after, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/AtlasConnectionCandidates' }
+        '401': { $ref: '#/components/responses/AccountError' }
+        '503': { $ref: '#/components/responses/AccountError' }
   /api/v1/admin/atlas-merchant:
     get:
       operationId: readAtlasMerchant
@@ -581,13 +606,17 @@ paths:
       operationId: configureAtlasMerchant
       summary: Save locally validated, encrypted platform configuration and atomic Admin audit
       description: |
-        Requires Admin session and exact Origin. A singleton Merchant and platform-owned
-        connection cannot be selected through user Merchant APIs. Code is immutable.
+        Requires Admin session and exact Origin. Merchant Atlas remains platform-owned;
+        its dedicated or explicitly selected internal-user connection retains its original owner.
+        This grants no cross-user connection access. Code is immutable.
         QRIS, outlet and connection changes are rejected during pending/verifying payments;
-        name/contact changes preserve old payment snapshots. Reconnect uses Admin
-        provider-auth with same_account_confirmed and preserves the namespace. A different
-        account requires a newly authenticated connection_id and no active payments.
-        Saving does not contact the provider; token reads are always masked.
+        name/contact changes preserve old payment snapshots. Dedicated reconnect uses Admin
+        provider-auth; internal reconnect must use the owning user's session. Selecting a new
+        internal source requires connection_owner_id, internal_confirmed=true, verified/onboarded
+        unfrozen owner, ready scoped GoPay session, and no credential rejection. Current source
+        metadata can still be edited during an outage. Freeze stops new purchases, not accepted
+        retries or settlement. Payment blocks alone do not stop Atlas purchases. Saving copies no
+        token and performs no provider I/O; source changes and owner IDs are audited atomically.
       security: [{ adminSession: [] }]
       requestBody:
         required: true
@@ -602,7 +631,10 @@ paths:
                 code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
                 qris_payload: { type: string, description: Complete locally valid static Indonesian IDR QRIS including CRC. }
                 provider: { const: gopay }
-                connection_id: { type: string, description: Platform-owned only. Omit to retain current connection. }
+                connection_id: { type: string, description: Existing connection matching the selected source. Omit to retain current connection. }
+                connection_source: { type: string, enum: [dedicated, internal_user], description: Omit to preserve the source for the current connection; otherwise defaults to dedicated. }
+                connection_owner_id: { type: string, description: Required when selecting a new internal connection; must match its actual owner. }
+                internal_confirmed: { type: boolean, description: Required true for new internal assignment; attests internal control and QRIS destination, not automatic ownership verification. }
                 outlet_filter: { type: string, maxLength: 255, default: '' }
                 unique_code_min: { type: integer, format: int64, minimum: 0, default: 0 }
                 unique_code_max: { type: integer, format: int64, minimum: 0, default: 999 }
@@ -2613,6 +2645,16 @@ components:
         target: { type: string }
         reason: { type: string, description: Safe domain explanation; no credentials or raw requests. }
         result: { type: string, enum: [success, failure, unchanged] }
+        details:
+          type: object
+          description: For an Atlas source change, previous and selected connection/source/owner IDs; no credentials. Empty for unrelated edits.
+          properties:
+            old_connection_id: { type: string }
+            old_source: { type: string }
+            old_owner_id: { type: string }
+            connection_id: { type: string }
+            source: { type: string }
+            owner_id: { type: string }
     AccountRestriction:
       type: object
       required: [id, user_id, action, reason, changed, payments_blocked, access_frozen, created_at]
@@ -2761,6 +2803,7 @@ components:
         status: { type: string, enum: [untested, healthy, temporary_failure, credentials_rejected] }
         token: { const: '********', description: Always masked; not a reusable credential. }
         merchant_codes: { type: array, items: { type: string }, description: Present in the connection list/detail; includes archived Merchant codes sharing this connection. }
+        used_by_atlas: { type: boolean, description: Owner connection list/detail indicates current use by Merchant Atlas, without exposing buyers. }
         last_checked_at: { type: [string, 'null'], format: date-time }
         last_failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified], description: Safe normalized failure code only; cleared after complete successful access. }
         credential_incident:
@@ -2784,7 +2827,7 @@ components:
                 http_status: { type: integer, description: Zero if no response was received. }
                 failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified] }
                 codes: { type: array, items: { type: string } }
-                body: { type: object, description: At most five records with bounded numeric observations and amount strings; redacted true. }
+                body: { type: [object, 'null'], description: At most five sanitized records. Always null on a connection ever used by Merchant Atlas, including after detachment, to protect other buyers. }
     Merchant:
       type: object
       required: [id, name, code, qris_payload, connection, outlet_filter, unique_code_min, unique_code_max, whatsapp, webhook_url, webhook_secret, archived]
@@ -2794,6 +2837,9 @@ components:
         code: { type: string, description: Immutable identity within this owner. }
         qris_payload: { type: string }
         connection: { $ref: '#/components/schemas/ProviderConnection' }
+        connection_source: { type: string, enum: [dedicated, internal_user], description: Present only on Admin Merchant Atlas projection. }
+        connection_owner_id: { type: string, description: Admin-only internal owner ID, omitted for dedicated. }
+        connection_owner_email: { type: string, description: Admin-only internal owner email, omitted for dedicated. }
         outlet_filter: { type: string }
         unique_code_min: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
         unique_code_max: { type: string, pattern: '^[0-9]+$', description: Exact decimal int64; serialized as string to avoid JavaScript rounding. }
@@ -2803,7 +2849,7 @@ components:
         archived: { type: boolean }
         has_active_payments: { type: boolean, description: 'Pending/verifying payments lock changes to QRIS, connection and outlet filter.' }
         configuration_ready: { type: boolean, description: Locally valid GoPay configuration, neither archived nor credentials-rejected. Account/credit eligibility is checked separately on payment creation. }
-        unready_reason: { type: string, enum: ['', archived, credentials_rejected, unsupported_provider] }
+        unready_reason: { type: string, enum: ['', archived, credentials_rejected, unsupported_provider, connection_unavailable] }
     CreditHistory:
       type: object
       required: [balance, balance_exact, entries]
@@ -2856,6 +2902,34 @@ components:
               type: object
               additionalProperties: { type: string }
   responses:
+    AtlasConnectionCandidates:
+      description: Bounded candidates; empty next_cursor means end. No credentials or raw diagnostics.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  next_cursor: { type: string }
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        provider: { const: gopay }
+                        owner_id: { type: string, description: Empty for dedicated Atlas connections. }
+                        owner_email: { type: string, description: Empty for dedicated Atlas connections. }
+                        status: { type: string }
+                        auth_state: { type: string }
+                        source_merchant_id: { type: string }
+                        source_store_id: { type: string }
+                        eligible: { type: boolean }
+                        unready_reason: { type: string }
+                        merchant_codes: { type: array, maxItems: 10, items: { type: string } }
     IntegrationPayment:
       description: Flat pre-release QRIS integration representation, no data envelope
       content:

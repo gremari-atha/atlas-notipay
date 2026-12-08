@@ -13,6 +13,7 @@ export function ProviderConnectionDetail({ connection }: { connection: ProviderC
   return <Card>
     <CardHeader><CardTitle>Kondisi koneksi</CardTitle><CardDescription>{connectionStatus[connection.status]}</CardDescription></CardHeader>
     <CardContent className="flex min-w-0 flex-col gap-3">
+      {connection.used_by_atlas && <p>Juga digunakan oleh Merchant Atlas. Hubungkan ulang hanya akun GoPay yang sama; perubahan sesi memengaruhi kedua penggunaan.</p>}
       {connection.credential_incident && <div className="flex flex-col gap-2">
         <p>Insiden kredensial masih terbuka</p>
         <p>Sejak {wib(connection.credential_incident.opened_at)}. Hubungkan ulang akun provider yang sama.</p>
@@ -29,7 +30,7 @@ export function ProviderConnectionDetail({ connection }: { connection: ProviderC
       {connection.diagnostic && <>
         <p>Diagnostik respons tersanitasi · HTTP {connection.diagnostic.http_status || "tidak diterima"}</p>
         {connection.diagnostic.codes.length > 0 && <ul>{connection.diagnostic.codes.map(code => <li key={code}>{diagnosticCode[code] ?? code}</li>)}</ul>}
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(connection.diagnostic.body, null, 2)}</pre>
+        {connection.diagnostic.body ? <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(connection.diagnostic.body, null, 2)}</pre> : <p>Hanya ringkasan kesehatan tersedia untuk melindungi transaksi pihak lain pada koneksi bersama.</p>}
         <p>Hanya proyeksi terbatas tanpa token, pesan mentah, atau identitas pribadi; bukan salinan respons lengkap.</p>
         {connection.diagnostic_recorded_at && <p>Dicatat: {wib(connection.diagnostic_recorded_at)}</p>}
         {connection.diagnostic_expires_at && <p>Dihapus setelah: {wib(connection.diagnostic_expires_at)}</p>}

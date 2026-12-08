@@ -77,9 +77,14 @@ attempt baru. Penolakan OTP eksplisit sebelum diterima dapat dikoreksi.
 - CAPTCHA memerlukan pemilik di portal resmi; tidak ada solver/bypass/OTP otomatis.
   Jika kunci hilang, pulihkan dari backup, jangan reset database/ledger.
 
-Merchant Atlas menggunakan sesi Admin dan scope platform. Pergantian koneksi
+Sumber dedicated Merchant Atlas menggunakan sesi Admin dan scope platform. Pergantian koneksi
 ditolak selama pembayaran aktif; reconnect akun sama mempertahankan namespace.
 Menghubungkan sesi tidak memotong Kredit atau membuat pembayaran.
+
+Merchant Atlas juga dapat memakai [koneksi Pengguna internal](atlas-shared-connection.md)
+yang ditunjuk Admin. Pada sumber ini, sesi tetap milik Pengguna: OTP/reconnect
+melalui akun pemilik, bukan endpoint auth Admin. Satu refresh/polling melayani
+kedua penggunaan. Admin hanya mengubah hubungan, tanpa menyalin kredensial.
 
 ## Rollout dan batas verifikasi
 

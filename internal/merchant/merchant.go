@@ -89,6 +89,7 @@ type Connection struct {
 	AuthState            string               `json:"auth_state,omitempty"`
 	SourceMerchantID     string               `json:"source_merchant_id,omitempty"`
 	SourceStoreID        string               `json:"source_store_id,omitempty"`
+	UsedByAtlas          bool                 `json:"used_by_atlas"`
 }
 
 type CredentialIncident struct {
@@ -97,21 +98,24 @@ type CredentialIncident struct {
 }
 
 type Merchant struct {
-	ID                 string     `json:"id"`
-	Name               string     `json:"name"`
-	Code               string     `json:"code"`
-	QRISPayload        string     `json:"qris_payload"`
-	Connection         Connection `json:"connection"`
-	OutletFilter       string     `json:"outlet_filter"`
-	UniqueCodeMin      int64      `json:"unique_code_min,string"`
-	UniqueCodeMax      int64      `json:"unique_code_max,string"`
-	WhatsApp           string     `json:"whatsapp"`
-	WebhookURL         string     `json:"webhook_url"`
-	WebhookSecret      string     `json:"webhook_secret"`
-	Archived           bool       `json:"archived"`
-	HasActivePayments  bool       `json:"has_active_payments"`
-	ConfigurationReady bool       `json:"configuration_ready"`
-	UnreadyReason      string     `json:"unready_reason"`
+	ID                   string     `json:"id"`
+	Name                 string     `json:"name"`
+	Code                 string     `json:"code"`
+	QRISPayload          string     `json:"qris_payload"`
+	Connection           Connection `json:"connection"`
+	OutletFilter         string     `json:"outlet_filter"`
+	UniqueCodeMin        int64      `json:"unique_code_min,string"`
+	UniqueCodeMax        int64      `json:"unique_code_max,string"`
+	WhatsApp             string     `json:"whatsapp"`
+	WebhookURL           string     `json:"webhook_url"`
+	WebhookSecret        string     `json:"webhook_secret"`
+	Archived             bool       `json:"archived"`
+	HasActivePayments    bool       `json:"has_active_payments"`
+	ConfigurationReady   bool       `json:"configuration_ready"`
+	UnreadyReason        string     `json:"unready_reason"`
+	ConnectionSource     string     `json:"connection_source,omitempty"`
+	ConnectionOwnerID    string     `json:"connection_owner_id,omitempty"`
+	ConnectionOwnerEmail string     `json:"connection_owner_email,omitempty"`
 }
 
 func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, input Input) (Merchant, error) {
@@ -131,7 +135,7 @@ func (s *Service) CompleteOnboarding(ctx context.Context, user identity.User, in
 	}
 	defer tx.Rollback(context.Background())
 	var complete, verified, frozen bool
-	if err := tx.QueryRow(ctx, `SELECT onboarding_completed_at IS NOT NULL,email_verified_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&complete, &verified, &frozen); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT onboarding_completed_at IS NOT NULL,email_verified_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR NO KEY UPDATE`, user.ID).Scan(&complete, &verified, &frozen); err != nil {
 		return m, err
 	}
 	if frozen {

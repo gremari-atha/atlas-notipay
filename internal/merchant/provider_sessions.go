@@ -266,7 +266,7 @@ func (s *Service) finishProviderAuth(ctx context.Context, userID, id string, gen
 	defer tx.Rollback(context.Background())
 	if userID != "" {
 		var verified, frozen bool
-		if err = tx.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&verified, &frozen); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT email_verified_at IS NOT NULL,access_frozen FROM users WHERE id=$1 FOR NO KEY UPDATE`, userID).Scan(&verified, &frozen); err != nil {
 			return err
 		}
 		if !verified || frozen {
