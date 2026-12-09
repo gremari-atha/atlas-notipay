@@ -52,11 +52,22 @@ Feed HTTP GET `https://api.gojekapi.com/merchant-analytics/v2/merchants/transact
 Bearer access token, static merchant headers; `merchant_ids`, `start_time`,
 `end_time`, `from`, `size=100`. `X-AppVersion` mengikuti build publik teramati di atas; `X-Uniqueid` memakai identitas perangkat
 impor atau UUID baru yang disimpan dalam sesi (bukan fingerprint bersama).
-Redirect ditolak. Respons harus menyatakan
-`from`, `size`, `total`, `transactions`; offset tepat, total maksimal 10.000,
-halaman maksimal 100. Terminal hanya saat jumlah kumulatif sama dengan total.
-Halaman kosong nonterminal/format tak lengkap/batas kerja membatalkan seluruh
-pencarian; tidak ada matching kandidat parsial.
+Redirect ditolak. Respons harus menyatakan `from`, `size`, dan `transactions`;
+offset tepat dan ukuran halaman tetap 100. **`total` hanya metadata diagnostik**,
+bukan jumlah record atau halaman yang diasumsikan Atlas. Pada 2026-12-09 pemilik
+melaporkan `total=1` dengan empat record dan memilih mencoba scan sampai array
+kosong: setiap halaman nonkosong, termasuk halaman pendek, maju sebesar jumlah
+record aktual dengan scope/start/end yang tetap. `transactions: []` **atau null
+eksplisit** menandai akhir; field hilang, tipe lain, body rusak, dan HTTP error
+bukan akhir halaman. Ini kebijakan operasional yang dipilih pemilik, belum bukti
+bahwa provider selalu memakai null sebagai terminal. Lihat [audit referensi](../research-docs/gopay-pagination-references.md).
+
+Pencarian maksimal 100 halaman/10.000 record dengan budget waktu worker yang sama.
+Halaman lanjutan tanpa identitas record baru ditolak walau offset maju. Batas kerja,
+format tak lengkap, dan kegagalan halaman lanjutan membatalkan seluruh pencarian;
+tidak ada matching kandidat parsial. Kegagalan dicatat dengan alasan, HTTP status,
+dan offset melalui [log aman](gopay-diagnostics.md). Makna `total`, urutan feed, dan
+akhir halaman tidak dipakai untuk melonggarkan validasi uang/waktu/status/scope.
 
 | Field | Aturan Atlas |
 | --- | --- |

@@ -124,7 +124,7 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 			return fail(Temporary, "search_context_done")
 		}
 		page, failure := adapter.Fetch(ctx, request)
-		if page.Diagnostic != nil && (diagnostic == nil || len(page.Diagnostic.Codes) > 0 || failure != "") {
+		if page.Diagnostic != nil && (request.Provider == "gopay" || diagnostic == nil || len(page.Diagnostic.Codes) > 0 || failure != "") {
 			diagnostic = page.Diagnostic
 		}
 		if failure != "" {
@@ -143,6 +143,11 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 				progress = true
 				seenRecords[key] = true
 			}
+		}
+		// The offset-based GoPay feed can echo the same records with a different
+		// offset. An advancing cursor alone does not prove scan progress.
+		if request.Provider == "gopay" && request.Cursor != "" && len(page.Records) > 0 && !progress {
+			return fail(Incomplete, "search_no_progress")
 		}
 		records = append(records, page.Records...)
 		if page.Complete && page.NextCursor == "" {

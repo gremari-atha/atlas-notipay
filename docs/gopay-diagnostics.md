@@ -2,9 +2,17 @@
 
 Label **Gangguan sementara** adalah kondisi feed, bukan kesimpulan bahwa sesi
 logout. `last_failure=incomplete` berarti parser/pencarian tidak dapat membuktikan
-hasil lengkap. Patch ini menambahkan bukti penyebabnya, bukan mengubah kontrak feed
-atau memperbaiki penyebab produksi yang belum diketahui. Log kegagalan aktif
+hasil lengkap. Diagnostik menjelaskan penyebab tanpa melonggarkan aturan
+pencocokan pembayaran. Log kegagalan aktif
 tanpa flag debug tambahan.
+
+Koreksi pagination 2026-12-09: `total` kini hanya metadata. Scan lanjut melewati
+halaman pendek sampai `transactions: []` atau null eksplisit, sesuai pilihan
+pemilik untuk uji operasional. `transactions` hilang tetap error, bukan null.
+Kegagalan halaman lanjutan tetap dicatat beserta offset dan membuang kandidat
+sebelumnya. Pemilik melaporkan `page_exceeds_total` dengan total 1 dan empat
+record; patch ini menghapus asumsi jumlah-record tersebut, bukan menyatakan
+makna `total` resmi atau menjamin semua bentuk respons akun lain.
 
 ## Setelah image baru dideploy
 
@@ -22,7 +30,7 @@ docker compose -f compose.production.yaml logs --follow --tail=50 worker
 Contoh ilustratif, bukan hasil request provider asli:
 
 ```text
-level=WARN msg="provider feed check failed" provider=gopay connection_id=<ID-KONEKSI> failure=incomplete reason=transactions_null http_status=200 response="..."
+level=WARN msg="provider feed check failed" provider=gopay connection_id=<ID-KONEKSI> failure=incomplete reason=transactions_missing http_status=200 response="..."
 ```
 
 Gunakan `connection_id` untuk menghubungkan log dengan kartu koneksi. Nilai ini
@@ -36,13 +44,11 @@ ditimpa hasil lama.
 
 | `reason` | Makna |
 | --- | --- |
-| `transactions_null` / `transactions_missing` | Daftar transaksi null / tidak tersedia; bukan diasumsikan kosong. |
-| `from_missing`, `total_string`, dan kombinasi field/type lain | Field wajib tidak tersedia atau jenis nilainya tidak sesuai. |
+| `transactions_missing` | Daftar transaksi tidak tersedia; bukan dianggap null/kosong. Null eksplisit kini terminal normal. |
+| `from_missing`, `transactions_object`, dan kombinasi field/type lain | Field wajib tidak tersedia atau jenis nilainya tidak sesuai. |
 | `from_mismatch` / `size_mismatch` | Offset / ukuran halaman berbeda dari request. |
-| `total_changed` | Total berubah antarhalaman; seluruh kandidat dibuang. |
-| `page_empty_nonterminal` / `page_exceeds_total` | Pagination kosong terlalu awal / melewati total. |
 | `json_invalid` / `root_not_object` / `schema_invalid` | Body bukan JSON valid / bukan object / tidak dapat didekode sesuai kontrak. |
-| `response_too_large` / `page_too_large` / `total_out_of_bounds` | Batas respons, halaman, atau pencarian terlampaui. |
+| `response_too_large` / `page_too_large` | Batas respons atau halaman terlampaui. |
 | `record_invalid` | Struktur record tidak sesuai, bukan alasan untuk memaksa settlement. |
 | `http_unauthorized` | HTTP 401; worker bisa mencoba refresh sesuai aturan sesi. |
 | `http_throttled` / `http_unavailable` / `http_unexpected` | HTTP 429 / 408 atau 5xx / status lain (termasuk 403); lihat `http_status`. |
@@ -55,11 +61,15 @@ ditimpa hasil lama.
 
 Ringkasan mencatat kategori Content-Type (`json`, `html`, `text`, `other`,
 `missing`, atau `unavailable`), tipe root, tipe empat field yang dikenal,
-offset diminta, total harapan untuk halaman lanjutan, dan angka pagination
+offset diminta dan angka pagination
 dalam batas 0–10000. Angka di luar batas hanya ditandai `outside_bounds`, tidak
 dicetak. Jumlah record hanya dicetak sampai 100. Header mentah, pesan provider,
 URL/query/cursor, nama, identitas akun, token, OTP, nominal dan isi record tidak
 dicatat. Error transport/dekripsi tidak dicetak mentah.
+
+Kode lama seperti `transactions_null`, `total_changed`, `page_empty_nonterminal`,
+dan `page_exceeds_total` dapat masih terlihat pada snapshot historis sampai
+diganti/expired; adapter baru tidak lagi mengeluarkannya.
 
 Log `provider session refreshed` berarti sesi baru tersimpan, **bukan feed sehat**.
 Log `provider feed recovered` hanya keluar setelah commit hasil feed lengkap

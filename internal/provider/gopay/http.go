@@ -31,22 +31,12 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 		return fail(provider.Unclassified, "request_invalid")
 	}
 	offset := 0
-	expectedTotal := -1
 	if in.Cursor != "" {
 		var err error
-		position, total, ok := strings.Cut(in.Cursor, ":")
-		if !ok {
+		offset, err = strconv.Atoi(in.Cursor)
+		if err != nil || offset <= 0 || offset > 10000 {
 			return fail(provider.Incomplete, "cursor_invalid")
 		}
-		expectedTotal, err = strconv.Atoi(total)
-		if err != nil || expectedTotal < 0 || expectedTotal > 10000 {
-			return fail(provider.Incomplete, "cursor_invalid")
-		}
-		offset, err = strconv.Atoi(position)
-		if err != nil || offset < 0 || offset > 10000 {
-			return fail(provider.Incomplete, "cursor_invalid")
-		}
-		observation.ExpectedTotal = &expectedTotal
 	}
 	observation.RequestedFrom = offset
 	endpoint := h.Endpoint
@@ -106,10 +96,9 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	}
 	observation.observe(body)
 	var payload struct {
-		From         *int              `json:"from"`
-		Size         *int              `json:"size"`
-		Total        *int              `json:"total"`
-		Transactions []json.RawMessage `json:"transactions"`
+		From         *int            `json:"from"`
+		Size         *int            `json:"size"`
+		Transactions json.RawMessage `json:"transactions"`
 	}
 	decodeErr := json.Unmarshal(body, &payload)
 	if observation.RootType == "invalid" {
@@ -118,18 +107,23 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	if observation.RootType != "object" {
 		return fail(provider.Incomplete, "root_not_object")
 	}
-	// Inspect types to explain an existing rejection, not to introduce a second
-	// parser with different acceptance rules from the typed wire decoder.
-	if decodeErr != nil || payload.From == nil || payload.Size == nil || payload.Total == nil || payload.Transactions == nil {
-		for _, name := range []string{"from", "size", "total", "transactions"} {
+	// total is diagnostic metadata only: its meaning is not established. Require
+	// explicit transactions so a missing field/error envelope cannot end a scan.
+	kind := observation.Fields["transactions"].Type
+	if decodeErr != nil || payload.From == nil || payload.Size == nil || (kind != "array" && kind != "null") {
+		for _, name := range []string{"from", "size", "transactions"} {
 			kind := observation.Fields[name].Type
-			if (name == "transactions" && kind != "array") || (name != "transactions" && kind != "integer") {
+			if (name == "transactions" && kind != "array" && kind != "null") || (name != "transactions" && kind != "integer") {
 				return fail(provider.Incomplete, name+"_"+kind)
 			}
 		}
 		return fail(provider.Incomplete, "schema_invalid")
 	}
-	count := len(payload.Transactions)
+	var transactions []json.RawMessage
+	if json.Unmarshal(payload.Transactions, &transactions) != nil {
+		return fail(provider.Incomplete, "schema_invalid")
+	}
+	count := len(transactions)
 	if count <= 100 {
 		observation.RecordCount = &count
 	}
@@ -139,28 +133,17 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	if *payload.Size != 100 {
 		return fail(provider.Incomplete, "size_mismatch")
 	}
-	if *payload.Total < 0 || *payload.Total > 10000 {
-		return fail(provider.Incomplete, "total_out_of_bounds")
-	}
 	if count > 100 {
 		return fail(provider.Incomplete, "page_too_large")
 	}
-	if expectedTotal >= 0 && *payload.Total != expectedTotal {
-		return fail(provider.Incomplete, "total_changed")
-	}
-	next := offset + len(payload.Transactions)
-	if next > *payload.Total {
-		return fail(provider.Incomplete, "page_exceeds_total")
-	}
-	if next < *payload.Total && len(payload.Transactions) == 0 {
-		return fail(provider.Incomplete, "page_empty_nonterminal")
-	}
-	page := provider.Page{Records: []provider.Record{}, Complete: next == *payload.Total, Diagnostic: feedDiagnostic("", []string{}, status, observation)}
+	// A nonempty short page is not terminal. Continue by actual returned length
+	// with the same scope/window until an explicit [] or null is observed.
+	page := provider.Page{Records: []provider.Record{}, Complete: count == 0, Diagnostic: feedDiagnostic("", []string{}, status, observation)}
 	if !page.Complete {
-		page.NextCursor = strconv.Itoa(next) + ":" + strconv.Itoa(*payload.Total)
+		page.NextCursor = strconv.Itoa(offset + count)
 	}
 	hash := sha256.Sum256(body)
-	for _, raw := range payload.Transactions {
+	for _, raw := range transactions {
 		var tx struct {
 			ID, MerchantID, Status, PaymentType, Currency, Time, OutletID, OutletName string
 			Gross                                                                     json.RawMessage

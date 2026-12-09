@@ -26,7 +26,6 @@ type feedObservation struct {
 	ContentType   string               `json:"content_type"`
 	RootType      string               `json:"root_type"`
 	RequestedFrom int                  `json:"requested_from"`
-	ExpectedTotal *int                 `json:"expected_total,omitempty"`
 	Fields        map[string]feedField `json:"fields,omitempty"`
 	RecordCount   *int                 `json:"record_count,omitempty"`
 }

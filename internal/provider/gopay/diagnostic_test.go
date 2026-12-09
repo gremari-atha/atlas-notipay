@@ -26,18 +26,13 @@ func TestGoPayFeedFailureDiagnosticsAndLogsAreSafe(t *testing.T) {
 		status                        int
 		failure                       provider.Failure
 	}{
-		{"null-list", `{"from":0,"size":100,"total":0,"transactions":null,"message":"private-upstream-message"}`, "application/json; private=private-header", "transactions_null", 200, provider.Incomplete},
 		{"missing-list", `{"from":0,"size":100,"total":0}`, "application/json", "transactions_missing", 200, provider.Incomplete},
 		{"missing-from", `{"size":100,"total":0,"transactions":[]}`, "application/json", "from_missing", 200, provider.Incomplete},
-		{"string-total", `{"from":0,"size":100,"total":"private-total","transactions":[]}`, "application/json", "total_string", 200, provider.Incomplete},
 		{"wrong-size", `{"from":0,"size":20,"total":0,"transactions":[]}`, "application/json", "size_mismatch", 200, provider.Incomplete},
 		{"wrong-offset", `{"from":1,"size":100,"total":0,"transactions":[]}`, "application/json", "from_mismatch", 200, provider.Incomplete},
-		{"large-total", `{"from":0,"size":100,"total":9007199254740993,"transactions":[]}`, "application/json", "total_out_of_bounds", 200, provider.Incomplete},
 		{"html", `<html>private-upstream-message</html>`, "text/html; private=private-header", "json_invalid", 200, provider.Incomplete},
 		{"root-array", `[]`, "application/json", "root_not_object", 200, provider.Incomplete},
 		{"root-null", `null`, "application/json", "root_not_object", 200, provider.Incomplete},
-		{"empty-page", `{"from":0,"size":100,"total":2,"transactions":[]}`, "application/json", "page_empty_nonterminal", 200, provider.Incomplete},
-		{"excess-page", `{"from":0,"size":100,"total":0,"transactions":[{"id":"private-transaction","gross_amount":987654321}]}`, "application/json", "page_exceeds_total", 200, provider.Incomplete},
 		{"invalid-record", `{"from":0,"size":100,"total":1,"transactions":["private-transaction"]}`, "application/json", "record_invalid", 200, provider.Incomplete},
 		{"oversized", strings.Repeat("x", (1<<20)+1), "application/json", "response_too_large", 200, provider.Incomplete},
 		{"unauthorized", `{"message":"private-upstream-message"}`, "application/json", "http_unauthorized", 401, provider.CredentialRejected},
@@ -134,10 +129,10 @@ func TestGoPayTransportFailureLogsNeverExposeRawErrors(t *testing.T) {
 }
 
 func TestGoPayFeedMetadataAndPaginationDiagnostics(t *testing.T) {
-	for _, tc := range []struct{ name, second, code string }{
-		{"success", `{"from":1,"size":100,"total":2,"transactions":[{"id":"private-id"}]}`, ""},
-		{"changing-total", `{"from":1,"size":100,"total":3,"transactions":[]}`, "total_changed"},
-		{"empty-terminal", `{"from":1,"size":100,"total":2,"transactions":[]}`, "page_empty_nonterminal"},
+	for _, tc := range []struct{ name, total, terminal string }{
+		{"array", `1`, `[]`},
+		{"null", `9007199254740993`, `null`},
+		{"unknown-total", `"private-total"`, `[]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -149,7 +144,7 @@ func TestGoPayFeedMetadataAndPaginationDiagnostics(t *testing.T) {
 				if r.URL.Query().Get("from") == "0" {
 					io.WriteString(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"one"}]}`)
 				} else {
-					io.WriteString(w, tc.second)
+					fmt.Fprintf(w, `{"from":1,"size":100,"total":%s,"transactions":%s}`, tc.total, tc.terminal)
 				}
 			}))
 			defer s.Close()
@@ -157,26 +152,27 @@ func TestGoPayFeedMetadataAndPaginationDiagnostics(t *testing.T) {
 			if r.Diagnostic == nil {
 				t.Fatal("missing metadata")
 			}
-			if tc.code == "" {
-				if !r.Complete || logs.Len() != 0 || len(r.Diagnostic.Codes) != 0 {
-					t.Fatal("success must clear diagnostic codes without per-poll log spam")
-				}
-				return
-			}
-			if r.Complete || len(r.Records) != 0 || !slices.Contains(r.Diagnostic.Codes, tc.code) {
-				t.Fatal("partial evidence escaped")
+			if !r.Complete || len(r.Records) != 1 || logs.Len() != 0 || len(r.Diagnostic.Codes) != 0 {
+				t.Fatal("explicit terminal should complete without per-poll log spam")
 			}
 			var summary struct {
 				ContentType   string `json:"content_type"`
 				RequestedFrom int    `json:"requested_from"`
-				ExpectedTotal int    `json:"expected_total"`
 				Fields        map[string]struct {
 					Type  string `json:"type"`
 					Value int    `json:"value"`
 				} `json:"fields"`
 			}
-			if json.Unmarshal(r.Diagnostic.Body, &summary) != nil || summary.ContentType != "json" || summary.RequestedFrom != 1 || summary.ExpectedTotal != 2 || summary.Fields["transactions"].Type != "array" || summary.Fields["size"].Value != 100 {
+			kind := "array"
+			if tc.terminal == "null" {
+				kind = "null"
+			}
+			if json.Unmarshal(r.Diagnostic.Body, &summary) != nil || summary.ContentType != "json" || summary.RequestedFrom != 1 || summary.Fields["transactions"].Type != kind || summary.Fields["size"].Value != 100 {
 				t.Fatal("missing bounded pagination/type summary")
+			}
+			encoded, _ := json.Marshal(r.Diagnostic)
+			if strings.Contains(string(encoded), "private-total") || strings.Contains(string(encoded), "9007199254740993") {
+				t.Fatal("unknown total must stay redacted")
 			}
 		})
 	}

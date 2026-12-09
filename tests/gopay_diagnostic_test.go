@@ -35,7 +35,7 @@ func TestGoPayFeedDiagnosticsPersistThroughWorkerAndRecover(t *testing.T) {
 				if healthy.Load() {
 					fmt.Fprint(w, `{"from":0,"size":100,"total":0,"transactions":[]}`)
 				} else {
-					fmt.Fprint(w, `{"from":0,"size":100,"total":0,"transactions":null,"message":"private-provider-message"}`)
+					fmt.Fprint(w, `{"from":0,"size":100,"total":0,"message":"private-provider-message"}`)
 				}
 			}))
 			defer server.Close()
@@ -57,7 +57,7 @@ func TestGoPayFeedDiagnosticsPersistThroughWorkerAndRecover(t *testing.T) {
 				t.Fatal("worker did not persist failure diagnostics")
 			}
 			d := got["diagnostic"].(map[string]any)
-			if d["http_status"] != float64(200) || d["codes"].([]any)[0] != "transactions_null" || (d["body"] == nil) != shared {
+			if d["http_status"] != float64(200) || d["codes"].([]any)[0] != "transactions_missing" || (d["body"] == nil) != shared {
 				t.Fatal("safe reason must survive shared-connection body redaction")
 			}
 			encoded, _ := json.Marshal(got)
@@ -66,7 +66,7 @@ func TestGoPayFeedDiagnosticsPersistThroughWorkerAndRecover(t *testing.T) {
 					t.Fatal("provider secrets escaped into worker log")
 				}
 			}
-			if bytes.Contains(encoded, []byte("private-provider-message")) || !strings.Contains(logs.String(), "transactions_null") || !strings.Contains(logs.String(), connection) {
+			if bytes.Contains(encoded, []byte("private-provider-message")) || !strings.Contains(logs.String(), "transactions_missing") || !strings.Contains(logs.String(), connection) {
 				t.Fatal("unsafe or missing container diagnostic")
 			}
 			before := logs.Len()
@@ -138,5 +138,69 @@ func TestGoPayWorkerSessionFailureLogsWithoutLeakingCredentials(t *testing.T) {
 		if strings.Contains(logs.String(), secret) {
 			t.Fatal("raw session error/credential was logged")
 		}
+	}
+}
+
+func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
+	for _, terminal := range []string{"[]", "null"} {
+		t.Run(terminal, func(t *testing.T) {
+			f := newIdentityFixture(t)
+			c := verifiedOwner(t, f, "feed-pagination@example.test")
+			m := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
+			connection := m["connection"].(map[string]any)["id"].(string)
+			p := paymentCall(t, c, "pagination", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
+			var complete atomic.Bool
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.URL.Query().Get("from") == "0" {
+					fmt.Fprintf(w, `{"from":0,"size":100,"total":1,"transactions":[{"id":"accepted-once","merchant_id":"fixture-account","gross_amount":%d,"currency":"IDR","transaction_status":"settlement","payment_type":"qris","transaction_time":%q},{"id":"other-1"},{"id":"other-2"},{"id":"other-3"}]}`, int64(p["total"].(float64))*100, p["created_at"])
+					return
+				}
+				if r.URL.Query().Get("from") != "4" {
+					t.Error("unexpected pagination offset")
+				}
+				if !complete.Load() {
+					w.WriteHeader(503)
+					return
+				}
+				fmt.Fprintf(w, `{"from":4,"size":100,"transactions":%s}`, terminal)
+			}))
+			defer server.Close()
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			now := func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
+			worker := payment.NewWorker(payment.New(f.pool, "http://atlas.example.test", now), f.merchants, gopay.HTTP{Endpoint: server.URL}, payment.WorkerConfig{Concurrency: 1})
+			f.clock.Add(int64(10 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
+			if got["status"] != "pending" || !strings.Contains(logs.String(), "http_unavailable") || !strings.Contains(logs.String(), `\"requested_from\":4`) {
+				t.Fatal("later-page error must log and withhold settlement")
+			}
+			assertRegistrationBonus(t, c)
+			complete.Store(true)
+			f.clock.Add(int64(11 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got = c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
+			if got["status"] != "success" || calls.Load() != 4 {
+				t.Fatal("explicit terminal should allow matching four records despite total=1")
+			}
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var consumed, fees int
+			if err := f.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM provider_consumptions WHERE connection_id=$1),(SELECT count(*) FROM credit_ledger WHERE kind='service_fee')`, connection).Scan(&consumed, &fees); err != nil {
+				t.Fatal(err)
+			}
+			if consumed != 1 || fees != 1 || calls.Load() != 4 {
+				t.Fatal("pagination/retry duplicated effects or polled idle connection")
+			}
+		})
 	}
 }
