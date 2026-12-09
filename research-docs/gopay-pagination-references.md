@@ -113,3 +113,10 @@ menghasilkan settlement dari kandidat parsial. Field hilang atau respons rusak
 tetap error dan harus dicatat. Ini keputusan uji operasional Atlas, bukan bukti
 semantik resmi `total`/null atau verifikasi live halaman lanjutan. Kontrak aktif
 tercatat di [docs/gopay-contract.md](../docs/gopay-contract.md).
+
+**Keputusan berikutnya setelah probe live berizin:** offset setelah akhir ternyata
+dapat kembali ke record awal, bukan kosong. Kebijakan menunggu hanya []/null di
+atas sudah digantikan oleh count identitas unik terfilter terhadap total record.
+Kode portal publik juga memakai `ceil(total/size)` untuk jumlah halaman. Bukti,
+batas akun, dan verifikasi koreksi: [diagnosis live](gopay-live-pagination-diagnosis.md).
+Ini tidak mengubah fakta historis bahwa kedua source referensi mengabaikan total.

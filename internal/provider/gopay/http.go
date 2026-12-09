@@ -98,6 +98,7 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	var payload struct {
 		From         *int            `json:"from"`
 		Size         *int            `json:"size"`
+		Total        *int            `json:"total"`
 		Transactions json.RawMessage `json:"transactions"`
 	}
 	decodeErr := json.Unmarshal(body, &payload)
@@ -107,11 +108,11 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	if observation.RootType != "object" {
 		return fail(provider.Incomplete, "root_not_object")
 	}
-	// total is diagnostic metadata only: its meaning is not established. Require
-	// explicit transactions so a missing field/error envelope cannot end a scan.
+	// Live probes and the public portal treat total as the filtered record count.
+	// Search validates unique merchant/window coverage, not raw array length.
 	kind := observation.Fields["transactions"].Type
-	if decodeErr != nil || payload.From == nil || payload.Size == nil || (kind != "array" && kind != "null") {
-		for _, name := range []string{"from", "size", "transactions"} {
+	if decodeErr != nil || payload.From == nil || payload.Size == nil || payload.Total == nil || (kind != "array" && kind != "null") {
+		for _, name := range []string{"from", "size", "total", "transactions"} {
 			kind := observation.Fields[name].Type
 			if (name == "transactions" && kind != "array" && kind != "null") || (name != "transactions" && kind != "integer") {
 				return fail(provider.Incomplete, name+"_"+kind)
@@ -136,9 +137,12 @@ func (h HTTP) Fetch(ctx context.Context, in provider.Request) (provider.Page, pr
 	if count > 100 {
 		return fail(provider.Incomplete, "page_too_large")
 	}
-	// A nonempty short page is not terminal. Continue by actual returned length
-	// with the same scope/window until an explicit [] or null is observed.
-	page := provider.Page{Records: []provider.Record{}, Complete: count == 0, Diagnostic: feedDiagnostic("", []string{}, status, observation)}
+	if *payload.Total < 0 || *payload.Total > 10000 {
+		return fail(provider.Incomplete, "total_out_of_bounds")
+	}
+	// A nonempty short page is not terminal on its own. Search can finish from
+	// validated filtered coverage; otherwise continue by the raw array length.
+	page := provider.Page{Records: []provider.Record{}, Complete: count == 0, FilteredTotal: payload.Total, Diagnostic: feedDiagnostic("", []string{}, status, observation)}
 	if !page.Complete {
 		page.NextCursor = strconv.Itoa(offset + count)
 	}

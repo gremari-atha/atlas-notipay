@@ -141,8 +141,8 @@ func TestGoPayWorkerSessionFailureLogsWithoutLeakingCredentials(t *testing.T) {
 	}
 }
 
-func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
-	for _, terminal := range []string{"[]", "null"} {
+func TestGoPayFeedPaginationSettlesOnlyAfterFilteredCoverage(t *testing.T) {
+	for _, terminal := range []string{"[]", "null", "http503"} {
 		t.Run(terminal, func(t *testing.T) {
 			f := newIdentityFixture(t)
 			c := verifiedOwner(t, f, "feed-pagination@example.test")
@@ -154,17 +154,21 @@ func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				if r.URL.Query().Get("from") == "0" {
-					fmt.Fprintf(w, `{"from":0,"size":100,"total":1,"transactions":[{"id":"accepted-once","merchant_id":"fixture-account","gross_amount":%d,"currency":"IDR","transaction_status":"settlement","payment_type":"qris","transaction_time":%q},{"id":"other-1"},{"id":"other-2"},{"id":"other-3"}]}`, int64(p["total"].(float64))*100, p["created_at"])
+					fmt.Fprintf(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"accepted-once","merchant_id":"fixture-account","gross_amount":%d,"currency":"IDR","transaction_status":"settlement","payment_type":"qris","transaction_time":%q},{"id":"other-1","merchant_id":"fixture-account","transaction_time":"2020-01-01T00:00:00Z"},{"id":"other-2","merchant_id":"fixture-account","transaction_time":"2020-01-01T00:00:00Z"},{"id":"other-3","merchant_id":"fixture-account","transaction_time":"2020-01-01T00:00:00Z"}]}`, int64(p["total"].(float64))*100, p["created_at"])
 					return
 				}
 				if r.URL.Query().Get("from") != "4" {
 					t.Error("unexpected pagination offset")
 				}
 				if !complete.Load() {
-					w.WriteHeader(503)
+					if terminal == "http503" {
+						w.WriteHeader(503)
+					} else {
+						fmt.Fprintf(w, `{"from":4,"size":100,"total":2,"transactions":%s}`, terminal)
+					}
 					return
 				}
-				fmt.Fprintf(w, `{"from":4,"size":100,"transactions":%s}`, terminal)
+				fmt.Fprintf(w, `{"from":4,"size":100,"total":2,"transactions":[{"id":"nonmatching-but-counted","merchant_id":"fixture-account","transaction_time":%q,"transaction_status":"pending","payment_type":"card"}]}`, p["created_at"])
 			}))
 			defer server.Close()
 			var logs bytes.Buffer
@@ -178,7 +182,13 @@ func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
-			if got["status"] != "pending" || !strings.Contains(logs.String(), "http_unavailable") || !strings.Contains(logs.String(), `\"requested_from\":4`) {
+			code := "search_empty_before_total"
+			offsetLog := `"requested_from":4`
+			if terminal == "http503" {
+				code = "http_unavailable"
+				offsetLog = `\"requested_from\":4`
+			}
+			if got["status"] != "pending" || !strings.Contains(logs.String(), code) || !strings.Contains(logs.String(), offsetLog) {
 				t.Fatal("later-page error must log and withhold settlement")
 			}
 			assertRegistrationBonus(t, c)
@@ -189,7 +199,7 @@ func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
 			}
 			got = c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
 			if got["status"] != "success" || calls.Load() != 4 {
-				t.Fatal("explicit terminal should allow matching four records despite total=1")
+				t.Fatal("complete filtered coverage should allow matching despite extra old records")
 			}
 			if err := worker.Poll(context.Background()); err != nil {
 				t.Fatal(err)
@@ -200,6 +210,61 @@ func TestGoPayFeedPaginationSettlesOnlyAfterExplicitTerminal(t *testing.T) {
 			}
 			if consumed != 1 || fees != 1 || calls.Load() != 4 {
 				t.Fatal("pagination/retry duplicated effects or polled idle connection")
+			}
+		})
+	}
+}
+
+func TestGoPayFeedObservedCoverageStopsBeforeWraparoundAndSettlesOnce(t *testing.T) {
+	for _, fullPage := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full-page=%t", fullPage), func(t *testing.T) {
+			f := newIdentityFixture(t)
+			c := verifiedOwner(t, f, "observed-coverage@example.test")
+			m := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
+			connection := m["connection"].(map[string]any)["id"].(string)
+			p := paymentCall(t, c, "observed-coverage", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.URL.Query().Get("from") != "0" {
+					t.Error("must not request known wraparound offset")
+					w.WriteHeader(500)
+					return
+				}
+				total, extra := 1, 4
+				if fullPage {
+					total, extra = 100, 99
+				}
+				fmt.Fprintf(w, `{"from":0,"size":100,"total":%d,"transactions":[{"id":"real-match","merchant_id":"fixture-account","gross_amount":%d,"currency":"IDR","transaction_status":"settlement","payment_type":"qris","transaction_time":%q}`, total, int64(p["total"].(float64))*100, p["created_at"])
+				for i := 0; i < extra; i++ {
+					at := "2020-01-01T00:00:00Z"
+					if fullPage {
+						at = p["created_at"].(string)
+					}
+					fmt.Fprintf(w, `,{"id":"other-%d","merchant_id":"fixture-account","transaction_time":%q,"transaction_status":"pending","payment_type":"card"}`, i, at)
+				}
+				fmt.Fprint(w, `]}`)
+			}))
+			defer server.Close()
+			now := func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
+			worker := payment.NewWorker(payment.New(f.pool, "http://atlas.example.test", now), f.merchants, gopay.HTTP{Endpoint: server.URL}, payment.WorkerConfig{Concurrency: 1})
+			f.clock.Add(int64(10 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
+			if got["status"] != "success" || calls.Load() != 1 {
+				t.Fatal("filtered coverage failed to settle before wraparound")
+			}
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var consumed, fees int
+			if err := f.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM provider_consumptions WHERE connection_id=$1),(SELECT count(*) FROM credit_ledger WHERE kind='service_fee')`, connection).Scan(&consumed, &fees); err != nil {
+				t.Fatal(err)
+			}
+			if consumed != 1 || fees != 1 || calls.Load() != 1 {
+				t.Fatal("filtered coverage duplicated financial effects")
 			}
 		})
 	}

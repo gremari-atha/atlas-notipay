@@ -13,7 +13,7 @@ import (
 	"atlas-notipay/internal/provider/gopay"
 )
 
-func TestSearchUsesEmptyTerminalMinorUnitsAndRejectsPartial(t *testing.T) {
+func TestSearchUsesFilteredTotalMinorUnitsAndRejectsPartial(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -26,7 +26,7 @@ func TestSearchUsesEmptyTerminalMinorUnitsAndRejectsPartial(t *testing.T) {
 		if r.URL.Query().Get("from") == "0" {
 			fmt.Fprint(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"00012345678901234567890","merchant_id":"outlet-1","gross_amount":2512300,"currency":"IDR","transaction_status":"SETTLEMENT","payment_type":"qris","transaction_time":"2026-12-05T10:01:00Z"}]}`)
 		} else if r.URL.Query().Get("from") == "1" {
-			fmt.Fprint(w, `{"from":1,"size":100,"total":2,"transactions":[{"id":"other","merchant_id":"outlet-1","gross_amount":2512301,"currency":"IDR","transaction_status":"CAPTURE","payment_type":"card","transaction_time":"bad"}]}`)
+			fmt.Fprint(w, `{"from":1,"size":100,"total":2,"transactions":[{"id":"other","merchant_id":"outlet-1","gross_amount":2512301,"currency":"IDR","transaction_status":"CAPTURE","payment_type":"card","transaction_time":"2026-12-05T10:02:00Z"}]}`)
 		} else {
 			fmt.Fprint(w, `{"from":2,"size":100,"transactions":[]}`)
 		}
@@ -34,7 +34,7 @@ func TestSearchUsesEmptyTerminalMinorUnitsAndRejectsPartial(t *testing.T) {
 	defer server.Close()
 	request := provider.Request{Provider: "gopay", ConnectionID: "connection", Credential: "fixture", DeviceID: "fixture-device", SourceMerchantID: "outlet-1", From: time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC), Until: time.Date(2026, 12, 5, 11, 0, 0, 0, time.UTC)}
 	r := provider.Search(context.Background(), gopay.HTTP{Endpoint: server.URL}, request)
-	if !r.Complete || calls != 3 || len(r.Records) != 2 {
+	if !r.Complete || calls != 2 || len(r.Records) != 2 {
 		t.Fatalf("incomplete search: %+v calls=%d", r, calls)
 	}
 	if r.Records[0].Amount != 25123 || r.Records[0].ID != "00012345678901234567890" || r.Records[0].Status != "success" || r.Records[1].Status == "success" {
@@ -58,19 +58,19 @@ func TestGoPayNormalizationFailsClosedForUnknownMoneyTimeFinalityAndScope(t *tes
 				fmt.Fprintf(w, `{"from":0,"size":100,"total":1,"transactions":[%s]}`, body)
 			}))
 			defer s.Close()
-			result := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, provider.Request{Provider: "gopay", ConnectionID: "c", Credential: "t", SourceMerchantID: "m", OutletID: "s"})
-			if !result.Complete || len(result.Records) != 1 || result.Records[0].Status == "success" {
+			result, failure := (gopay.HTTP{Endpoint: s.URL}).Fetch(context.Background(), provider.Request{Provider: "gopay", ConnectionID: "c", Credential: "t", SourceMerchantID: "m", OutletID: "s"})
+			if failure != "" || len(result.Records) != 1 || result.Records[0].Status == "success" {
 				t.Fatalf("unsafe record accepted: %v", result)
 			}
 		})
 	}
 }
 
-func TestGoPayChangingTotalDoesNotRejectExplicitEmptyTerminal(t *testing.T) {
+func TestGoPayChangingTotalOrPrematureEmptyTerminalRejectsPartial(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("from") == "0" {
-				fmt.Fprint(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"one"}]}`)
+				fmt.Fprint(w, coverageBody(0, 2, coverageRecord("one")))
 				return
 			}
 			total := 2
@@ -79,10 +79,10 @@ func TestGoPayChangingTotalDoesNotRejectExplicitEmptyTerminal(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"from":1,"size":100,"total":%d,"transactions":[]}`, total)
 		}))
-		result := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, provider.Request{Provider: "gopay", ConnectionID: "c", Credential: "t", SourceMerchantID: "m"})
+		result := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, coverageRequest())
 		s.Close()
-		if !result.Complete || result.Failure != "" || len(result.Records) != 1 {
-			t.Fatal("total must not override explicit terminal")
+		if result.Complete || result.Failure != provider.Incomplete || len(result.Records) != 0 {
+			t.Fatal("inconsistent total must withhold all candidates")
 		}
 	}
 }
@@ -93,10 +93,10 @@ func TestSearchNeverReturnsCandidatesAfterLaterPageFailure(t *testing.T) {
 			w.WriteHeader(503)
 			return
 		}
-		fmt.Fprint(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"one","merchant_id":"m","gross_amount":100,"currency":"IDR","transaction_status":"settlement","payment_type":"qris","transaction_time":"2026-12-05T10:01:00Z"}]}`)
+		fmt.Fprint(w, coverageBody(0, 2, coverageRecord("one")))
 	}))
 	defer s.Close()
-	r := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, provider.Request{Provider: "gopay", ConnectionID: "c", Credential: "t", SourceMerchantID: "m"})
+	r := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, coverageRequest())
 	if r.Complete || r.Failure != provider.Temporary || len(r.Records) != 0 {
 		t.Fatalf("partial evidence escaped: %+v", r)
 	}

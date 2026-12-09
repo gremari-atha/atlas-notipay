@@ -64,13 +64,18 @@ const (
 	Unclassified       Failure = "unclassified"
 )
 
-// Complete means the adapter observed a proven terminal response, not simply a
-// short or empty page. Complete and a next cursor are mutually exclusive.
+// Complete marks an adapter terminal response, never merely a short page.
+// FilteredTotal additionally requires Search to prove merchant/window coverage;
+// an empty terminal with missing coverage still fails. Complete and a next
+// cursor are mutually exclusive.
 type Page struct {
 	Records    []Record    `json:"records"`
 	NextCursor string      `json:"next_cursor"`
 	Complete   bool        `json:"complete"`
 	Diagnostic *Diagnostic `json:"diagnostic,omitempty"`
+	// FilteredTotal is the merchant/window count from the GoPay feed, not the
+	// raw array length. Optional so synthetic/other adapters retain their contract.
+	FilteredTotal *int `json:"filtered_total,omitempty"`
 }
 
 // Diagnostic contains only the adapter's bounded, allowlisted response projection,
@@ -106,6 +111,10 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 	seenRecords := map[[3]string]bool{}
 	var records []Record
 	var diagnostic *Diagnostic
+	coverage := newFeedCoverage(request)
+	pageNumber, recordCount, newIDs, invalidIDs := 0, 0, 0, 0
+	requestedFrom := 0
+	responseTotal := -1
 	fail := func(failure Failure, reason string) Result {
 		if reason != "" {
 			d := Diagnostic{Source: "provider_search"}
@@ -115,7 +124,17 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 			d.Failure = failure
 			d.Codes = append(append([]string(nil), d.Codes...), reason)
 			diagnostic = &d
-			slog.Warn("provider search failed", "provider", request.Provider, "connection_id", request.ConnectionID, "failure", string(failure), "reason", reason)
+			status := 0
+			if diagnostic != nil {
+				status = diagnostic.HTTPStatus
+			}
+			expectedTotal := -1
+			if coverage.total != nil {
+				expectedTotal = *coverage.total
+			}
+			slog.Warn("provider search failed", "provider", request.Provider, "connection_id", request.ConnectionID, "failure", string(failure), "reason", reason,
+				"http_status", status, "page_number", pageNumber, "requested_from", requestedFrom, "record_count", recordCount,
+				"new_id_count", newIDs, "invalid_id_count", invalidIDs, "covered_count", coverage.count, "expected_total", expectedTotal, "response_total", responseTotal)
 		}
 		return Result{Failure: failure, Diagnostic: diagnostic}
 	}
@@ -123,7 +142,14 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 		if ctx.Err() != nil {
 			return fail(Temporary, "search_context_done")
 		}
+		requestedFrom = coverage.offset
 		page, failure := adapter.Fetch(ctx, request)
+		pageNumber++
+		recordCount, newIDs, invalidIDs = len(page.Records), 0, 0
+		responseTotal = -1
+		if page.FilteredTotal != nil && *page.FilteredTotal >= 0 && *page.FilteredTotal <= 10000 {
+			responseTotal = *page.FilteredTotal
+		}
 		if page.Diagnostic != nil && (request.Provider == "gopay" || diagnostic == nil || len(page.Diagnostic.Codes) > 0 || failure != "") {
 			diagnostic = page.Diagnostic
 		}
@@ -135,6 +161,33 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 		}
 		if len(records)+len(page.Records) > 10000 {
 			return fail(Incomplete, "search_record_limit")
+		}
+		if request.Provider == "gopay" && page.FilteredTotal != nil {
+			if page.Complete && page.NextCursor != "" {
+				return fail(Incomplete, "search_cursor_invalid")
+			}
+			unique, complete, reason := coverage.add(page)
+			newIDs, invalidIDs = coverage.newIDs, coverage.invalidIDs
+			if reason != "" {
+				return fail(Incomplete, reason)
+			}
+			records = append(records, unique...)
+			if complete {
+				return Result{Records: records, Complete: true, Diagnostic: diagnostic}
+			}
+			if page.Complete || page.NextCursor == "" {
+				return fail(Incomplete, "search_cursor_invalid")
+			}
+			if seenCursors[page.NextCursor] {
+				return fail(Incomplete, "search_cursor_invalid")
+			}
+			seenCursors[page.NextCursor] = true
+			request.Cursor = page.NextCursor
+			coverage.offset += len(page.Records)
+			continue
+		}
+		if coverage.total != nil {
+			return fail(Incomplete, "search_total_missing")
 		}
 		progress := false
 		for _, r := range page.Records {

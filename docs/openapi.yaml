@@ -2827,7 +2827,7 @@ components:
                 source: { type: string, description: 'gopay_http for feed transport/parser, provider_session for local session/refresh failures, or provider_search for search limits.' }
                 http_status: { type: integer, description: Zero if no response was received. }
                 failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified] }
-                codes: { type: array, items: { type: string }, description: 'Fixed failure labels, including transactions_missing, size_mismatch, json_invalid, transport_dns, transport_timeout and session_decrypt_failed. Explicit transactions null or [] ends a GoPay feed scan; missing transactions or later-page errors do not. No upstream messages.' }
+                codes: { type: array, items: { type: string }, description: 'Fixed failure labels, including transactions_missing, size_mismatch, search_total_changed, search_empty_before_total, search_record_invalid, json_invalid and session_decrypt_failed. GoPay scans complete when unique merchant/window record coverage equals the validated total; null or [] before coverage is complete fails closed. No upstream messages.' }
                 body: { type: [object, 'null'], description: 'GoPay emits redacted structural metadata only: content class, root type, fixed from/size/total/transactions field types, bounded pagination values (0–10000), record count (0–100). No transaction bodies or arbitrary keys/values. Historical adapters may retain older sanitized projections. Always null on a connection ever used by Merchant Atlas, including after detachment, to protect other buyers.' }
     Merchant:
       type: object

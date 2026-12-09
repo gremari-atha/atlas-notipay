@@ -98,6 +98,8 @@ test("connection diagnostics explain incomplete feeds without exposing credentia
   await expect(page.getByText("Diagnostik respons tersanitasi · HTTP 200", { exact: true })).toBeVisible()
   await expect(page.getByText("Struktur respons: transactions = field tidak tersedia", { exact: false })).toBeVisible()
   await expect(page.getByText("(transactions_missing)", { exact: true })).toBeVisible()
+  await expect(page.getByText("Halaman kosong sebelum seluruh transaksi terfilter ditemukan", { exact: false })).toBeVisible()
+  await expect(page.getByText("(search_empty_before_total)", { exact: true })).toBeVisible()
   expect(await page.content()).not.toContain("synthetic-access")
   for (const width of [360, 1440]) {
     await page.setViewportSize({ width, height: 900 })

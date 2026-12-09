@@ -6,13 +6,12 @@ hasil lengkap. Diagnostik menjelaskan penyebab tanpa melonggarkan aturan
 pencocokan pembayaran. Log kegagalan aktif
 tanpa flag debug tambahan.
 
-Koreksi pagination 2026-12-09: `total` kini hanya metadata. Scan lanjut melewati
-halaman pendek sampai `transactions: []` atau null eksplisit, sesuai pilihan
-pemilik untuk uji operasional. `transactions` hilang tetap error, bukan null.
-Kegagalan halaman lanjutan tetap dicatat beserta offset dan membuang kandidat
-sebelumnya. Pemilik melaporkan `page_exceeds_total` dengan total 1 dan empat
-record; patch ini menghapus asumsi jumlah-record tersebut, bukan menyatakan
-makna `total` resmi atau menjamin semua bentuk respons akun lain.
+Koreksi setelah [probe live berizin](../research-docs/gopay-live-pagination-diagnosis.md),
+2026-12-09: `total` dipakai sebagai jumlah record terfilter merchant/waktu, bukan
+panjang array mentah. Pencarian selesai saat identitas unik terfilter mencapai
+total, sebelum API mengulang record awal pada offset setelah akhir. Halaman
+pendek saja tidak cukup; `[]`/null sebelum total terpenuhi tetap gagal. Alasan
+baru dan kegagalan halaman lanjutan tetap dicatat tanpa hasil parsial.
 
 ## Setelah image baru dideploy
 
@@ -44,7 +43,7 @@ ditimpa hasil lama.
 
 | `reason` | Makna |
 | --- | --- |
-| `transactions_missing` | Daftar transaksi tidak tersedia; bukan dianggap null/kosong. Null eksplisit kini terminal normal. |
+| `transactions_missing` | Daftar transaksi tidak tersedia; bukan dianggap null/kosong. Null eksplisit adalah halaman tanpa record, bukan bukti total terpenuhi. |
 | `from_missing`, `transactions_object`, dan kombinasi field/type lain | Field wajib tidak tersedia atau jenis nilainya tidak sesuai. |
 | `from_mismatch` / `size_mismatch` | Offset / ukuran halaman berbeda dari request. |
 | `json_invalid` / `root_not_object` / `schema_invalid` | Body bukan JSON valid / bukan object / tidak dapat didekode sesuai kontrak. |
@@ -55,6 +54,11 @@ ditimpa hasil lama.
 | `transport_dns` / `transport_tls` / `transport_timeout` / `transport_canceled` / `transport_failure` | Gangguan DNS, verifikasi sertifikat, timeout, pembatalan, atau transport lain. |
 | `response_read_failed` | Pembacaan body terputus. |
 | `search_*` | Batas waktu/record/halaman atau pagination tanpa progres pada pencarian lintas halaman. |
+| `total_missing` / `total_string` / `total_out_of_bounds` | Total wajib integer dalam batas pencarian. |
+| `search_total_changed` / `search_total_missing` | Total tidak konsisten atau hilang selama scan; retry tanpa kandidat parsial. |
+| `search_empty_before_total` | `[]`/null diterima sebelum seluruh record terfilter ditemukan. |
+| `search_coverage_exceeds_total` | Identitas unik dalam scope/window melebihi total provider. |
+| `search_record_invalid` / `search_record_conflict` | ID/merchant/waktu tidak bisa divalidasi, atau data ID yang sama berubah antarhalaman. |
 | `session_decrypt_failed` | Worker tidak bisa membuka envelope; periksa kunci API/worker tanpa mencetak atau menggantinya. |
 | `session_decode_failed` | Envelope terbuka tetapi format sesi tidak dapat digunakan. |
 | `session_refresh_failed` / `session_reauth_required` | Refresh gagal sementara / pemilik perlu autentikasi ulang. |
@@ -66,6 +70,11 @@ dalam batas 0–10000. Angka di luar batas hanya ditandai `outside_bounds`, tida
 dicetak. Jumlah record hanya dicetak sampai 100. Header mentah, pesan provider,
 URL/query/cursor, nama, identitas akun, token, OTP, nominal dan isi record tidak
 dicatat. Error transport/dekripsi tidak dicetak mentah.
+
+Log `provider search failed` kini juga mencatat `http_status`, `page_number`,
+`requested_from`, `record_count`, `new_id_count`, `invalid_id_count`,
+`covered_count`, `expected_total`, dan `response_total`. Nilai total -1 berarti
+belum tersedia/di luar batas. Tidak mencetak cursor, record atau identitas provider.
 
 Kode lama seperti `transactions_null`, `total_changed`, `page_empty_nonterminal`,
 dan `page_exceeds_total` dapat masih terlihat pada snapshot historis sampai
@@ -95,9 +104,30 @@ go test -race ./tests -run '^TestGoPay(FeedDiagnostics|WorkerSession)' -count=1 
 TEST_SINGLE_STAGE=1 node web/scripts/test-stack.mjs provider-session.spec.ts merchant.spec.ts
 ```
 
-Tidak ada login/OTP/pembayaran GoPay asli atau restart stack live oleh agen.
+Tes otomatis tersebut tidak melakukan login/OTP/pembayaran GoPay asli. Probe
+feed lokal berizin terpisah tercatat pada dokumen diagnosis live di atas.
 
 ## Hasil verifikasi patch — 2026-12-09
+
+### Koreksi total terfilter setelah diagnosis live
+
+- `go test -race ./internal/... -count=1`: 144 tes lulus, termasuk count
+  terfilter vs array mentah, deduplikasi/konflik identitas, tepat 100/200 record,
+  batas jendela wire, invalid/missing total dan halaman lanjutan gagal.
+- Suite HTTP/PostgreSQL diagnostik terpilih lulus dengan race detector, termasuk
+  larangan settlement saat total belum terpenuhi dan pemulihan tepat sekali.
+  Suite sesi, koneksi bersama Atlas, settlement, dan notifikasi yang lebih luas
+  juga lulus (`TestGoPayFeed|TestGoPayWorkerSession|TestProviderSessionWorker|TestProviderSessionGoPay|TestAtlasShared|TestSettlement|TestNotification`).
+- Dua tes browser `provider-session.spec.ts` lulus, termasuk label
+  `search_empty_before_total`, privasi sesi, dan layout mobile/desktop.
+- Typecheck, `go vet ./...`, pemeriksaan whitespace, dan lima tes Node
+  deployment/provider kapasitas lulus. Build web dijalankan oleh stack browser.
+- Probe live read-only berizin dengan kode koreksi: window awal yang sebelumnya
+  gagal dan window luas masing-masing lengkap dalam satu GET. Tidak ada OTP,
+  refresh, transfer nyata, atau deployment produksi. Lihat ledger bukti pada
+  dokumen diagnosis live.
+
+### Patch diagnostik awal (sebelum koreksi pagination)
 
 - `go test -race ./internal/... -count=1`: 99 tes lulus, termasuk respons null,
   field hilang/salah tipe, HTML 200, pagination berubah, HTTP error, DNS/TLS/timeout,

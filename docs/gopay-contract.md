@@ -52,22 +52,39 @@ Feed HTTP GET `https://api.gojekapi.com/merchant-analytics/v2/merchants/transact
 Bearer access token, static merchant headers; `merchant_ids`, `start_time`,
 `end_time`, `from`, `size=100`. `X-AppVersion` mengikuti build publik teramati di atas; `X-Uniqueid` memakai identitas perangkat
 impor atau UUID baru yang disimpan dalam sesi (bukan fingerprint bersama).
-Redirect ditolak. Respons harus menyatakan `from`, `size`, dan `transactions`;
-offset tepat dan ukuran halaman tetap 100. **`total` hanya metadata diagnostik**,
-bukan jumlah record atau halaman yang diasumsikan Atlas. Pada 2026-12-09 pemilik
-melaporkan `total=1` dengan empat record dan memilih mencoba scan sampai array
-kosong: setiap halaman nonkosong, termasuk halaman pendek, maju sebesar jumlah
-record aktual dengan scope/start/end yang tetap. `transactions: []` **atau null
-eksplisit** menandai akhir; field hilang, tipe lain, body rusak, dan HTTP error
-bukan akhir halaman. Ini kebijakan operasional yang dipilih pemilik, belum bukti
-bahwa provider selalu memakai null sebagai terminal. Lihat [audit referensi](../research-docs/gopay-pagination-references.md).
+Redirect ditolak. Respons wajib menyatakan `from`, `size`, `total`, dan
+`transactions`; offset tepat, ukuran halaman tetap 100, total integer 0–10.000.
+**`total` adalah jumlah record yang sesuai merchant dan rentang waktu request**,
+bukan jumlah halaman atau panjang array mentah. Dasar: [probe live berizin dan
+kode portal publik](../research-docs/gopay-live-pagination-diagnosis.md).
+Respons awal dapat menyertakan record lama di luar filter; offset setelah akhir
+dapat kembali ke record awal. Karena itu kebijakan sebelumnya menunggu hanya
+`[]`/null diganti dengan kelengkapan terhadap total terfilter:
+
+- Scope dan start/end tidak berubah; offset maju sebesar panjang array mentah.
+- Deduplikasi `(merchant_id,id)`; semua status, metode, nominal, dan outlet ikut
+  dihitung bila merchant/waktunya sesuai. Filter outlet bukan parameter request
+  feed, sehingga tidak mempersempit count; tetap wajib untuk settlement.
+- Count memakai batas start/end inklusif, presisi detik seperti request wire.
+  Expiry pembayaran tetap eksklusif di worker; toleransi request ±1 detik tidak
+  memperpanjang waktu pembayaran.
+- Selesai saat jumlah identitas unik terfilter **sama dengan total**; tidak perlu
+  request berikutnya meski halaman penuh. Halaman pendek bukan terminal sendiri.
+- Total berubah, count melebihi total, identitas/merchant/waktu invalid, atau
+  data identitas yang sama berubah membuat seluruh scan gagal tertutup. Uang,
+  status dan metode invalid tidak menjadi sukses, tetapi tidak diabaikan saat
+  menghitung kelengkapan bila identitas/scope/waktu bisa divalidasi.
+- `transactions: []` atau null eksplisit dibaca sebagai halaman tanpa record;
+  hanya boleh lengkap jika total sudah terpenuhi (termasuk scan awal total 0).
+  Field hilang, tipe lain, JSON rusak, dan HTTP error tetap gagal dan dilog.
 
 Pencarian maksimal 100 halaman/10.000 record dengan budget waktu worker yang sama.
 Halaman lanjutan tanpa identitas record baru ditolak walau offset maju. Batas kerja,
 format tak lengkap, dan kegagalan halaman lanjutan membatalkan seluruh pencarian;
 tidak ada matching kandidat parsial. Kegagalan dicatat dengan alasan, HTTP status,
-dan offset melalui [log aman](gopay-diagnostics.md). Makna `total`, urutan feed, dan
-akhir halaman tidak dipakai untuk melonggarkan validasi uang/waktu/status/scope.
+dan offset melalui [log aman](gopay-diagnostics.md). Perubahan kelengkapan ini
+tidak melonggarkan validasi uang/waktu/status/scope untuk settlement. Bukti live
+terbatas satu akun, bukan jaminan konsistensi API privat untuk semua akun.
 
 | Field | Aturan Atlas |
 | --- | --- |

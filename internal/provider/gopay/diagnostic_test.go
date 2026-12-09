@@ -28,6 +28,12 @@ func TestGoPayFeedFailureDiagnosticsAndLogsAreSafe(t *testing.T) {
 	}{
 		{"missing-list", `{"from":0,"size":100,"total":0}`, "application/json", "transactions_missing", 200, provider.Incomplete},
 		{"missing-from", `{"size":100,"total":0,"transactions":[]}`, "application/json", "from_missing", 200, provider.Incomplete},
+		{"missing-total", `{"from":0,"size":100,"transactions":[]}`, "application/json", "total_missing", 200, provider.Incomplete},
+		{"null-total", `{"from":0,"size":100,"total":null,"transactions":[]}`, "application/json", "total_null", 200, provider.Incomplete},
+		{"string-total", `{"from":0,"size":100,"total":"private-total","transactions":[]}`, "application/json", "total_string", 200, provider.Incomplete},
+		{"decimal-total", `{"from":0,"size":100,"total":1.0,"transactions":[]}`, "application/json", "total_number", 200, provider.Incomplete},
+		{"negative-total", `{"from":0,"size":100,"total":-1,"transactions":[]}`, "application/json", "total_out_of_bounds", 200, provider.Incomplete},
+		{"huge-total", `{"from":0,"size":100,"total":9007199254740993,"transactions":[]}`, "application/json", "total_out_of_bounds", 200, provider.Incomplete},
 		{"wrong-size", `{"from":0,"size":20,"total":0,"transactions":[]}`, "application/json", "size_mismatch", 200, provider.Incomplete},
 		{"wrong-offset", `{"from":1,"size":100,"total":0,"transactions":[]}`, "application/json", "from_mismatch", 200, provider.Incomplete},
 		{"html", `<html>private-upstream-message</html>`, "text/html; private=private-header", "json_invalid", 200, provider.Incomplete},
@@ -131,8 +137,7 @@ func TestGoPayTransportFailureLogsNeverExposeRawErrors(t *testing.T) {
 func TestGoPayFeedMetadataAndPaginationDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, total, terminal string }{
 		{"array", `1`, `[]`},
-		{"null", `9007199254740993`, `null`},
-		{"unknown-total", `"private-total"`, `[]`},
+		{"null", `1`, `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -142,18 +147,20 @@ func TestGoPayFeedMetadataAndPaginationDiagnostics(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if r.URL.Query().Get("from") == "0" {
-					io.WriteString(w, `{"from":0,"size":100,"total":2,"transactions":[{"id":"one"}]}`)
+					io.WriteString(w, coverageBody(0, 2, coverageRecord("one")))
 				} else {
 					fmt.Fprintf(w, `{"from":1,"size":100,"total":%s,"transactions":%s}`, tc.total, tc.terminal)
 				}
 			}))
 			defer s.Close()
-			r := provider.Search(context.Background(), gopay.HTTP{Endpoint: s.URL}, provider.Request{Provider: "gopay", ConnectionID: "fixture", Credential: "private-token", SourceMerchantID: "private-merchant"})
+			in := coverageRequest()
+			in.Cursor = "1"
+			r, failure := (gopay.HTTP{Endpoint: s.URL}).Fetch(context.Background(), in)
 			if r.Diagnostic == nil {
 				t.Fatal("missing metadata")
 			}
-			if !r.Complete || len(r.Records) != 1 || logs.Len() != 0 || len(r.Diagnostic.Codes) != 0 {
-				t.Fatal("explicit terminal should complete without per-poll log spam")
+			if !r.Complete || failure != "" || len(r.Records) != 0 || logs.Len() != 0 || len(r.Diagnostic.Codes) != 0 {
+				t.Fatal("valid empty page should parse without per-poll log spam; Search checks total coverage")
 			}
 			var summary struct {
 				ContentType   string `json:"content_type"`
