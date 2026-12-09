@@ -7,6 +7,44 @@ import { formatDateTime } from "@/lib/date-format"
 export const connectionStatus = { untested: "Belum diuji", healthy: "Berhasil digunakan", temporary_failure: "Gangguan sementara", credentials_rejected: "Kredensial ditolak" }
 const connectionFailure = { temporary: "Gangguan sementara; pengecekan akan dicoba kembali.", credential_rejected: "Kredensial ditolak provider; hubungkan ulang akun yang sama sebelum membuat pembayaran baru.", incomplete: "Pencarian belum lengkap; hasil parsial tidak dipakai.", unclassified: "Respons provider belum dikenali; bukan penolakan kredensial terkonfirmasi." }
 const diagnosticCode: Record<string, string> = { amount_invalid: "Format nominal belum dikenali", status_unknown: "Status provider belum dikenali", id_invalid: "ID provider tidak valid", time_invalid: "Format waktu belum dikenali", channel_invalid: "Kanal atau jenis transaksi tidak sesuai kontrak", transport_failure: "Koneksi HTTP gagal" }
+const feedDiagnosticCode: Record<string, string> = {
+  request_invalid: "Parameter pengecekan tidak valid",
+  cursor_invalid: "Cursor pagination tidak valid",
+  transport_timeout: "Akses provider melewati batas waktu",
+  transport_canceled: "Akses provider dibatalkan",
+  transport_dns: "Resolusi DNS provider gagal",
+  transport_tls: "Verifikasi sertifikat TLS provider gagal",
+  http_unauthorized: "Provider menolak sesi (HTTP 401)",
+  http_throttled: "Provider membatasi permintaan (HTTP 429)",
+  http_unavailable: "Provider tidak tersedia atau request timeout",
+  http_unexpected: "Status HTTP provider tidak sesuai kontrak",
+  response_read_failed: "Pembacaan respons provider terputus",
+  response_too_large: "Respons provider melebihi batas ukuran",
+  json_invalid: "Respons provider bukan JSON valid",
+  root_not_object: "Struktur utama respons bukan object",
+  schema_invalid: "Struktur respons tidak sesuai kontrak",
+  from_mismatch: "Offset respons berbeda dari halaman yang diminta",
+  size_mismatch: "Ukuran halaman respons berbeda dari yang diminta",
+  total_out_of_bounds: "Total transaksi di luar batas pencarian",
+  total_changed: "Total transaksi berubah antarhalaman",
+  page_too_large: "Jumlah record melebihi batas halaman",
+  page_exceeds_total: "Jumlah record melewati total yang dilaporkan",
+  page_empty_nonterminal: "Halaman kosong sebelum pencarian dinyatakan selesai",
+  record_invalid: "Struktur record transaksi tidak sesuai kontrak",
+  search_context_done: "Batas waktu pencarian habis atau pekerjaan dibatalkan",
+  search_record_limit: "Pencarian mencapai batas jumlah record",
+  search_cursor_invalid: "Cursor lanjutan tidak konsisten dengan status halaman",
+  search_no_progress: "Pagination berulang tanpa record baru",
+  search_page_limit: "Pencarian mencapai batas jumlah halaman",
+  session_decrypt_failed: "Worker tidak dapat membuka sesi terenkripsi; periksa kesamaan kunci API dan worker",
+  session_decode_failed: "Format sesi tersimpan tidak dapat digunakan worker",
+  session_refresh_failed: "Refresh sesi belum berhasil",
+  session_reauth_required: "Sesi memerlukan autentikasi ulang",
+}
+function diagnosticLabel(code: string) {
+  const field = /^(from|size|total|transactions)_(missing|null|string|number|integer|array|object|boolean)$/.exec(code)
+  return field ? `Struktur respons: ${field[1]} = ${field[2] === "missing" ? "field tidak tersedia" : field[2]}` : feedDiagnosticCode[code] ?? diagnosticCode[code] ?? code
+}
 const wib = formatDateTime
 
 export function ProviderConnectionDetail({ connection }: { connection: ProviderConnection }) {
@@ -29,7 +67,7 @@ export function ProviderConnectionDetail({ connection }: { connection: ProviderC
       {connection.diagnostic_state === "unavailable" && <p>Belum ada diagnostik tersimpan.</p>}
       {connection.diagnostic && <>
         <p>Diagnostik respons tersanitasi · HTTP {connection.diagnostic.http_status || "tidak diterima"}</p>
-        {connection.diagnostic.codes.length > 0 && <ul>{connection.diagnostic.codes.map(code => <li key={code}>{diagnosticCode[code] ?? code}</li>)}</ul>}
+        {connection.diagnostic.codes.length > 0 && <ul>{connection.diagnostic.codes.map(code => <li key={code}>{diagnosticLabel(code)} <code>({code})</code></li>)}</ul>}
         {connection.diagnostic.body ? <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(connection.diagnostic.body, null, 2)}</pre> : <p>Hanya ringkasan kesehatan tersedia untuk melindungi transaksi pihak lain pada koneksi bersama.</p>}
         <p>Hanya proyeksi terbatas tanpa token, pesan mentah, atau identitas pribadi; bukan salinan respons lengkap.</p>
         {connection.diagnostic_recorded_at && <p>Dicatat: {wib(connection.diagnostic_recorded_at)}</p>}

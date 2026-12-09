@@ -77,3 +77,30 @@ test("GoPay OTP failure requires a fresh attempt and explicit scope before onboa
   await page.goto("/merchant")
   await expect(page.getByText("GoPay · Belum diuji", { exact: true })).toBeVisible()
 })
+
+test("connection diagnostics explain incomplete feeds without exposing credentials", async ({ page, request }) => {
+  test.skip(!process.env.TEST_PROVIDER_URL, "Requires disposable provider worker")
+  const headers = { Origin: process.env.TEST_ORIGIN! }
+  const email = `feed-diagnostic.${randomBytes(8).toString("hex")}@example.test`
+  expect((await page.request.post("/api/v1/auth/register", { headers, data: { email, password: "correct horse battery staple" } })).status()).toBe(201)
+  const mail = await request.get(`${process.env.TEST_EMAIL_URL}/messages?to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` } })
+  const link = (await mail.json())[0].text.split("\n").find((line: string) => line.startsWith(process.env.TEST_ORIGIN!))
+  expect((await page.request.post("/api/v1/auth/verify", { headers, data: { token: new URL(link).searchParams.get("token") } })).ok()).toBe(true)
+  const connection = await goPayConnection(page.request, headers)
+  expect((await page.request.post("/api/v1/onboarding", { headers, data: { name: "Feed diagnostic", code: "feed-diagnostic", provider: "gopay", connection_id: connection, whatsapp: "+6281234567890", qris_payload: "00020101021126330016ID.CO.SHOPEE.WWW01091234567895204581253033605802ID5910TOKO ATLAS6007JAKARTA61051234562130709OUTLET-0163045A50" } })).status()).toBe(201)
+  expect((await request.post(`${process.env.TEST_PROVIDER_URL}/diagnostic`, { headers: { Authorization: `Bearer ${process.env.TEST_EMAIL_KEY}` }, data: { connection_id: connection } })).ok()).toBe(true)
+  expect((await page.request.post("/api/v1/dashboard/transactions", { headers: { ...headers, "Idempotency-Key": randomBytes(16).toString("hex") }, data: { merchant_code: "feed-diagnostic", amount: 1000 } })).status()).toBe(201)
+  await expect.poll(async () => (await (await page.request.get(`/api/v1/provider-connections/${connection}`)).json()).data.last_failure, { timeout: 25000 }).toBe("incomplete")
+  await page.goto("/koneksi")
+  await page.getByRole("button", { name: "Detail koneksi", exact: true }).click()
+  await expect(page.getByText("Pencarian belum lengkap; hasil parsial tidak dipakai.", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Diagnostik koneksi", exact: true }).click()
+  await expect(page.getByText("Diagnostik respons tersanitasi · HTTP 200", { exact: true })).toBeVisible()
+  await expect(page.getByText("Struktur respons: transactions = null", { exact: false })).toBeVisible()
+  await expect(page.getByText("(transactions_null)", { exact: true })).toBeVisible()
+  expect(await page.content()).not.toContain("synthetic-access")
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})

@@ -99,7 +99,7 @@ func (w *Worker) pollOne(ctx context.Context) error {
 	}
 	// No acquired DB connection, transaction, or row lock survives into HTTP.
 	token, err := w.credentials.OpenProviderToken(c.user, c.connection, c.envelope)
-	result := provider.Result{Failure: provider.Temporary}
+	var result provider.Result
 	if err == nil {
 		work, cancel := context.WithTimeout(ctx, 20*time.Second)
 		session, decodeErr := providersession.Decode(token, c.provider)
@@ -109,18 +109,31 @@ func (w *Worker) pollOne(ctx context.Context) error {
 			if result.Failure == provider.CredentialRejected && session.Version == 1 {
 				refreshErr := w.credentials.RefreshProvider(work, c.user, c.connection, c.version)
 				if refreshErr == nil {
+					slog.Info("provider session refreshed", "provider", c.provider, "connection_id", c.connection)
 					cancel()
 					return nil
 				} // New version/generation owns the next poll.
 				var domain *identity.Error
 				if !errors.As(refreshErr, &domain) || domain.Code != "provider_reauth_required" {
-					result = provider.Result{Failure: provider.Temporary}
+					result = sessionFailure(c, provider.Temporary, "session_refresh_failed")
+				} else {
+					result = sessionFailure(c, provider.CredentialRejected, "session_reauth_required")
 				}
 			}
+		} else {
+			result = sessionFailure(c, provider.Temporary, "session_decode_failed")
 		}
 		cancel()
+	} else {
+		result = sessionFailure(c, provider.Temporary, "session_decrypt_failed")
 	}
 	return w.apply(ctx, c, result)
+}
+
+// Reasons are fixed call-site labels, never raw decryption/refresh errors.
+func sessionFailure(c claim, failure provider.Failure, reason string) provider.Result {
+	slog.Warn("provider session check failed", "provider", c.provider, "connection_id", c.connection, "failure", string(failure), "reason", reason)
+	return provider.Result{Failure: failure, Diagnostic: &provider.Diagnostic{Source: "provider_session", Failure: failure, Codes: []string{reason}}}
 }
 
 func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) error {
@@ -133,7 +146,8 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 	// Lock order agrees with creation (connection before job) and expiry
 	// (deadline job before payment). Never hold these locks across HTTP.
 	var version int
-	if err = tx.QueryRow(ctx, `SELECT credential_version FROM provider_connections WHERE id=$1 FOR UPDATE`, c.connection).Scan(&version); err != nil {
+	var previousStatus, previousFailure string
+	if err = tx.QueryRow(ctx, `SELECT credential_version,status,last_failure FROM provider_connections WHERE id=$1 FOR UPDATE`, c.connection).Scan(&version, &previousStatus, &previousFailure); err != nil {
 		return err
 	}
 	var generation int64
@@ -186,7 +200,13 @@ func (w *Worker) apply(ctx context.Context, c claim, result provider.Result) err
 	if !s.now().Before(until) {
 		return nil
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	if status == "healthy" && (previousFailure != "" || previousStatus == "temporary_failure" || previousStatus == "credentials_rejected") {
+		slog.Info("provider feed recovered", "provider", c.provider, "connection_id", c.connection)
+	}
+	return nil
 }
 
 func validRecord(r provider.Record, c claim, p Payment) bool {

@@ -1,0 +1,142 @@
+package tests
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"atlas-notipay/internal/payment"
+	"atlas-notipay/internal/provider/gopay"
+)
+
+func TestGoPayFeedDiagnosticsPersistThroughWorkerAndRecover(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shared=%t", shared), func(t *testing.T) {
+			f := newIdentityFixture(t)
+			c := verifiedOwner(t, f, "diagnostic-owner@example.test")
+			m := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
+			connection := m["connection"].(map[string]any)["id"].(string)
+			if shared {
+				a := atlasAdmin(t, f)
+				a.call("PUT", "/api/v1/admin/atlas-merchant", jsonInput(sharedAtlasConfig(t, f, c, m)), 200)
+			}
+			p := paymentCall(t, c, "diagnostic", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)["data"].(map[string]any)
+			var healthy atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if healthy.Load() {
+					fmt.Fprint(w, `{"from":0,"size":100,"total":0,"transactions":[]}`)
+				} else {
+					fmt.Fprint(w, `{"from":0,"size":100,"total":0,"transactions":null,"message":"private-provider-message"}`)
+				}
+			}))
+			defer server.Close()
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			now := func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
+			worker := payment.NewWorker(payment.New(f.pool, "http://atlas.example.test", now), f.merchants, gopay.HTTP{Endpoint: server.URL}, payment.WorkerConfig{Concurrency: 1})
+			f.clock.Add(int64(10 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			read := func() map[string]any {
+				return c.call("GET", "/api/v1/provider-connections/"+connection, "", 200)["data"].(map[string]any)
+			}
+			got := read()
+			if got["status"] != "temporary_failure" || got["last_failure"] != "incomplete" || got["diagnostic_state"] != "available" {
+				t.Fatal("worker did not persist failure diagnostics")
+			}
+			d := got["diagnostic"].(map[string]any)
+			if d["http_status"] != float64(200) || d["codes"].([]any)[0] != "transactions_null" || (d["body"] == nil) != shared {
+				t.Fatal("safe reason must survive shared-connection body redaction")
+			}
+			encoded, _ := json.Marshal(got)
+			for _, secret := range []string{"private-provider-message", "private-provider-token", "fixture-account"} {
+				if strings.Contains(logs.String(), secret) {
+					t.Fatal("provider secrets escaped into worker log")
+				}
+			}
+			if bytes.Contains(encoded, []byte("private-provider-message")) || !strings.Contains(logs.String(), "transactions_null") || !strings.Contains(logs.String(), connection) {
+				t.Fatal("unsafe or missing container diagnostic")
+			}
+			before := logs.Len()
+			if err := worker.Poll(context.Background()); err != nil || logs.Len() != before {
+				t.Fatal("backoff should prevent duplicate attempts/log spam")
+			}
+			healthy.Store(true)
+			if shared {
+				// Reconnect resets status to untested, but is not feed recovery.
+				reconnectFixture(c, connection, "private-reconnected-token")
+				if strings.Contains(logs.String(), "provider feed recovered") {
+					t.Fatal("saving a session must not claim feed recovery")
+				}
+			}
+			f.clock.Add(int64(11 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got = read()
+			d = got["diagnostic"].(map[string]any)
+			if got["status"] != "healthy" || len(d["codes"].([]any)) != 0 || !strings.Contains(logs.String(), "provider feed recovered") {
+				t.Fatal("recovery must replace old failure diagnostic and emit a log")
+			}
+			before = logs.Len()
+			f.clock.Add(int64(11 * time.Second))
+			if err := worker.Poll(context.Background()); err != nil || logs.Len() != before {
+				t.Fatal("healthy polling must not repeat the recovery log")
+			}
+			payment := c.call("GET", "/api/v1/dashboard/transactions/"+p["id"].(string), "", 200)["data"].(map[string]any)
+			if payment["status"] != "pending" {
+				t.Fatal("diagnostics must never manufacture payment success")
+			}
+			f.h.sql(`UPDATE provider_connections SET diagnostic_expires_at=now()-interval '1 second'`)
+			got = read()
+			if got["diagnostic_state"] != "expired" || got["diagnostic"] != nil {
+				t.Fatal("diagnostic retention projection changed")
+			}
+		})
+	}
+}
+
+func TestGoPayWorkerSessionFailureLogsWithoutLeakingCredentials(t *testing.T) {
+	f := newIdentityFixture(t)
+	c := verifiedOwner(t, f, "diagnostic-session@example.test")
+	m := c.call("POST", "/api/v1/onboarding", jsonInput(merchantInput()), 201)["data"].(map[string]any)
+	connection := m["connection"].(map[string]any)["id"].(string)
+	paymentCall(t, c, "session-diagnostic", map[string]any{"merchant_code": "toko-01_A", "amount": 1000}, 201)
+	f.h.sql(`UPDATE provider_connections SET token_encrypted=decode(repeat('00',64),'hex')`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("worker must not contact provider when session cannot be opened")
+	}))
+	defer server.Close()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	f.clock.Add(int64(10 * time.Second))
+	now := func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
+	worker := payment.NewWorker(payment.New(f.pool, "http://atlas.example.test", now), f.merchants, gopay.HTTP{Endpoint: server.URL}, payment.WorkerConfig{Concurrency: 1})
+	if err := worker.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := c.call("GET", "/api/v1/provider-connections/"+connection, "", 200)["data"].(map[string]any)
+	d := got["diagnostic"].(map[string]any)
+	if got["last_failure"] != "temporary" || d["codes"].([]any)[0] != "session_decrypt_failed" || !strings.Contains(logs.String(), "session_decrypt_failed") {
+		t.Fatal("missing worker session diagnostic")
+	}
+	for _, secret := range []string{fixtureEncryptionKey, "private-provider-token", "cipher:", "authentication failed"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatal("raw session error/credential was logged")
+		}
+	}
+}

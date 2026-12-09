@@ -88,6 +88,10 @@ kedua penggunaan. Admin hanya mengubah hubungan, tanpa menyalin kredensial.
 
 ## Rollout dan batas verifikasi
 
+Untuk investigasi feed yang menampilkan gangguan/pencarian tidak lengkap, lihat
+[diagnostik GoPay dan log worker](gopay-diagnostics.md). Log memuat alasan tetap
+serta ringkasan struktur, bukan token atau isi transaksi.
+
 Migrasi 029 menolak provider baru selain GoPay tanpa menghapus row historis.
 Migrasi lama, byte event, ledger, dan konsumsi tidak ditulis ulang. Runtime tidak
 menerima pembayaran baru atau polling provider yang telah dihapus. Sebelum rollout

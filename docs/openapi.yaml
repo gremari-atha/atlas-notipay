@@ -2824,10 +2824,11 @@ components:
             - type: 'null'
             - type: object
               properties:
+                source: { type: string, description: 'gopay_http for feed transport/parser, provider_session for local session/refresh failures, or provider_search for search limits.' }
                 http_status: { type: integer, description: Zero if no response was received. }
                 failure: { type: string, enum: ['', temporary, credential_rejected, incomplete, unclassified] }
-                codes: { type: array, items: { type: string } }
-                body: { type: [object, 'null'], description: At most five sanitized records. Always null on a connection ever used by Merchant Atlas, including after detachment, to protect other buyers. }
+                codes: { type: array, items: { type: string }, description: 'Fixed failure labels, including transactions_null, size_mismatch, total_changed, json_invalid, transport_dns, transport_timeout and session_decrypt_failed. No upstream messages.' }
+                body: { type: [object, 'null'], description: 'GoPay emits redacted structural metadata only: content class, root type, fixed from/size/total/transactions field types, bounded pagination values (0–10000), record count (0–100). No transaction bodies or arbitrary keys/values. Historical adapters may retain older sanitized projections. Always null on a connection ever used by Merchant Atlas, including after detachment, to protect other buyers.' }
     Merchant:
       type: object
       required: [id, name, code, qris_payload, connection, outlet_filter, unique_code_min, unique_code_max, whatsapp, webhook_url, webhook_secret, archived]

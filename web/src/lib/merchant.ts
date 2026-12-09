@@ -10,7 +10,7 @@ export type ProviderConnection = {
   auth_state?: "legacy" | "ready" | "refreshing" | "reauth_required" | "temporary_failure"
   source_merchant_id?: string; source_store_id?: string
   last_checked_at: string | null; last_failure: "" | "temporary" | "credential_rejected" | "incomplete" | "unclassified"
-  diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } | null } | null
+  diagnostic: { source?: string; http_status: number; failure: string; codes: string[]; body: { redacted: boolean; code?: number; record_count?: number; content_type?: string; root_type?: string; requested_from?: number; expected_total?: number; fields?: Record<string, { type: string; value?: number; outside_bounds?: boolean }>; list?: { amount?: string; status?: number; createTime?: number; paymentMethod?: number; transactionType?: number; service?: number }[] } | null } | null
   diagnostic_state: "unavailable" | "available" | "expired"
   diagnostic_recorded_at: string | null; diagnostic_expires_at: string | null
   merchant_codes?: string[]

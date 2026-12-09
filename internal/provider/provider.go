@@ -5,6 +5,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,23 +106,35 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 	seenRecords := map[[3]string]bool{}
 	var records []Record
 	var diagnostic *Diagnostic
-	fail := func(failure Failure) Result { return Result{Failure: failure, Diagnostic: diagnostic} }
+	fail := func(failure Failure, reason string) Result {
+		if reason != "" {
+			d := Diagnostic{Source: "provider_search"}
+			if diagnostic != nil {
+				d = *diagnostic
+			}
+			d.Failure = failure
+			d.Codes = append(append([]string(nil), d.Codes...), reason)
+			diagnostic = &d
+			slog.Warn("provider search failed", "provider", request.Provider, "connection_id", request.ConnectionID, "failure", string(failure), "reason", reason)
+		}
+		return Result{Failure: failure, Diagnostic: diagnostic}
+	}
 	for range 100 {
 		if ctx.Err() != nil {
-			return fail(Temporary)
+			return fail(Temporary, "search_context_done")
 		}
 		page, failure := adapter.Fetch(ctx, request)
 		if page.Diagnostic != nil && (diagnostic == nil || len(page.Diagnostic.Codes) > 0 || failure != "") {
 			diagnostic = page.Diagnostic
 		}
 		if failure != "" {
-			return fail(failure)
+			return fail(failure, "")
 		}
 		if ctx.Err() != nil {
-			return fail(Temporary)
+			return fail(Temporary, "search_context_done")
 		}
 		if len(records)+len(page.Records) > 10000 {
-			return fail(Incomplete)
+			return fail(Incomplete, "search_record_limit")
 		}
 		progress := false
 		for _, r := range page.Records {
@@ -137,11 +150,14 @@ func Search(ctx context.Context, adapter Adapter, request Request) Result {
 		}
 		// A new cursor may accompany an empty page (ticket 02 contract). Only
 		// a repeated cursor needs a new valid record tuple to prove progress.
-		if page.Complete || page.NextCursor == "" || (seenCursors[page.NextCursor] && !progress) {
-			return fail(Incomplete)
+		if page.Complete || page.NextCursor == "" {
+			return fail(Incomplete, "search_cursor_invalid")
+		}
+		if seenCursors[page.NextCursor] && !progress {
+			return fail(Incomplete, "search_no_progress")
 		}
 		seenCursors[page.NextCursor] = true
 		request.Cursor = page.NextCursor
 	}
-	return fail(Incomplete)
+	return fail(Incomplete, "search_page_limit")
 }
